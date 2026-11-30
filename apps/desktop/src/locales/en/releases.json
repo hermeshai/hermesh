@@ -3,6 +3,27 @@
     "improvements": [],
     "fixes": []
   },
+  "0.2.1": {
+    "improvements": [
+      "On iPhone, the first run starts by scanning the QR code on your computer: Add a Device on the Mac shows the code, and joining takes one Face ID with no verification code to compare. Not installed on a computer yet? Try It First, or sign in or use your own server under Other Ways.",
+      "Choose how agents connect: the CLI, recommended and always on, keeps the agent's key on its own end; MCP, for chat apps that cannot run commands, is off for new accounts and turned on under Settings › Access. Turning MCP off revokes every MCP connection; hermeshd device mcp on|off does the same without an app.",
+      "On iPhone, Select Text in a message selects words in place: reply to them or mark them, add a note to each, and they go with your next message to the agent. Her keeps replying to whole messages.",
+      "Agent providers can be switched off per environment: a disabled provider is hidden from model pickers, mesh, MCP and the CLI, and takes no new tasks.",
+      "Codex, Claude Code and ACP agents can sign in with an API key or a custom endpoint, and an agent's sign-in state and models refresh right after it is installed or signed in. New Session shows the logos of connected providers and guides you to connect or sign in when none is ready.",
+      "Project folder pickers on Mac and iPhone can go above your home folder to other disks and mounts, and new folders can be created anywhere writable. Projects on another disk keep their task worktrees on that disk, hermeshd run --worktrees-dir puts them in a folder you choose, and sibling repositories on external volumes are found.",
+      "After a model is set up, Her guides you through Full Access, browser site permissions and computer use on Mac, shows a permission status bar under its composer, and offers one-click Full Access on pending approvals. Her can also control the browser with scripts.",
+      "Her starts with thinking off and asks before turning it on, and hands complex tasks to sub-agents more reliably.",
+      "A paste over 5,000 characters becomes a text file attachment, which can be put back as text when it is 20,000 or fewer. Long Her messages on iPhone show the beginning with Show All.",
+      "While a step runs, sessions say whether they are waiting for the model, analyzing results or generating content."
+    ],
+    "fixes": [
+      "Her stays connected over slow or congested networks: high-latency connections are no longer dropped, sent messages settle promptly, and reconnecting loads only recent history. Parallel tool calls from Gemini and OpenAI-compatible models are read correctly.",
+      "The Mac loads a remote environment's sessions page by page, connects directly over more networks, and avoids IPv6 addresses it cannot reach.",
+      "On iPhone, opening a pairing request from a notification or link no longer flashes “This request is gone”, signing out and back in is quicker, and confirmation dialogs look right on iOS 26.",
+      "Messages from other agents that arrive during a turn no longer appear twice, and the agent that started a session can steer into a turn you started.",
+      "A very large Her message no longer leaves a blank page on iPhone, and worktrees left behind by an interrupted checkout are cleaned up."
+    ]
+  },
   "0.2.0": {
     "improvements": [
       "Settings are organized around environments on Mac and iPhone: your account sits at the top, followed by General, Notifications and Access, then one page per environment with its name, agent providers, projects, Her and storage. Open at login and keeping the background service running are now one Stay Online switch.",
