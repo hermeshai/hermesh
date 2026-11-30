@@ -3,7 +3,7 @@
     "improvements": [],
     "fixes": []
   },
-  "0.2.1": {
+  "0.3.0": {
     "improvements": [
       "On iPhone, the first run starts by scanning the QR code on your computer: Add a Device on the Mac shows the code, and joining takes one Face ID with no verification code to compare. Not installed on a computer yet? Try It First, or sign in or use your own server under Other Ways.",
       "Choose how agents connect: the CLI, recommended and always on, keeps the agent's key on its own end; MCP, for chat apps that cannot run commands, is off for new accounts and turned on under Settings › Access. Turning MCP off revokes every MCP connection; hermeshd device mcp on|off does the same without an app.",
