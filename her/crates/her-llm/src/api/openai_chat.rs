@@ -205,10 +205,31 @@ enum BlockKind {
 pub(crate) struct ChatStreamState {
     next_index: usize,
     current: Option<(BlockKind, usize)>,
-    tool_blocks: HashMap<u64, usize>,
+    tool_slots: Vec<ToolSlot>,
+    tool_by_key: HashMap<u64, usize>,
+    tool_by_id: HashMap<String, usize>,
+    last_tool_slot: Option<usize>,
     pub(crate) thinking_field: Option<String>,
     pub(crate) finish_reason: Option<String>,
     pub(crate) done: bool,
+}
+
+struct ToolSlot {
+    block_index: usize,
+    emitted_id: String,
+    name: String,
+    args: String,
+}
+
+fn is_complete_json_object(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(trimmed).is_ok()
+}
+
+fn is_new_call_delta(slot: &ToolSlot, incoming_name: Option<&str>, args: &str) -> bool {
+    incoming_name.is_some_and(|n| {
+        !slot.name.is_empty() && (n != slot.name || (!args.is_empty() && is_complete_json_object(&slot.args)))
+    })
 }
 
 impl ChatStreamState {
@@ -223,6 +244,100 @@ impl ChatStreamState {
         match self.current {
             Some((k, index)) if k == kind => index,
             _ => self.open(kind),
+        }
+    }
+
+    /// Resolves a streamed `tool_calls` delta to an existing slot, or opens a new block when the
+    /// delta starts another call. Providers like Gemini's OpenAI-compatible endpoint often send
+    /// `index: 0` (or omit `index`) for every parallel tool call, distinguishing calls by `id` or
+    /// `name` instead.
+    fn apply_tool_call(
+        &mut self,
+        position: usize,
+        chunk_call_count: usize,
+        call: &CallView<'_>,
+        out: &mut Vec<StreamEvent>,
+    ) {
+        let incoming_id = call.id.filter(|s| !s.is_empty());
+        let incoming_name = call.name.filter(|s| !s.is_empty());
+        let args = call.arguments.unwrap_or("");
+        let key = call.index.unwrap_or(position as u64);
+
+        let candidate = if let Some(id) = incoming_id {
+            // An unseen non-empty id always starts a new tool call, even when `index` collides.
+            // A seen id continues its call unless a buggy provider reused a static id for a new one.
+            self.tool_by_id.get(id).copied()
+        } else if call.index.is_none() && chunk_call_count == 1 && incoming_name.is_none() {
+            self.last_tool_slot.or_else(|| self.tool_by_key.get(&key).copied())
+        } else {
+            self.tool_by_key.get(&key).copied()
+        };
+        let existing = candidate.filter(|&slot_idx| !is_new_call_delta(&self.tool_slots[slot_idx], incoming_name, args));
+
+        let slot_idx = match existing {
+            Some(slot_idx) => {
+                let slot = &mut self.tool_slots[slot_idx];
+                if slot.name.is_empty()
+                    && let Some(new_name) = incoming_name
+                {
+                    slot.name = new_name.to_string();
+                    out.push(StreamEvent::ToolCallStart {
+                        index: slot.block_index,
+                        id: slot.emitted_id.clone(),
+                        name: slot.name.clone(),
+                    });
+                }
+                if let Some(k) = call.index {
+                    self.tool_by_key.insert(k, slot_idx);
+                }
+                slot_idx
+            }
+            None => {
+                if incoming_id.is_none() && incoming_name.is_none() && args.is_empty() && call.extra.is_none() {
+                    return;
+                }
+                let block_index = self.open(BlockKind::Tool);
+                let already_used_id = incoming_id.is_some_and(|id| self.tool_by_id.contains_key(id));
+                let emitted_id = match incoming_id {
+                    Some(id) if !already_used_id => id.to_string(),
+                    _ => format!("call_{block_index}_{:08x}", rand::random::<u32>()),
+                };
+                let name = incoming_name.unwrap_or("").to_string();
+                let slot_idx = self.tool_slots.len();
+                if let Some(id) = incoming_id {
+                    self.tool_by_id.insert(id.to_string(), slot_idx);
+                }
+                self.tool_by_key.insert(key, slot_idx);
+                self.tool_slots.push(ToolSlot {
+                    block_index,
+                    emitted_id: emitted_id.clone(),
+                    name: name.clone(),
+                    args: String::new(),
+                });
+                out.push(StreamEvent::ToolCallStart {
+                    index: block_index,
+                    id: emitted_id,
+                    name,
+                });
+                slot_idx
+            }
+        };
+
+        self.last_tool_slot = Some(slot_idx);
+        let slot = &mut self.tool_slots[slot_idx];
+        let block_index = slot.block_index;
+        if !args.is_empty() {
+            slot.args.push_str(args);
+            out.push(StreamEvent::ToolCallArgs {
+                index: block_index,
+                json: args.to_string(),
+            });
+        }
+        if let Some(data) = call.extra {
+            out.push(StreamEvent::ToolCallData {
+                index: block_index,
+                data: data.clone(),
+            });
         }
     }
 
@@ -255,33 +370,9 @@ impl ChatStreamState {
             });
         }
 
+        let call_count = chunk.calls.len();
         for (position, call) in chunk.calls.iter().enumerate() {
-            let key = call.index.unwrap_or(position as u64);
-            let args = call.arguments.unwrap_or("");
-            let index = match self.tool_blocks.get(&key) {
-                Some(index) => *index,
-                None => {
-                    let index = self.open(BlockKind::Tool);
-                    self.tool_blocks.insert(key, index);
-                    let id = call
-                        .id
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| format!("call_{index}_{:08x}", rand::random::<u32>()));
-                    let name = call.name.unwrap_or("").to_string();
-                    out.push(StreamEvent::ToolCallStart { index, id, name });
-                    index
-                }
-            };
-            if !args.is_empty() {
-                out.push(StreamEvent::ToolCallArgs {
-                    index,
-                    json: args.to_string(),
-                });
-            }
-            if let Some(data) = call.extra {
-                out.push(StreamEvent::ToolCallData { index, data: data.clone() });
-            }
+            self.apply_tool_call(position, call_count, call, &mut out);
         }
 
         if let Some(reason) = chunk.finish_reason {
@@ -1152,6 +1243,174 @@ mod tests {
         assert_eq!(with["extra_content"], data);
         let without = serde_json::to_value(FunctionCall(&call, false)).unwrap();
         assert!(without.get("extra_content").is_none(), "{without}");
+    }
+
+    /// Parses chunks through both `ChunkView::from_wire` and `ChunkView::from_value` and asserts
+    /// both paths yield the same tool calls (ignoring random synthesized ids).
+    fn parse_both_paths(chunks: &[&str]) -> AssistantMessage {
+        let model = test_model(API_ID);
+        let mut typed_state = ChatStreamState::default();
+        let mut typed_acc = MessageAccumulator::for_model(&model);
+        for raw in chunks {
+            let wire: WireChunk = serde_json::from_str(raw).unwrap();
+            for ev in typed_state.on_chunk(&ChunkView::from_wire(&wire), &mut typed_acc) {
+                typed_acc.apply(&ev);
+            }
+        }
+        let mut value_state = ChatStreamState::default();
+        let mut value_acc = MessageAccumulator::for_model(&model);
+        for raw in chunks {
+            let value: Value = serde_json::from_str(raw).unwrap();
+            for ev in value_state.on_chunk(&ChunkView::from_value(&value), &mut value_acc) {
+                value_acc.apply(&ev);
+            }
+        }
+        let typed_msg = typed_acc.finish(StopReason::ToolUse);
+        let value_msg = value_acc.finish(StopReason::ToolUse);
+        let strip_random = |calls: Vec<&ToolCall>| -> Vec<(String, Value, Option<String>, Option<Value>)> {
+            calls
+                .into_iter()
+                .map(|c| (c.name.clone(), c.arguments.to_value(), c.arguments_error.clone(), c.provider_data.clone()))
+                .collect()
+        };
+        assert_eq!(strip_random(typed_msg.tool_calls()), strip_random(value_msg.tool_calls()));
+        typed_msg
+    }
+
+    /// Regression for Gemini's OpenAI-compatible stream: parallel calls arrive across chunks with
+    /// `index: 0` repeated on every call and `extra_content` attached to the first call.
+    #[test]
+    fn separates_parallel_tool_calls_when_index_is_repeated_zero() {
+        let sig = json!({"google": {"thought_signature": "sig_1"}});
+        let chunks = [
+            r#"{"id":"g1","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_read","type":"function","function":{"name":"read","arguments":"{\"path\":\"/Users/me/agent-usage.md\"}"},"extra_content":{"google":{"thought_signature":"sig_1"}}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_search","type":"function","function":{"name":"tool_search","arguments":"{\"limit\":10,\"server\":\"mesh\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&chunks);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].id, "call_read");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "/Users/me/agent-usage.md"}));
+        assert!(calls[0].arguments_error.is_none());
+        assert_eq!(calls[0].provider_data.as_ref(), Some(&sig));
+        assert_eq!(calls[1].id, "call_search");
+        assert_eq!(calls[1].name, "tool_search");
+        assert_eq!(calls[1].arguments.to_value(), json!({"limit": 10, "server": "mesh"}));
+        assert!(calls[1].arguments_error.is_none());
+        assert!(calls[1].provider_data.is_none());
+    }
+
+    #[test]
+    fn separates_parallel_tool_calls_when_index_is_missing_or_streamed() {
+        // Missing `index` across chunks, with streamed argument continuation chunks.
+        let chunks = [
+            r#"{"id":"g2","choices":[{"index":0,"delta":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"read","arguments":"{\"path\":"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g2","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g2","choices":[{"index":0,"delta":{"tool_calls":[{"id":"c2","type":"function","function":{"name":"tool_search","arguments":"{\"limit\":10,"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g2","choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"\"server\":\"mesh\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&chunks);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].id, "c1");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert_eq!(calls[1].id, "c2");
+        assert_eq!(calls[1].name, "tool_search");
+        assert_eq!(calls[1].arguments.to_value(), json!({"limit": 10, "server": "mesh"}));
+
+        // Multiple calls in one chunk all carrying `index: 0`.
+        let single_chunk = [
+            r#"{"id":"g3","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.md\"}"}},{"index":0,"id":"c2","type":"function","function":{"name":"read","arguments":"{\"path\":\"b.md\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&single_chunk);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert_eq!(calls[1].arguments.to_value(), json!({"path": "b.md"}));
+    }
+
+    #[test]
+    fn separates_parallel_tool_calls_without_ids_by_name_and_complete_args() {
+        let chunks = [
+            r#"{"id":"g4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{\"path\":\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"tool_search","arguments":"{\"server\":\"mesh\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{\"path\":\"b.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{\"path\":\"c.md\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&chunks);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 4);
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert_eq!(calls[1].name, "tool_search");
+        assert_eq!(calls[1].arguments.to_value(), json!({"server": "mesh"}));
+        assert_eq!(calls[2].name, "read");
+        assert_eq!(calls[2].arguments.to_value(), json!({"path": "b.md"}));
+        assert_eq!(calls[3].name, "read");
+        assert_eq!(calls[3].arguments.to_value(), json!({"path": "c.md"}));
+        let unique_ids: std::collections::HashSet<&str> = calls.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(unique_ids.len(), 4);
+    }
+
+    #[test]
+    fn preserves_continuations_with_repeated_id_name_or_split_header() {
+        // Repeated id + name while streaming partial JSON, plus a trailing extra_content chunk.
+        let repeated = [
+            r#"{"id":"g5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\"path\":"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":""},"extra_content":{"google":{"thought_signature":"sig"}}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&repeated);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "c1");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert_eq!(calls[0].provider_data, Some(json!({"google": {"thought_signature": "sig"}})));
+
+        // Split header: id arrives in chunk 1, name arrives in chunk 2; empty leading delta ignored.
+        let split = [
+            r#"{"id":"g6","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":""}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g6","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"tc_1","function":{"arguments":"{\"pa"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g6","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"th\":\"a.md\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&split);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "tc_1");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+
+        // Degenerate proxy reusing a static id across distinct tool calls still separates them.
+        let static_id = [
+            r#"{"id":"g7","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_0","function":{"name":"read","arguments":"{\"path\":\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g7","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_0","function":{"name":"tool_search","arguments":"{\"server\":\"mesh\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&static_id);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 2);
+        assert_ne!(calls[0].id, calls[1].id);
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[1].name, "tool_search");
+    }
+
+    #[test]
+    fn interleaved_distinct_indices_remain_independent() {
+        let chunks = [
+            r#"{"id":"g8","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\"path\":"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g8","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"tool_search","arguments":"{\"limit\":"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g8","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"g8","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"10,\"server\":\"mesh\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&chunks);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].id, "c1");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert_eq!(calls[1].id, "c2");
+        assert_eq!(calls[1].arguments.to_value(), json!({"limit": 10, "server": "mesh"}));
     }
 
 }
