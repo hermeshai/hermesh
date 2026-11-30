@@ -217,6 +217,7 @@ pub(crate) struct ChatStreamState {
 struct ToolSlot {
     block_index: usize,
     emitted_id: String,
+    has_provider_id: bool,
     name: String,
     args: String,
 }
@@ -226,10 +227,8 @@ fn is_complete_json_object(raw: &str) -> bool {
     trimmed.starts_with('{') && serde_json::from_str::<serde::de::IgnoredAny>(trimmed).is_ok()
 }
 
-fn is_new_call_delta(slot: &ToolSlot, incoming_name: Option<&str>, args: &str) -> bool {
-    incoming_name.is_some_and(|n| {
-        !slot.name.is_empty() && (n != slot.name || (!args.is_empty() && is_complete_json_object(&slot.args)))
-    })
+fn has_different_tool_name(slot: &ToolSlot, incoming_name: Option<&str>) -> bool {
+    incoming_name.is_some_and(|n| !slot.name.is_empty() && n != slot.name)
 }
 
 impl ChatStreamState {
@@ -256,6 +255,7 @@ impl ChatStreamState {
         position: usize,
         chunk_call_count: usize,
         call: &CallView<'_>,
+        acc: &mut MessageAccumulator,
         out: &mut Vec<StreamEvent>,
     ) {
         let incoming_id = call.id.filter(|s| !s.is_empty());
@@ -263,19 +263,60 @@ impl ChatStreamState {
         let args = call.arguments.unwrap_or("");
         let key = call.index.unwrap_or(position as u64);
 
-        let candidate = if let Some(id) = incoming_id {
-            // An unseen non-empty id always starts a new tool call, even when `index` collides.
-            // A seen id continues its call unless a buggy provider reused a static id for a new one.
-            self.tool_by_id.get(id).copied()
-        } else if call.index.is_none() && chunk_call_count == 1 && incoming_name.is_none() {
-            self.last_tool_slot.or_else(|| self.tool_by_key.get(&key).copied())
+        let existing = if let Some(id) = incoming_id {
+            if let Some(&slot_idx) = self.tool_by_id.get(id) {
+                // A seen id continues its call unless a buggy provider reused a static id for a
+                // different tool name; never split on trailing whitespace or repeated snapshots.
+                let slot = &self.tool_slots[slot_idx];
+                (!has_different_tool_name(slot, incoming_name)).then_some(slot_idx)
+            } else {
+                // An unseen id starts a new call when no slot exists at `key`, the tool name
+                // changed, or the slot at `key` already holds a complete JSON object (as in
+                // Gemini's repeated `index: 0` parallel calls). If `key` still has an incomplete
+                // call, merge into it (handles proxies that rotate ids per chunk or send `id`
+                // after `name`).
+                self.tool_by_key.get(&key).copied().filter(|&slot_idx| {
+                    let slot = &self.tool_slots[slot_idx];
+                    !has_different_tool_name(slot, incoming_name) && !is_complete_json_object(&slot.args)
+                })
+            }
         } else {
-            self.tool_by_key.get(&key).copied()
+            let candidate = if call.index.is_none() && chunk_call_count == 1 && incoming_name.is_none() {
+                self.last_tool_slot.or_else(|| self.tool_by_key.get(&key).copied())
+            } else {
+                self.tool_by_key.get(&key).copied()
+            };
+            candidate.filter(|&slot_idx| {
+                let slot = &self.tool_slots[slot_idx];
+                !has_different_tool_name(slot, incoming_name)
+                    && !(incoming_name.is_some()
+                        && !slot.name.is_empty()
+                        && args.trim_start().starts_with('{')
+                        && is_complete_json_object(&slot.args))
+            })
         };
-        let existing = candidate.filter(|&slot_idx| !is_new_call_delta(&self.tool_slots[slot_idx], incoming_name, args));
 
         let slot_idx = match existing {
             Some(slot_idx) => {
+                let block_index = self.tool_slots[slot_idx].block_index;
+                if let Some(id) = incoming_id {
+                    let can_adopt = !self.tool_slots[slot_idx].has_provider_id && !self.tool_by_id.contains_key(id);
+                    if can_adopt {
+                        self.tool_slots[slot_idx].has_provider_id = true;
+                        self.tool_slots[slot_idx].emitted_id = id.to_string();
+                        self.tool_by_id.insert(id.to_string(), slot_idx);
+                        acc.set_tool_call_id(block_index, id);
+                        for ev in out.iter_mut() {
+                            if let StreamEvent::ToolCallStart { index, id: pending_id, .. } = ev
+                                && *index == block_index
+                            {
+                                *pending_id = id.to_string();
+                            }
+                        }
+                    } else {
+                        self.tool_by_id.entry(id.to_string()).or_insert(slot_idx);
+                    }
+                }
                 let slot = &mut self.tool_slots[slot_idx];
                 if slot.name.is_empty()
                     && let Some(new_name) = incoming_name
@@ -298,9 +339,9 @@ impl ChatStreamState {
                 }
                 let block_index = self.open(BlockKind::Tool);
                 let already_used_id = incoming_id.is_some_and(|id| self.tool_by_id.contains_key(id));
-                let emitted_id = match incoming_id {
-                    Some(id) if !already_used_id => id.to_string(),
-                    _ => format!("call_{block_index}_{:08x}", rand::random::<u32>()),
+                let (has_provider_id, emitted_id) = match incoming_id {
+                    Some(id) if !already_used_id => (true, id.to_string()),
+                    _ => (false, format!("call_{block_index}_{:08x}", rand::random::<u32>())),
                 };
                 let name = incoming_name.unwrap_or("").to_string();
                 let slot_idx = self.tool_slots.len();
@@ -311,6 +352,7 @@ impl ChatStreamState {
                 self.tool_slots.push(ToolSlot {
                     block_index,
                     emitted_id: emitted_id.clone(),
+                    has_provider_id,
                     name: name.clone(),
                     args: String::new(),
                 });
@@ -372,7 +414,7 @@ impl ChatStreamState {
 
         let call_count = chunk.calls.len();
         for (position, call) in chunk.calls.iter().enumerate() {
-            self.apply_tool_call(position, call_count, call, &mut out);
+            self.apply_tool_call(position, call_count, call, acc, &mut out);
         }
 
         if let Some(reason) = chunk.finish_reason {
@@ -1411,6 +1453,95 @@ mod tests {
         assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
         assert_eq!(calls[1].id, "c2");
         assert_eq!(calls[1].arguments.to_value(), json!({"limit": 10, "server": "mesh"}));
+    }
+
+    #[test]
+    fn seen_id_does_not_split_on_trailing_whitespace_or_repeated_full_call() {
+        // Scenario A (with id): repeated id + name with trailing "\n" after complete JSON stays one
+        // valid call rather than spawning an extra empty call.
+        let trailing_nl_with_id = [
+            r#"{"id":"a1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"{\"path\":\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"a1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read","arguments":"\n"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&trailing_nl_with_id);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "c1");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert!(calls[0].arguments_error.is_none());
+
+        // Scenario A (without id): trailing "\n" does not start with `{`, so it also stays one call.
+        let trailing_nl_no_id = [
+            r#"{"id":"a2","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{\"path\":\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"a2","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"\n"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&trailing_nl_no_id);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert!(calls[0].arguments_error.is_none());
+
+        // Scenario B: a forwarder repeating the exact same complete call (same id, name, args)
+        // must never split into two calls that could execute a mutating tool twice.
+        let repeated_full = [
+            r#"{"id":"b1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c_bash","function":{"name":"bash","arguments":"{\"command\":\"rm -f tmp\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"b1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c_bash","function":{"name":"bash","arguments":"{\"command\":\"rm -f tmp\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&repeated_full);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "c_bash");
+        assert_eq!(calls[0].name, "bash");
+    }
+
+    #[test]
+    fn unseen_id_merges_into_incomplete_slot_on_same_index() {
+        // Scenario C: correct indices (0 and 1), but a forwarder mints a fresh id on each delta.
+        let rotating_ids = [
+            r#"{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"chunk_1","function":{"name":"read","arguments":"{\"path\":"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"chunk_2","function":{"arguments":"\"a.md\"}"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"chunk_3","function":{"name":"bash","arguments":"{\"command\":"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"chunk_4","function":{"name":"bash","arguments":"\"ls\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&rotating_ids);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].id, "chunk_1");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert!(calls[0].arguments_error.is_none());
+        assert_eq!(calls[1].id, "chunk_3");
+        assert_eq!(calls[1].name, "bash");
+        assert_eq!(calls[1].arguments.to_value(), json!({"command": "ls"}));
+        assert!(calls[1].arguments_error.is_none());
+
+        // Scenario E (empty opening args): chunk 1 has only name, chunk 2 brings id and full args.
+        let name_then_id_empty = [
+            r#"{"id":"e1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":""}}]},"finish_reason":null}]}"#,
+            r#"{"id":"e1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_real_1","function":{"arguments":"{\"path\":\"a.md\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&name_then_id_empty);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "call_real_1");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "a.md"}));
+        assert!(calls[0].arguments_error.is_none());
+
+        // Scenario E (partial opening args): chunk 1 has name + partial JSON, chunk 2 brings id + rest.
+        let name_then_id_partial = [
+            r#"{"id":"e2","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"read","arguments":"{\"pa"}}]},"finish_reason":null}]}"#,
+            r#"{"id":"e2","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_real_2","function":{"arguments":"th\":\"b.md\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+        ];
+        let msg = parse_both_paths(&name_then_id_partial);
+        let calls = msg.tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "call_real_2");
+        assert_eq!(calls[0].name, "read");
+        assert_eq!(calls[0].arguments.to_value(), json!({"path": "b.md"}));
+        assert!(calls[0].arguments_error.is_none());
     }
 
 }
