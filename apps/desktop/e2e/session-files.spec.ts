@@ -44,6 +44,8 @@ function pageView(app: ElectronApplication) {
 
 test("a reply's files are tags opening side panel tabs; a page runs there offline; code at its line, the tree in its own tab or beside it; a turn's file and the current one", async () => {
   test.skip(onWindows, "it stops the other machine by its process group");
+  // A Mac runner takes half a minute to the end, where each step after files-mac goes may take 30s.
+  test.setTimeout(120_000);
   const { app, page } = await launch();
   await open(page, "文件预览");
   const log = page.getByRole("log", { name: "对话" });
