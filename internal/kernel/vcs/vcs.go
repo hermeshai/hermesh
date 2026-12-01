@@ -299,8 +299,9 @@ func (m *Manager) ResolveWorktreePath(repoPath, sessionID string) string {
 	return m.WorktreePathForRepo(repoPath, sessionID)
 }
 
-// PrepareWorktree creates or restores an isolated git worktree for sessionID. created: git
-// checked it out just now, so it holds its commit's files and nothing else. A folder that is
+// PrepareWorktree creates or restores an isolated git worktree for sessionID, with the ignored
+// local files .worktreeinclude names (CopyIncluded). created: git checked it out just now, so it
+// holds its commit's files and those. A folder that is
 // there and empty is used as it is (an agent's process may be starting in it).
 func (m *Manager) PrepareWorktree(ctx context.Context, repoPath, sessionID, baseRef, branch string) (worktreePath, resolvedBranch string, created bool, err error) {
 	if !IsGitRepo(ctx, repoPath) {
@@ -329,6 +330,7 @@ func (m *Manager) PrepareWorktree(ctx context.Context, repoPath, sessionID, base
 		if err := addWorktree(ctx, repoPath, wtPath, branch, ""); err != nil {
 			return "", "", false, fmt.Errorf("restore worktree on branch %s: %w", branch, err)
 		}
+		_ = CopyIncluded(ctx, repoPath, wtPath) // a local file it misses breaks a build, not the session
 		return wtPath, branch, true, nil
 	}
 	if _, err := runGit(ctx, repoPath, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", baseRef+"^{commit}"); err != nil {
@@ -337,6 +339,7 @@ func (m *Manager) PrepareWorktree(ctx context.Context, repoPath, sessionID, base
 	if err := addWorktree(ctx, repoPath, wtPath, branch, baseRef); err != nil {
 		return "", "", false, fmt.Errorf("create worktree from %s: %w", baseRef, err)
 	}
+	_ = CopyIncluded(ctx, repoPath, wtPath)
 	return wtPath, branch, true, nil
 }
 
