@@ -177,10 +177,13 @@ test("grouped by project, long project groups fold to five while keeping active,
   // Selecting an older folded task via Search pins it into view inside demo without unfolding the whole list.
   await page.locator(".side-top").getByRole("button", { name: "搜索" }).click();
   const palette = page.getByRole("dialog", { name: "搜索任务" });
+  // One more row, unless the one picked is among the newest already: the batches start eight at a time, and a
+  // second batch (when the first test's is too old to be found) has its own 批量 10.
+  const shownAlready = await demo.getByRole("listitem").filter({ hasText: "批量 10" }).count();
   await palette.getByRole("textbox", { name: "搜索任务" }).fill("批量 10");
   await palette.getByRole("listbox", { name: "搜索结果" }).getByRole("option", { name: /批量 10/ }).click();
   await expect(demo).toContainText("批量 10");
-  await expect(demo.getByRole("listitem")).toHaveCount(initialVisible + 1);
+  await expect(demo.getByRole("listitem")).toHaveCount(shownAlready ? initialVisible : initialVisible + 1);
 
   // If older pages remain on the server, the foot offers on-demand loading rather than looping automatically.
   const loadOlderBtn = list.getByRole("button", { name: "读取更早的任务" });
