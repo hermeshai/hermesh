@@ -1491,6 +1491,9 @@ func (c *Client) Reset() {
 		n.h2.Close()
 	}
 	c.machines = map[string]*Machine{}
+	// A dial under way presents the old credentials and will fail: the next
+	// caller dials anew rather than joining it.
+	c.warming = map[string]*warmAttempt{}
 }
 
 // ForgetRenamed drops the connections to the machines that presented
