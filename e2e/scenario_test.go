@@ -842,8 +842,9 @@ func TestUserJourney(t *testing.T) {
 	if st, _ := app.client.GetStatus(ctx, &localv1.GetStatusRequest{}); st.GetInitialized() {
 		t.Fatal("still set up after leaving")
 	}
-	if _, err := app2.client.Leave(ctx, &localv1.LeaveRequest{}); err == nil {
-		t.Fatal("a device that is still trusted left")
+	// The second Mac is now the owner's only trusted device: it may leave too.
+	if _, err := app2.client.Leave(ctx, &localv1.LeaveRequest{}); err != nil {
+		t.Fatalf("the only trusted device leaves: %v", err)
 	}
 	t.Logf("signed by the second Mac: %v", app2.signedTypes())
 }
