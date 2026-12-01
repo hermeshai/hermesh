@@ -148,8 +148,8 @@ func TestQuietIntrospectionDistinguishesChildExecAndActiveCPUFromStall(t *testin
 	mu.Unlock()
 
 	res, err := eng.StartSession(ctx, owner, &sessionv1.StartSessionRequest{
-		ProjectId:     "repo",
-		RuntimeMode:   identityv1.RuntimeMode_RUNTIME_MODE_FULL_ACCESS,
+		ProjectId:   "repo",
+		RuntimeMode: identityv1.RuntimeMode_RUNTIME_MODE_FULL_ACCESS,
 		// Both phases are seen while the agent sleeps: long enough for a runner whose
 		// disk makes a turn's start and each write take tenfold (Windows CI).
 		InitialPrompt: "sleep 1500ms\nsay finished_slow_work",
