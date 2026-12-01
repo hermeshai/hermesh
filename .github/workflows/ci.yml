@@ -44,6 +44,9 @@ jobs:
       her_integration: ${{ steps.route.outputs.her_integration }}
       console_only: ${{ steps.route.outputs.console_only }}
       desktop_e2e: ${{ steps.route.outputs.desktop_e2e }}
+      # On a pull request the desktop specs that run on Linux too run there
+      # (desktop-linux), and the Mac runs its own; main runs all on the Mac.
+      desktop_linux: ${{ github.event_name == 'pull_request' && (inputs.full || steps.route.outputs.mode == 'full' || steps.route.outputs.desktop_e2e == 'true') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -336,6 +339,59 @@ jobs:
       - name: end-to-end (desktop app and signer)
         if: needs.changes.outputs.exhaustive == 'true' || needs.changes.outputs.desktop_e2e == 'true'
         run: go test ./e2e -run 'TestDesktop|TestSigner' -count=1 -v -timeout 45m
+        env:
+          HERMESH_DESKTOP_LINUX_ELSEWHERE: ${{ needs.changes.outputs.desktop_linux == 'true' && '1' || '' }}
+  # TestDesktop's specs that run on Linux too (linuxSpecs), under Xvfb, on
+  # cheaper runners: the clipboard's specs, one at a time, and the others side
+  # by side, at once.
+  desktop-linux:
+    needs: changes
+    if: needs.changes.outputs.desktop_linux == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - specs: clipboard
+            run: '^TestDesktop$/^(health|session|settings|sheets)$'
+            skip: ''
+          - specs: others
+            run: '^TestDesktop$'
+            skip: '^TestDesktop$/^(health|session|settings|sheets)$'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - name: pnpm store
+        id: pnpm
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Cache Electron's download
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+      # Ubuntu 24.04 keeps unprivileged user namespaces from unconfined programs,
+      # which Chromium's sandbox needs; the app is not installed here with its
+      # AppArmor profile, so allow them as on an ordinary desktop.
+      - name: Let Electron's sandbox start
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: end-to-end (desktop app, ${{ matrix.specs }})
+        run: xvfb-run -a go test ./e2e -run "$RUN" -skip "$SKIP" -count=1 -v -timeout 25m
+        env:
+          RUN: ${{ matrix.run }}
+          SKIP: ${{ matrix.skip }}
   windows-app:
     needs: changes
     if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.windows_app == 'true'
@@ -428,7 +484,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, go, screen-linux, windows, windows-arm, app, ios-demo, mac-native, packaging]
+    needs: [changes, go, screen-linux, windows, windows-arm, app, desktop-linux, ios-demo, mac-native, packaging]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -446,13 +502,14 @@ jobs:
             | if $changes.result != "success" then error("changes: \($changes.result)")
               elif $mode != "full" and $mode != "routed" then error("Invalid CI mode: \($mode)")
               else
-                {go: "go", "screen-linux": "screen_linux", windows: "windows",
-                 "windows-arm": "windows_arm", app: "app", "ios-demo": "ios",
-                 "mac-native": "mac_swift", packaging: "packaging"}
-                | to_entries
-                | map(.key as $job
+                ({go: "go", "screen-linux": "screen_linux", windows: "windows",
+                  "windows-arm": "windows_arm", app: "app", "ios-demo": "ios",
+                  "mac-native": "mac_swift", packaging: "packaging"} | to_entries)
+                # Jobs whose flag holds in a full run too.
+                + ({"desktop-linux": "desktop_linux"} | to_entries | map(.exact = true))
+                | map(.key as $job | .exact as $exact
                     | $changes.outputs[.value] as $flag
-                    | (if $mode == "full" or $flag == "true" then "success"
+                    | (if $mode == "full" and ($exact | not) or $flag == "true" then "success"
                        elif $flag == "false" then "skipped"
                        else error("\($job): missing or invalid routing flag") end) as $expected
                     | $needs[$job].result as $actual

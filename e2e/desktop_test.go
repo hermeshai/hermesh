@@ -100,7 +100,8 @@ var clipboardSpecs = map[string]bool{"health": true, "session": true, "settings"
 // the app shows, played by a scripted ACP agent through the real relay,
 // owner daemon and agent CLI. Each spec file gets a world of its own (the
 // tests change it), and they run side by side. HERMESH_DESKTOP_GREP picks
-// tests by name.
+// tests by name. HERMESH_DESKTOP_LINUX_ELSEWHERE=1 leaves out the specs
+// that run on Linux too, for a CI run that runs those on Linux.
 //
 // With HERMESH_DESKTOP_PREVIEW=<seconds> it keeps one world up instead, so
 // the app can be looked at against it:
@@ -146,6 +147,9 @@ func TestDesktop(t *testing.T) {
 		}
 		// Windows runs its own spec and those ported to it (docs/windows.md §11).
 		if runtime.GOOS == "windows" && !windowsSpecs[name] || runtime.GOOS != "windows" && name == "windows" || runtime.GOOS == "linux" && !linuxSpecs[name] {
+			continue
+		}
+		if runtime.GOOS != "linux" && linuxSpecs[name] && os.Getenv("HERMESH_DESKTOP_LINUX_ELSEWHERE") == "1" {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
