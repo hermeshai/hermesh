@@ -322,7 +322,11 @@ test("a reply's files are tags opening side panel tabs; a page runs there offlin
 
   // files-mac gone: what was read before still opens, in the panel and in the Lightbox.
   process.kill(-fixture.otherMac, "SIGTERM");
-  await lines.click();
+  // An Electron page has no snapshot in error-context.md: what the page shows instead, if the tag is not there.
+  await lines.click().catch(async (e: unknown) => {
+    console.log("page after files-mac went:\n" + (await page.locator("body").ariaSnapshot().catch((x: unknown) => String(x))));
+    throw e;
+  });
   await expect(panel.getByTestId("file-code").locator(".cm-target")).toHaveText("line 30", { timeout: 30_000 });
   await demo.click();
   await expect.poll(() => inPage<string>(app, "document.getElementById('t')?.textContent ?? ''"), { timeout: 30_000 }).toBe("第一版");
