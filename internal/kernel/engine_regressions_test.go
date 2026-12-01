@@ -1456,7 +1456,7 @@ func TestStartSessionSkipsRedundantProbe(t *testing.T) {
 func TestListProvidersProbesConcurrentlyPreservingOrder(t *testing.T) {
 	ctx := context.Background()
 	owner := OwnerPrincipal("dev_owner", "Owner")
-	drv := &probeTrackingDriver{Driver: scripted.NewDriver(), delay: 150 * time.Millisecond}
+	drv := &probeTrackingDriver{Driver: scripted.NewDriver(), delay: 400 * time.Millisecond} // 1.6s one after another
 	eng, err := Open(Config{
 		DataDir:         t.TempDir(),
 		MachineID:       "m_test",
@@ -1503,8 +1503,9 @@ func TestListProvidersProbesConcurrentlyPreservingOrder(t *testing.T) {
 	if maxConc := drv.maxActive.Load(); maxConc < 2 {
 		t.Fatalf("max concurrent probes = %d, want >= 2", maxConc)
 	}
-	if elapsed >= 450*time.Millisecond {
-		t.Fatalf("ListProviders took %v, expected concurrent execution well under serial 600ms", elapsed)
+	// Half the serial time: a slow runner's overhead fits, probes one after another do not.
+	if elapsed >= 800*time.Millisecond {
+		t.Fatalf("ListProviders took %v, expected concurrent execution well under serial 1.6s", elapsed)
 	}
 }
 
