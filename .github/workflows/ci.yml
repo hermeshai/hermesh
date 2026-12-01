@@ -441,8 +441,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # health runs on the Mac (e2e/desktop_test.go, TestDesktop).
           - specs: clipboard
-            run: '^TestDesktop$/^(health|session|settings|sheets)$'
+            run: '^TestDesktop$/^(session|settings|sheets)$'
             skip: ''
           - specs: others
             run: '^TestDesktop$'

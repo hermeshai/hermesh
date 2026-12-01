@@ -101,7 +101,9 @@ var clipboardSpecs = map[string]bool{"health": true, "session": true, "settings"
 // owner daemon and agent CLI. Each spec file gets a world of its own (the
 // tests change it), and they run side by side. HERMESH_DESKTOP_GREP picks
 // tests by name. HERMESH_DESKTOP_LINUX_ELSEWHERE=1 leaves out the specs
-// that run on Linux too, for a CI run that runs those on Linux.
+// that run on Linux too, for a CI run that runs those on Linux, but for
+// health: its process limit counts threads on Linux, and a CI runner's
+// own and Electron's leave it too few, so CI runs it on the Mac.
 //
 // With HERMESH_DESKTOP_PREVIEW=<seconds> it keeps one world up instead, so
 // the app can be looked at against it:
@@ -149,7 +151,7 @@ func TestDesktop(t *testing.T) {
 		if runtime.GOOS == "windows" && !windowsSpecs[name] || runtime.GOOS != "windows" && name == "windows" || runtime.GOOS == "linux" && !linuxSpecs[name] {
 			continue
 		}
-		if runtime.GOOS != "linux" && linuxSpecs[name] && os.Getenv("HERMESH_DESKTOP_LINUX_ELSEWHERE") == "1" {
+		if runtime.GOOS != "linux" && linuxSpecs[name] && name != "health" && os.Getenv("HERMESH_DESKTOP_LINUX_ELSEWHERE") == "1" {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {

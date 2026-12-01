@@ -14,6 +14,11 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 DEVICE=""
 cleanup() {
+  local status=$?
+  # The job's log says which tests failed and why; the rest is in the artifact.
+  if [[ $status -ne 0 && -f "$OUT/ui.log" ]]; then
+    grep -E ": error: |^Failing tests:|^	[A-Za-z]+UITests\." "$OUT/ui.log" >&2 || true
+  fi
   if [[ -n "$DEVICE" ]]; then
     xcrun simctl shutdown "$DEVICE" >/dev/null 2>&1 || true
     xcrun simctl delete "$DEVICE" >/dev/null 2>&1 || true
