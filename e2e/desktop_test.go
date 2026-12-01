@@ -659,11 +659,19 @@ exit 1
 	if err := os.WriteFile(filepath.Join(npmDir, "npm"), []byte(npmScript), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// hermeshd looks for npm on its login shell's PATH first, which a runner's
+	// profile fills with its own Node: that npm installed the real qodercli from
+	// the registry, whose check never finished. A login shell that reads no
+	// profile leaves this PATH, the fake npm first.
+	loginShell := filepath.Join(home, "login-shell")
+	if err := os.WriteFile(loginShell, []byte("#!/bin/sh\nexec /bin/sh -c \"$2\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	missing := filepath.Join(t.TempDir(), "not-installed")
 	env := []string{
 		"HOME=" + home,
-		"SHELL=/bin/sh",
+		"SHELL=" + loginShell,
 		"NPM_CONFIG_PREFIX=" + prefix,
 		"PATH=" + npmDir + ":/usr/bin:/bin",
 	}
