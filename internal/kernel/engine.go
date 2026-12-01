@@ -3909,7 +3909,9 @@ func (e *Engine) driveRun(runCtx context.Context, sessionID, runID string, fresh
 					if pr.RunId != runID && pr.ProviderSessionId == "" && strings.TrimSpace(pr.Prompt) != "" &&
 						pr.Ordinal > 0 && pr.Ordinal < curRun.Ordinal &&
 						(pr.Status == sessionv1.RunStatus_RUN_STATUS_FAILED ||
-							(pr.Status == sessionv1.RunStatus_RUN_STATUS_INTERRUPTED && !strings.HasPrefix(pr.ErrorMessage, "steered by "))) {
+							// someone stopped it: what it was to run never runs (a restart keeps it)
+							(pr.Status == sessionv1.RunStatus_RUN_STATUS_INTERRUPTED && !strings.HasPrefix(pr.ErrorMessage, "steered by ") &&
+								!strings.HasPrefix(pr.ErrorMessage, "interrupted by "))) {
 						priorUnexecuted = append(priorUnexecuted, agentPrompt(pr.Prompt, pr.Quotes))
 					}
 				}
