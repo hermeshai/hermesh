@@ -4368,6 +4368,8 @@ type activeTurnHandle struct {
 	retryFailure     *runtime.Failure
 	retryErrorMsg    string
 	lastResultText   string
+	wokeAt           time.Time // when a wakeup last resumed the run
+	awaitedDoneAt    time.Time // when the last of its awaited background tasks ended while it ran
 	heldPlan         *sessionv1.PlanReviewPayload
 	heldQuestion     *sessionv1.UserInputPayload
 	doneCh           chan struct{}
@@ -4438,6 +4440,7 @@ func (p *leasePump) resumeActiveWakeup() *activeTurnHandle {
 	resumed := false
 	if cur != nil && cur.awaitingWakeup {
 		cur.awaitingWakeup = false
+		cur.wokeAt = time.Now()
 		resumed = true
 		if p.handoffTimer != nil {
 			p.handoffTimer.Stop()
@@ -5603,6 +5606,11 @@ func (e *Engine) runLeasePump(pump *leasePump) {
 					pump.cancelHandoffTimer()
 				} else if cur != nil && pump.isAwaitingWakeup(cur.runID) {
 					e.scheduleWakeupHandoffCheck(pump, cur.runID, e.wakeupHandoffGrace())
+				} else if cur != nil && ev.BackgroundAwaited && ev.BackgroundStatus != sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_RUNNING &&
+					ev.BackgroundStatus != sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_UNSPECIFIED {
+					pump.mu.Lock()
+					cur.awaitedDoneAt = time.Now()
+					pump.mu.Unlock()
 				}
 			}
 
@@ -6209,6 +6217,13 @@ func (e *Engine) runLeasePump(pump *leasePump) {
 			resetTurnBuffers()
 
 			hold, hasAwaitedBg, _ := e.shouldHoldRunForBackground(sessionID, cur.runID, pump)
+			// A task that ended during this wakeup was not what woke the agent: its own
+			// wakeup may still come, as for a task that ends between wakeups.
+			pump.mu.Lock()
+			if !cur.wokeAt.IsZero() && cur.awaitedDoneAt.After(cur.wokeAt) {
+				hold = true
+			}
+			pump.mu.Unlock()
 			if hold && planToReview == nil && questionToAsk == nil {
 				if pump.setAwaitingWakeup(cur.runID, true) {
 					pump.lease.SetInTurn(false)
