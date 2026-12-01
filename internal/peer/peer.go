@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/quic-go/quic-go"
 
 	"github.com/hermeshai/hermesh/gen/go/hermesh/her/v1/herv1connect"
@@ -1605,7 +1606,8 @@ func (c *Client) ForgetMachine(n *Machine) {
 // FanOut runs fn against each machine concurrently (at most 8 at a time) and
 // returns per-machine errors. If a call fails on a tunnel that died or was
 // replaced (an upgrade, or the machine seen restarted) meanwhile, even one
-// dialed for it, it drops that tunnel and retries once on a fresh connection.
+// dialed for it, or fails unavailable, it drops that tunnel and retries once
+// on a fresh connection: what it is given to run must bear running twice.
 func (c *Client) FanOut(ctx context.Context, machineIDs []string, fn func(ctx context.Context, n *Machine) error) map[string]error {
 	errs := map[string]error{}
 	var mu sync.Mutex
@@ -1622,7 +1624,8 @@ func (c *Client) FanOut(ctx context.Context, machineIDs []string, fn func(ctx co
 			n, err := c.Machine(nctx, id)
 			if err == nil {
 				err = fn(nctx, n)
-				if err != nil && nctx.Err() == nil && (!n.Alive() || c.HasReplacement(id, n)) {
+				// Unavailable too: a tunnel a restarting machine's leaves can fail a call before it is seen closed.
+				if err != nil && nctx.Err() == nil && (!n.Alive() || c.HasReplacement(id, n) || connect.CodeOf(err) == connect.CodeUnavailable) {
 					c.ForgetMachine(n)
 					n, err = c.Machine(nctx, id)
 					if err == nil {
