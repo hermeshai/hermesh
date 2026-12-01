@@ -2389,6 +2389,39 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 		intent = sessionv1.DispatchIntent_DISPATCH_INTENT_AUTO
 	}
 
+	// A client's message to the question its own turn asks answers it
+	// (docs/agent-messages.md §7.2); the owner's goes past the question, as
+	// the apps' composer does, and so does a message naming another model.
+	if _, shell := ParseShellShortcut(p.Actor, req.Text); !shell && intent == sessionv1.DispatchIntent_DISPATCH_INTENT_AUTO && req.ModelSelection == nil &&
+		sess.Status == sessionv1.SessionStatus_SESSION_STATUS_WAITING_INPUT && sess.PendingRequestId != "" &&
+		p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_OWNER && p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_HER {
+		reqs, _ := e.st.RuntimeRequests(sess.SessionId)
+		for _, r := range reqs {
+			if r.RequestId != sess.PendingRequestId || r.Status != sessionv1.RuntimeRequestStatus_RUNTIME_REQUEST_STATUS_PENDING ||
+				r.Kind != sessionv1.RuntimeRequestKind_RUNTIME_REQUEST_KIND_USER_INPUT {
+				continue
+			}
+			run, _ := e.st.Run(r.RunId)
+			if !e.canAnswerQuestion(p, sess, run) || !sameConversation(p, strings.TrimSpace(req.Conversation), sess, run) {
+				break
+			}
+			qid := "q1"
+			if qs := r.GetUserInput().GetQuestions(); len(qs) > 0 {
+				qid = qs[0].Id
+			}
+			unlock()
+			res, err := e.RespondRuntimeRequest(ctx, p, &sessionv1.RespondRuntimeRequestRequest{
+				SessionId: sess.SessionId,
+				RequestId: r.RequestId,
+				Answers:   map[string]*sessionv1.QuestionAnswer{qid: {CustomText: req.Text, Attachments: req.Attachments}},
+			})
+			if err != nil {
+				return nil, err
+			}
+			return &sessionv1.DispatchMessageResponse{Session: res.Session}, nil
+		}
+	}
+
 	// Resolve effective selection & modes (applying optional per-dispatch overrides).
 	sel := proto.Clone(sess.ModelSelection).(*sessionv1.ModelSelection)
 	if req.ModelSelection != nil && req.ModelSelection.InstanceId != "" {

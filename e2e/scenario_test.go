@@ -378,7 +378,8 @@ func TestUserJourney(t *testing.T) {
 			var now struct {
 				CurrentTool string `json:"current_tool"`
 			}
-			if unmarshalSession(g.stdout, &now) == nil && strings.Contains(now.CurrentTool, "sleep") {
+			// The tool shows by its name (Bash) until it has run quiet a while, then by its command.
+			if unmarshalSession(g.stdout, &now) == nil && now.CurrentTool != "" {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -501,7 +502,8 @@ func TestUserJourney(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("a question nobody answers: %+v", r)
 	}
-	if logs := cli(grokEnv, 30*time.Second, "session", "events", sessionIDOf(r.stderr), "--limit", "1000"); !strings.Contains(logs.stdout, "no answer: the agent continues on its own") {
+	// Asked where no one answers, the agent is told so at once and goes on.
+	if logs := cli(grokEnv, 30*time.Second, "session", "events", sessionIDOf(r.stderr), "--limit", "1000"); !strings.Contains(logs.stdout, "No one can answer questions in this session") {
 		t.Fatalf("logs: %s", logs.stdout)
 	}
 
