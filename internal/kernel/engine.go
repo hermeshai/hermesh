@@ -3879,7 +3879,7 @@ func (e *Engine) driveRun(runCtx context.Context, sessionID, runID string, fresh
 					}
 				}
 				if len(priorUnexecuted) > 0 {
-					promptToSend = strings.Join(append(priorUnexecuted, runPrompt), "\n")
+					promptToSend = strings.Join(append(priorUnexecuted, runPrompt), "\n\n")
 				}
 			}
 			if postRewindNotice != "" {
