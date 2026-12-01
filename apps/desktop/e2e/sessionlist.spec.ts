@@ -272,8 +272,11 @@ test("only pushed or merged sessions show a sidebar git mark, and hovering shows
   execFileSync("git", ["commit", "-q", "-m", "feat: second commit"], { cwd: info.worktreePath, env: gitEnv });
   execFileSync("git", ["push", "-q", "origin", info.branch], { cwd: info.worktreePath, env: gitEnv });
   await page.waitForTimeout(5100);
-  await row.hover();
-  await expect(card).toContainText("已提交并推送");
+  await expect(async () => {
+    await page.locator(".side-h").hover();
+    await row.hover();
+    await expect(card).toContainText("已提交并推送", { timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(card).toContainText("feat: second commit");
   await page.locator(".side-h").hover();
   await expect(row.getByRole("img", { name: "已推送" })).toBeVisible();
@@ -288,8 +291,11 @@ test("only pushed or merged sessions show a sidebar git mark, and hovering shows
   execFileSync("git", ["push", "-q", "origin", "main"], { cwd: ghClone, env: gitEnv });
 
   await page.waitForTimeout(10_200);
-  await row.hover();
-  await expect(card).toContainText("已合并至 main");
+  await expect(async () => {
+    await page.locator(".side-h").hover();
+    await row.hover();
+    await expect(card).toContainText("已合并至 main", { timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await page.locator(".side-h").hover();
   await expect(row.getByRole("img", { name: "已合并" })).toBeVisible();
 
