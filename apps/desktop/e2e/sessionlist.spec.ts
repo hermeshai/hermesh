@@ -52,8 +52,11 @@ test("the sidebar shows the newest page, and scrolling to its end loads older se
   await snap(page, "sessions-first-page");
 
   await list.hover();
-  await page.mouse.wheel(0, 20_000);
-  await expect(list).toContainText("写 hello");
+  // Scroll to the end again as older rows come in and push it down, as someone reading would.
+  await expect(async () => {
+    await page.mouse.wheel(0, 20_000);
+    await expect(list).toContainText("写 hello", { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(list).toContainText(titles[0]);
   // No gaps: every session is there once the older page has come.
   await expect.poll(async () => {
