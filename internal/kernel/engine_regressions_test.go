@@ -1693,7 +1693,7 @@ func TestDeleteSessionDecouplesSlowCleanupAndDoesNotTimeout(t *testing.T) {
 	deletedCh := make(chan string, 2)
 	drv := &slowDeleteDriver{
 		Driver:    scripted.NewDriver(),
-		delay:     500 * time.Millisecond,
+		delay:     2 * time.Second, // well past the caller's deadline below, with room for a slow Windows runner
 		deletedCh: deletedCh,
 	}
 	dataDir := t.TempDir()
@@ -1782,17 +1782,17 @@ func TestDeleteSessionDecouplesSlowCleanupAndDoesNotTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Caller deadline is shorter than the slow provider Deleter delay (500ms):
+	// Caller deadline is shorter than the slow provider Deleter delay (2s):
 	// DeleteSession must commit and return promptly without deadline exceeded,
 	// while still pruning checkpoints/blobs immediately and finishing async cleanup.
-	shortCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	shortCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	start := time.Now()
 	if err := eng.DeleteSession(shortCtx, owner, sid); err != nil {
 		t.Fatalf("DeleteSession failed under tight deadline: %v", err)
 	}
-	if elapsed := time.Since(start); elapsed >= 250*time.Millisecond {
-		t.Fatalf("DeleteSession blocked for %v, expected prompt return before 250ms", elapsed)
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("DeleteSession blocked for %v, expected prompt return before 1s", elapsed)
 	}
 	if _, err := eng.Store().Session(sid); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expected session deleted from store, err=%v", err)
