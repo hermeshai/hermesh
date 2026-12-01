@@ -242,6 +242,8 @@ test("Her's page: its tabs, and the pages its cards and rows open beside the con
     await expect(enPage.getByRole("dialog", { name: "Share data with third-party AI?" })).toHaveCount(0);
     await expect(enLog).toContainText("English consent ok", { timeout: 60_000 });
 
+    // A new profile shows this Mac first; Hy3 is work-mac's, from its Token Plan.
+    await pickFrom(enPage.getByTestId("her-more-btn"), enPage.getByRole("menuitemradio", { name: /^work-mac/ }));
     const enHerPage = enPage.getByRole("complementary", { name: "Assistant Settings" });
     await enPage.getByTestId("her-avatar").click();
     await enHerPage.getByRole("tab", { name: "Settings" }).click();
@@ -265,7 +267,7 @@ test("Her's page: its tabs, and the pages its cards and rows open beside the con
     await enModels.getByRole("button", { name: "Back" }).click();
     await enHerPage.getByTestId("her-environment").click();
     await expect(enPage.getByTestId("her-environment-page").getByTestId("her-console")).toHaveText("Manage Configuration");
-    await enPage.getByRole("button", { name: "More", exact: true }).click();
+    await enPage.getByTestId("her-more-btn").click();
     await expect(enPage.getByRole("menuitem", { name: "Manage Configuration", exact: true })).toBeVisible();
     await enPage.keyboard.press("Escape");
   } finally {
