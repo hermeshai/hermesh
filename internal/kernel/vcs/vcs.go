@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -541,6 +542,17 @@ func (m *Manager) RemoveWorktree(ctx context.Context, repoPath, worktreePath str
 }
 
 func removeAllForce(path string) error {
+	err := removeAllWritable(path)
+	// Windows refuses to delete what a process still has open, the folder an
+	// agent or git that is just exiting ran in among them; it lets go soon after.
+	for wait := 100 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait <= 1600*time.Millisecond; wait *= 2 {
+		time.Sleep(wait)
+		err = removeAllWritable(path)
+	}
+	return err
+}
+
+func removeAllWritable(path string) error {
 	if err := os.RemoveAll(path); err == nil {
 		return nil
 	}
