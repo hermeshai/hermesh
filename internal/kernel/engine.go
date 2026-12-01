@@ -2642,6 +2642,7 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 		sNow.Result = ""
 		sNow.Progress.LastFailure = nil
 		sNow.Progress.TurnCount++
+		sNow.Progress.LastMessageExcerpt = "" // what the agent says in this turn
 		sNow.Progress.TurnStartedAt = now
 		startedRun = &sessionv1.Run{
 			RunId:                  newID("run"),
@@ -3016,6 +3017,7 @@ func (e *Engine) DeliverInboundMail(ctx context.Context, p *Principal, sessionID
 		sNow.Result = ""
 		sNow.Progress.LastFailure = nil
 		sNow.Progress.TurnCount++
+		sNow.Progress.LastMessageExcerpt = "" // what the agent says in this turn
 		sNow.Progress.TurnStartedAt = now
 		startedRun = &sessionv1.Run{
 			RunId:              newID("run"),
@@ -4664,6 +4666,7 @@ func (e *Engine) ensureContinuationTurn(pump *leasePump) *activeTurnHandle {
 		sNow.Result = ""
 		sNow.Progress.LastFailure = nil
 		sNow.Progress.TurnCount++
+		sNow.Progress.LastMessageExcerpt = "" // what the agent says in this turn
 		sNow.Progress.TurnStartedAt = now
 		contRun = &sessionv1.Run{
 			RunId:             newID("run"),
@@ -6575,6 +6578,7 @@ func (e *Engine) finishRunCompleted(sessionID, runID, psID string, cp *sessionv1
 			nextQueued = queued[0]
 			sess.Result = ""
 			sess.Progress.TurnCount++
+			sess.Progress.LastMessageExcerpt = "" // what the agent says in this turn
 			sess.Progress.TurnStartedAt = now
 			nextQueued.Ordinal = sess.Progress.TurnCount
 			nextQueued.Status = sessionv1.RunStatus_RUN_STATUS_RUNNING
@@ -6786,6 +6790,7 @@ func (e *Engine) finishRunInterrupted(sessionID, runID, reason string, cp *sessi
 			nextQueued = queued[0]
 			sess.Result = ""
 			sess.Progress.TurnCount++
+			sess.Progress.LastMessageExcerpt = "" // what the agent says in this turn
 			sess.Progress.TurnStartedAt = now
 			sess.Progress.LastFailure = nil
 			nextQueued.Ordinal = sess.Progress.TurnCount
@@ -7002,6 +7007,7 @@ func (e *Engine) finishRunFailedWithCheckpoint(sessionID, runID, code, msg strin
 				sess.Error = ""
 				sess.Progress.LastFailure = nil
 				sess.Progress.TurnCount++
+				sess.Progress.LastMessageExcerpt = "" // what the agent says in this turn
 				sess.Progress.TurnStartedAt = now
 				nextQueued.Ordinal = sess.Progress.TurnCount
 				nextQueued.Status = sessionv1.RunStatus_RUN_STATUS_RUNNING
@@ -8284,6 +8290,7 @@ func (e *Engine) ManageQueue(ctx context.Context, p *Principal, req *sessionv1.M
 				sNow.Error = ""
 				sNow.Progress.LastFailure = nil
 				sNow.Progress.TurnCount++
+				sNow.Progress.LastMessageExcerpt = "" // what the agent says in this turn
 				sNow.Progress.TurnStartedAt = now
 				startNow.Ordinal = sNow.Progress.TurnCount
 				startNow.Status = sessionv1.RunStatus_RUN_STATUS_RUNNING
