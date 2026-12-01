@@ -558,8 +558,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # From the Go module proxy, not Docker Hub, whose anonymous pulls a shared runner is often refused (429).
       - name: Validate release workflows
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -shellcheck= -pyflakes= .github/workflows/{release,relay-image,promote}.yml
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck= -pyflakes= .github/workflows/{release,relay-image,promote}.yml
       - name: Check packaging scripts and test their dependencies
         run: |
           for file in apps/desktop/scripts/*.mjs; do node --check "$file"; done
