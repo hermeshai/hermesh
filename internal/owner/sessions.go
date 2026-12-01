@@ -1579,6 +1579,38 @@ func foldSessionEventIntoProjection(proj *sessionv1.SessionProjection, ev *sessi
 	return proj
 }
 
+// cacheWatchedEvent folds an event of a remote session's watch into proj, the projection this
+// device keeps of it, and caches the result; it returns the new projection.
+func (o *Owner) cacheWatchedEvent(sessionID string, proj *sessionv1.SessionProjection, ev *sessionv1.SessionEvent) *sessionv1.SessionProjection {
+	// Watched before the conversation was cached (a first look), the watch's own projection holds only
+	// the events since; GetSession caches the whole of it meanwhile. Folded on from the watch's, the
+	// newest events would be cached as the whole conversation, and with the machine away only they
+	// would show: what holds more is gone on from.
+	if proj == nil || o.cachedItemCount(sessionID) > len(proj.GetItems()) {
+		if cached := o.cachedProjectionOnly(sessionID); cached != nil {
+			proj = cached
+		}
+	}
+	if proj == nil && ev.GetSession() == nil {
+		return nil
+	}
+	proj = foldSessionEventIntoProjection(proj, ev)
+	if proj.GetSession() != nil {
+		o.cacheSessionAsync(proj.GetSession(), proj)
+	}
+	return proj
+}
+
+// cachedItemCount is how many items the projection this device keeps in memory of a session holds.
+func (o *Owner) cachedItemCount(sessionID string) int {
+	o.projCacheMu.Lock()
+	defer o.projCacheMu.Unlock()
+	if d, ok := o.projDirty[sessionID]; ok && d.proj != nil {
+		return len(d.proj.GetItems())
+	}
+	return len(o.projCache[sessionID].GetItems())
+}
+
 func (s *ownerSessionService) SubscribeSession(ctx context.Context, req *sessionv1.SubscribeSessionRequest, stream *connect.ServerStream[sessionv1.SessionEvent]) error {
 	o := s.o()
 	eng, machineID, err := o.resolveMachineForSession(ctx, req.SessionId)
@@ -1607,12 +1639,7 @@ func (s *ownerSessionService) SubscribeSession(ctx context.Context, req *session
 				return stream.Send(ev)
 			}
 		}
-		if proj != nil || ev.GetSession() != nil {
-			proj = foldSessionEventIntoProjection(proj, ev)
-			if proj.GetSession() != nil {
-				o.cacheSessionAsync(proj.GetSession(), proj)
-			}
-		}
+		proj = o.cacheWatchedEvent(req.SessionId, proj, ev)
 		return stream.Send(ev)
 	}
 	curAfter := req.AfterSeq
