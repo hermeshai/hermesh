@@ -681,7 +681,8 @@ func (m *Manager) CaptureNewWorktreeCheckpoint(ctx context.Context, workdir, che
 // refs/hermesh/checkpoints/<sessionID>/<ordinal>.
 func pinCheckpoint(ctx context.Context, workdir, sessionID string, runOrdinal uint32, treeOID string) {
 	refName := fmt.Sprintf("refs/hermesh/checkpoints/%s/%d", sanitizeRefSegment(sessionID), runOrdinal)
-	if commitOut, cErr := runGit(ctx, workdir, nil, "commit-tree", treeOID, "-m", "hermesh checkpoint"); cErr == nil {
+	// Its own name, as the machine's snapshots: a user with no git identity (a fresh computer, CI) gets the pin too.
+	if commitOut, cErr := runGit(ctx, workdir, nil, "-c", "user.name=Hermesh", "-c", "user.email=hermesh@localhost", "commit-tree", treeOID, "-m", "hermesh checkpoint"); cErr == nil {
 		_, _ = runGit(ctx, workdir, nil, "update-ref", refName, strings.TrimSpace(commitOut))
 	}
 }

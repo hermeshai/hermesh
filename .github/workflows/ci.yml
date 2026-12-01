@@ -249,6 +249,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.go == 'true'
     strategy:
+      # Each shard says what failed in its own tests, whatever another's do.
+      fail-fast: false
       matrix:
         os: ${{ fromJSON((needs.changes.outputs.mode == 'full' || needs.changes.outputs.go_macos == 'true') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
         shard: ${{ fromJSON((needs.changes.outputs.exhaustive == 'true' || needs.changes.outputs.go_e2e == 'true') && '[1,2,3]' || '[0]') }}
