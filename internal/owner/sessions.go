@@ -2247,6 +2247,17 @@ func (s *ownerSessionService) DeleteSession(ctx context.Context, req *sessionv1.
 		o.removeCachedSession(req.SessionId)
 		return &sessionv1.DeleteSessionResponse{}, nil
 	}
+	// The outputs read from it go with it (from what this device keeps of it).
+	var cachedBlobs []string
+	if proj := o.cachedProjection(req.SessionId); proj != nil {
+		for _, it := range proj.GetItems() {
+			for _, sha := range []string{it.GetInputBlobSha256(), it.GetOutputBlobSha256()} {
+				if sha != "" {
+					cachedBlobs = append(cachedBlobs, sha)
+				}
+			}
+		}
+	}
 	if pm, dErr := o.dialRemoteSessionMachine(ctx, machineID); dErr == nil {
 		if _, err := pm.Session.DeleteSession(ctx, req); err != nil {
 			if connect.CodeOf(err) == connect.CodeUnavailable && ctx.Err() == nil {
@@ -2260,6 +2271,9 @@ func (s *ownerSessionService) DeleteSession(ctx context.Context, req *sessionv1.
 		}
 	}
 	_, _ = o.st.db.Exec(`DELETE FROM sessions_outbox WHERE session_id = ?`, req.SessionId)
+	for _, sha := range cachedBlobs {
+		_, _ = o.st.db.Exec(`DELETE FROM sessions_blobs WHERE sha256 = ?`, sha)
+	}
 	o.removeCachedSession(req.SessionId)
 	return &sessionv1.DeleteSessionResponse{}, nil
 }
@@ -2321,9 +2335,13 @@ func (s *ownerSessionService) DownloadBlob(ctx context.Context, req *sessionv1.D
 		return nil, false, nil
 	}
 
-	if eng, _ := o.localEngineFor(""); eng != nil {
-		if res, handled, err := readLocalBlob(eng); handled {
-			return res, err
+	// A blob is the named machine's: another holding the same bytes does not
+	// answer for it (it outlasts the session there that deleted it).
+	if req.MachineId == "" {
+		if eng, _ := o.localEngineFor(""); eng != nil {
+			if res, handled, err := readLocalBlob(eng); handled {
+				return res, err
+			}
 		}
 	}
 	var name, mime string
