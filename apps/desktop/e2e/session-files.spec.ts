@@ -322,6 +322,13 @@ test("a reply's files are tags opening side panel tabs; a page runs there offlin
 
   // files-mac gone: what was read before still opens, in the panel and in the Lightbox.
   process.kill(-fixture.otherMac, "SIGTERM");
+  // The conversation draws only the rows near what is in sight: in a short window, with the panel beside it
+  // (a Mac runner's screen), its first reply is screens up, scrolled up to.
+  await log.hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, -600);
+    await expect(lines).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
   // An Electron page has no snapshot in error-context.md: what the page shows instead, if the tag is not there.
   await lines.click().catch(async (e: unknown) => {
     console.log("page after files-mac went:\n" + (await page.locator("body").ariaSnapshot().catch((x: unknown) => String(x))));
@@ -330,6 +337,12 @@ test("a reply's files are tags opening side panel tabs; a page runs there offlin
   await expect(panel.getByTestId("file-code").locator(".cm-target")).toHaveText("line 30", { timeout: 30_000 });
   await demo.click();
   await expect.poll(() => inPage<string>(app, "document.getElementById('t')?.textContent ?? ''"), { timeout: 30_000 }).toBe("第一版");
+  // And down again to the last reply.
+  await log.hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, 600);
+    await expect(shotCard).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
   await shotCard.click();
   await expect(lb.getByTestId("lightbox-image")).toBeVisible();
   await page.keyboard.press("Escape");
