@@ -366,14 +366,20 @@ test("concurrent active sessions stay in creation order without jumping, support
 
   // Unpinning via ⋯ returns "刚跑完的" to 已结束; unpin "并发任务 A" too so later tests start with no pinned rows.
   const pinnedDone = pinned.getByRole("listitem").filter({ hasText: "刚跑完的" });
-  await pinnedDone.hover();
-  await pinnedDone.getByRole("button", { name: "更多操作" }).click();
+  // Hover again if the row moves from under the pointer (it settles after a drop) and hides ⋯.
+  await expect(async () => {
+    await pinnedDone.hover();
+    await pinnedDone.getByRole("button", { name: "更多操作" }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await page.getByRole("menu", { name: "更多操作" }).getByRole("menuitem", { name: "取消置顶" }).click();
   await expect(list.getByRole("group", { name: "已结束" })).toContainText("刚跑完的");
 
   const pinnedActive = pinned.getByRole("listitem").filter({ hasText: "并发任务 A" });
-  await pinnedActive.hover();
-  await pinnedActive.getByRole("button", { name: "更多操作" }).click();
+  // Hover again if the row moves from under the pointer (it settles after a drop) and hides ⋯.
+  await expect(async () => {
+    await pinnedActive.hover();
+    await pinnedActive.getByRole("button", { name: "更多操作" }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await page.getByRole("menu", { name: "更多操作" }).getByRole("menuitem", { name: "取消置顶" }).click();
   await expect(pinned).toHaveCount(0);
 
