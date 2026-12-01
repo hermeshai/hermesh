@@ -362,7 +362,18 @@ func addWorktree(ctx context.Context, repoPath, wtPath, branch, baseRef string) 
 			args = []string{"-c", "checkout.workers=2", "worktree", "add", "-b", branch, wtPath, baseRef}
 		}
 		_, err := runGit(ctx, repoPath, nil, args...)
-		if err == nil || ctx.Err() != nil {
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			// A stop kills git outright: the half checkout it leaves (locked) and the branch it
+			// made would fail the retry.
+			bg := context.WithoutCancel(ctx)
+			_, _ = runGit(bg, repoPath, nil, "worktree", "remove", "--force", "--force", wtPath)
+			_ = os.RemoveAll(wtPath)
+			if baseRef != "" { // a restored branch holds earlier turns
+				_, _ = runGit(bg, repoPath, nil, "branch", "-D", branch)
+			}
 			return err
 		}
 		msg := err.Error()
