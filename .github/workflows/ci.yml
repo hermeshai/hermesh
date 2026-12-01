@@ -34,6 +34,8 @@ jobs:
       ios: ${{ steps.route.outputs.ios }}
       hermeshkit: ${{ steps.route.outputs.hermeshkit }}
       ios_suite: ${{ steps.route.outputs.ios_suite }}
+      ios_shards: ${{ steps.ios.outputs.shards }}
+      ios_multi: ${{ steps.ios.outputs.multi }}
       packaging: ${{ steps.route.outputs.packaging }}
       mac_native: ${{ steps.route.outputs.mac_native }}
       # The hermeshkit and mac_native checks share one Mac.
@@ -75,6 +77,25 @@ jobs:
             decision="$result"
           fi
           printf '%s\n' "$decision" | tee -a "$GITHUB_OUTPUT"
+      # The review suite, or two or more suites, run on simulators of their own
+      # with one build (ios-build); the demo task alone or one suite runs in one
+      # job, where the build's upload and another Mac would cost more than they save.
+      - name: iOS UI test shards
+        id: ios
+        env:
+          SUITE: ${{ (inputs.full || steps.route.outputs.mode == 'full') && 'full' || steps.route.outputs.ios_suite || 'smoke' }}
+          SELECTED: ${{ inputs.full || steps.route.outputs.mode == 'full' || steps.route.outputs.ios == 'true' }}
+        run: |
+          if [ "$SELECTED" != true ]; then
+            shards='["smoke"]'
+          elif [ "$SUITE" = full ]; then
+            shards='["full/1","full/2","full/3","full/4"]'
+          else
+            shards=$(jq -cn --arg s "$SUITE" '[$s | splits(" +") | select(. != "" and . != "smoke")] as $l
+              | if ($l | length) > 1 then ["smoke " + $l[0]] + $l[1:] else [(["smoke"] + $l) | join(" ")] end')
+          fi
+          multi=$(jq -r 'length > 1' <<< "$shards")
+          printf 'shards=%s\nmulti=%s\n' "$shards" "$multi" | tee -a "$GITHUB_OUTPUT"
       - name: Validate Her public content and generated reference
         if: steps.route.outputs.mode == 'full' || steps.route.outputs.her_static == 'true'
         run: |
@@ -83,13 +104,13 @@ jobs:
       - name: Routing regression tests
         run: python3 -I scripts/ci/test_route.py
 
-  ios-demo:
+  # The app and its UI tests, built once for ios-demo's shards (see changes).
+  ios-build:
     needs: changes
-    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.ios == 'true'
+    if: needs.changes.outputs.ios_multi == 'true'
     # The app already uses iOS 27.1 layout APIs; macos-latest still selects the 26.x SDK.
     runs-on: xcode-27
-    # The review suite (ios_suite=full) alone takes 47–62 minutes on this runner.
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -114,14 +135,81 @@ jobs:
       - name: Trust the restored Go core
         if: steps.core.outputs.cache-hit == 'true'
         run: touch apps/ios/build/HermeshCore.xcframework/Info.plist
-      - name: Review demo on the simulator
+      - name: Build the app and its UI tests
+        run: apps/ios/scripts/test-demo-ui.sh "$RUNNER_TEMP/ios-demo" build
+      # An artifact keeps no file modes: the products go as a tarball.
+      - name: Pack the products
+        run: tar -czf "$RUNNER_TEMP/ios-products.tgz" -C "$RUNNER_TEMP/ios-demo/derived/Build" Products
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-products
+          path: ${{ runner.temp }}/ios-products.tgz
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-build-logs
+          path: ${{ runner.temp }}/ios-demo/*.log
+          if-no-files-found: ignore
+
+  ios-demo:
+    needs: [changes, ios-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.changes.outputs.mode == 'full' || needs.changes.outputs.ios == 'true') && (needs.ios-build.result == 'success' || needs.ios-build.result == 'skipped') }}
+    runs-on: xcode-27
+    # The review suite in one job took 47–62 minutes; a shard of it, or a single suite, far less.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ${{ fromJSON(needs.changes.outputs.ios_shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        if: needs.changes.outputs.ios_multi != 'true'
+        with:
+          node-version: 24
+      - if: needs.changes.outputs.ios_multi != 'true'
+        run: corepack enable
+      # The Go core is rebuilt only when what it is built from changed. build-core.sh
+      # trusts its framework when newer than every source: a restored one is,
+      # once touched, as the key covers those sources.
+      - name: Xcode SDK
+        if: needs.changes.outputs.ios_multi != 'true'
+        id: sdk
+        run: echo "version=$(xcrun --sdk iphonesimulator --show-sdk-version)" >> "$GITHUB_OUTPUT"
+      - name: Cache the Go core
+        if: needs.changes.outputs.ios_multi != 'true'
+        id: core
+        uses: actions/cache@v4
+        with:
+          path: apps/ios/build/HermeshCore.xcframework
+          key: ios-core-${{ steps.sdk.outputs.version }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/**/*.go', 'internal/**/*.go', 'pkg/**/*.go', 'gen/**/*.go', 'third_party/pion-ice/**', 'apps/ios/scripts/build-core.sh') }}
+      - name: Trust the restored Go core
+        if: steps.core.outputs.cache-hit == 'true'
+        run: touch apps/ios/build/HermeshCore.xcframework/Info.plist
+      - uses: actions/download-artifact@v4
+        if: needs.changes.outputs.ios_multi == 'true'
+        with:
+          name: ios-products
+          path: ${{ runner.temp }}
+      - name: Unpack the products
+        if: needs.changes.outputs.ios_multi == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-demo/derived/Build"
+          tar -xzf "$RUNNER_TEMP/ios-products.tgz" -C "$RUNNER_TEMP/ios-demo/derived/Build"
+      - name: Review demo on the simulator (${{ matrix.tests }})
         env:
-          SUITE: ${{ needs.changes.outputs.exhaustive == 'true' && 'full' || needs.changes.outputs.ios_suite || 'smoke' }}
+          SUITE: ${{ matrix.tests }}
+          PREBUILT: ${{ needs.changes.outputs.ios_multi == 'true' && '1' || '' }}
         run: apps/ios/scripts/test-demo-ui.sh "$RUNNER_TEMP/ios-demo" "$SUITE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-demo-release
+          name: ios-demo-release-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/ios-demo/*.log
             ${{ runner.temp }}/ios-demo/review.xcresult
@@ -484,7 +572,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, go, screen-linux, windows, windows-arm, app, desktop-linux, ios-demo, mac-native, packaging]
+    needs: [changes, go, screen-linux, windows, windows-arm, app, desktop-linux, ios-build, ios-demo, mac-native, packaging]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -503,7 +591,7 @@ jobs:
               elif $mode != "full" and $mode != "routed" then error("Invalid CI mode: \($mode)")
               else
                 ({go: "go", "screen-linux": "screen_linux", windows: "windows",
-                  "windows-arm": "windows_arm", app: "app", "ios-demo": "ios",
+                  "windows-arm": "windows_arm", app: "app", "ios-demo": "ios", "ios-build": "ios_multi",
                   "mac-native": "mac_swift", packaging: "packaging"} | to_entries)
                 # Jobs whose flag holds in a full run too.
                 + ({"desktop-linux": "desktop_linux"} | to_entries | map(.exact = true))
