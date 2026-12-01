@@ -72,9 +72,14 @@ test("fresh CLI install, Terminal login, and returning focus immediately surface
 
     // Immediately after install (before sign-in), Main Window's New Session must reflect the
     // invalidated catalog and ask to sign in to Qoder (not stale uninstalled, and not falsely
-    // authenticated by acp --version): still no composer.
+    // authenticated by acp --version); its composer stays, and its model picker shows Qoder
+    // signed out, with no models.
     await expect(page.getByTestId("agent-signedout-ask")).toContainText("登录 Qoder 后即可开始", { timeout: 15_000 });
-    await expect(page.getByTestId("thread-composer-input")).toHaveCount(0);
+    await page.getByRole("button", { name: "模型" }).click();
+    await expect(picker.getByTestId("picker-provider-qoder")).toContainText("未登录", { timeout: 15_000 });
+    await expect(picker.getByTestId("picker-provider-qoder").locator("[role=menuitemradio]")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
 
     // 3. Click "在终端运行" to launch Terminal sign-in, then close the Settings window completely.
     // Pending login tracking must survive closing Settings so MainWindow detects sign-in automatically.
