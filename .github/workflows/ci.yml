@@ -63,6 +63,9 @@ jobs:
         run: |
           router=scripts/ci/route.py
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # The merge GitHub made is on the base branch as it is now: the event's base.sha stays where the
+            # pull request began, and once main moves on it is no parent of the merge (the router then runs all).
+            BASE=$(git rev-parse HEAD^1 2>/dev/null) || BASE=''
             router="$RUNNER_TEMP/ci-route.py"
             git show "$BASE:scripts/ci/route.py" > "$router" || true
           elif [ "$GITHUB_EVENT_NAME" = push ] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
