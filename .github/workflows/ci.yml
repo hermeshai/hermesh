@@ -238,20 +238,35 @@ jobs:
         run: make test
       - name: installer terminal interaction
         run: python3 scripts/test_install.py
-      - name: end-to-end (scripted agents)
-        if: needs.changes.outputs.exhaustive == 'true' || needs.changes.outputs.go_e2e == 'true'
-        run: make e2e
-        env:
-          # Race-detector binaries on one runner: a data race fails the test.
-          HERMESH_E2E_RACE: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
-      - name: Relay, daemon and CLI user journey
-        if: ${{ needs.changes.outputs.exhaustive != 'true' && needs.changes.outputs.go_e2e != 'true' }}
-        run: go test ./e2e -run '^Test(UserJourney|MobileNetwork)$' -count=1 -timeout 10m
       - name: Linux installer and systemd containers
         if: matrix.os == 'ubuntu-latest' && (needs.changes.outputs.exhaustive == 'true' || needs.changes.outputs.linux_docker == 'true')
         run: go test ./e2e -run '^(TestLinuxMachineInDocker|TestLinuxFirstInstall|TestLinuxUninstall|TestLinuxUpdate|TestLinuxInstallAndProviderSessions)$' -count=1 -v -timeout 15m
         env:
           HERMESH_DOCKER: "1"
+  # The Go end-to-end tests beside go's unit tests, on the same systems: all of them in three
+  # shards when routing asks for them (make e2e locally), else the relay, daemon and CLI journey.
+  go-e2e:
+    needs: changes
+    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.go == 'true'
+    strategy:
+      matrix:
+        os: ${{ fromJSON((needs.changes.outputs.mode == 'full' || needs.changes.outputs.go_macos == 'true') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        shard: ${{ fromJSON((needs.changes.outputs.exhaustive == 'true' || needs.changes.outputs.go_e2e == 'true') && '[1,2,3]' || '[0]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: end-to-end (scripted agents)
+        if: matrix.shard != 0
+        run: scripts/ci/e2e-shard.sh ${{ matrix.shard }} 3
+        env:
+          # Race-detector binaries on one runner: a data race fails the test.
+          HERMESH_E2E_RACE: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
+      - name: Relay, daemon and CLI user journey
+        if: matrix.shard == 0
+        run: go test ./e2e -run '^Test(UserJourney|MobileNetwork)$' -count=1 -timeout 10m
   # Computer Control's helper for Linux (docs/computer-control-linux.md): its
   # own tests, then end to end on X11, Sway and GNOME in containers.
   screen-linux:
@@ -582,7 +597,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, go, screen-linux, windows, windows-arm, app, desktop-linux, ios-build, ios-demo, mac-native, packaging]
+    needs: [changes, go, go-e2e, screen-linux, windows, windows-arm, app, desktop-linux, ios-build, ios-demo, mac-native, packaging]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -600,7 +615,7 @@ jobs:
             | if $changes.result != "success" then error("changes: \($changes.result)")
               elif $mode != "full" and $mode != "routed" then error("Invalid CI mode: \($mode)")
               else
-                ({go: "go", "screen-linux": "screen_linux", windows: "windows",
+                ({go: "go", "go-e2e": "go", "screen-linux": "screen_linux", windows: "windows",
                   "windows-arm": "windows_arm", app: "app", "ios-demo": "ios", "ios-build": "ios_multi",
                   "mac-native": "mac_swift", packaging: "packaging"} | to_entries)
                 # Jobs whose flag holds in a full run too.
