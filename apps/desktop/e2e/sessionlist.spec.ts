@@ -355,8 +355,11 @@ test("concurrent active sessions stay in creation order without jumping, support
 
   // Pinning via ⋯ moves a task into the top 置顶 group; dragging another task into 置顶 pins and orders it too.
   const rowA = active().getByRole("listitem").filter({ hasText: "并发任务 A" });
-  await rowA.hover();
-  await rowA.getByRole("button", { name: "更多操作" }).click();
+  // Hover again if the row moves from under the pointer (running rows still settle after the sort change) and hides ⋯.
+  await expect(async () => {
+    await rowA.hover();
+    await rowA.getByRole("button", { name: "更多操作" }).click({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await page.getByRole("menu", { name: "更多操作" }).getByRole("menuitem", { name: "置顶" }).click();
 
   const pinned = list.getByRole("group", { name: "置顶" });
