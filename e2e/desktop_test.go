@@ -186,9 +186,10 @@ func TestDesktop(t *testing.T) {
 			if g := os.Getenv("HERMESH_DESKTOP_GREP"); g != "" {
 				args = append(args, "--grep", g)
 			}
-			env := []string{"HERMESH_E2E_FIXTURE=" + file, "HERMESH_DESKTOP_OUT=" + out, "HERMESH_PW_OUT=" + filepath.Join(t.TempDir(), "results")}
+			results := filepath.Join(t.TempDir(), "results")
+			env := []string{"HERMESH_E2E_FIXTURE=" + file, "HERMESH_DESKTOP_OUT=" + out, "HERMESH_PW_OUT=" + results}
 			if r := run(t, env, 10*time.Minute, "pnpm", args...); r.code != 0 {
-				t.Fatalf("playwright:\n%s\n%s", r.stdout, r.stderr)
+				t.Fatalf("playwright:\n%s\n%s%s", r.stdout, r.stderr, errorContexts(results))
 			} else {
 				t.Log(r.stdout)
 			}
@@ -715,12 +716,32 @@ func herSpec(t *testing.T, f desktopFixture, spec string) {
 	if g := os.Getenv("HERMESH_DESKTOP_GREP"); g != "" {
 		args = append(args, "--grep", g)
 	}
-	env := []string{"HERMESH_E2E_FIXTURE=" + file, "HERMESH_DESKTOP_OUT=" + out, "HERMESH_PW_OUT=" + filepath.Join(t.TempDir(), "results")}
+	results := filepath.Join(t.TempDir(), "results")
+	env := []string{"HERMESH_E2E_FIXTURE=" + file, "HERMESH_DESKTOP_OUT=" + out, "HERMESH_PW_OUT=" + results}
 	if r := run(t, env, 15*time.Minute, "pnpm", args...); r.code != 0 {
-		t.Fatalf("playwright:\n%s\n%s", r.stdout, r.stderr)
+		t.Fatalf("playwright:\n%s\n%s%s", r.stdout, r.stderr, errorContexts(results))
 	} else {
 		t.Log(r.stdout)
 	}
+}
+
+// errorContexts is what the page showed when each failed test stopped
+// (Playwright's error-context.md: its accessibility snapshot), for a CI log
+// that has no other way to show it.
+func errorContexts(results string) string {
+	var b strings.Builder
+	files, _ := filepath.Glob(filepath.Join(results, "*", "error-context.md"))
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		if len(data) > 16<<10 {
+			data = append(data[:16<<10], "\n…"...)
+		}
+		fmt.Fprintf(&b, "\n==== %s ====\n%s\n", filepath.Base(filepath.Dir(f)), data)
+	}
+	return b.String()
 }
 
 // desktopHerWorld is an owner Mac whose hermeshd can run Her (her, her-mock

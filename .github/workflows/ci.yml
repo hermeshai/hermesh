@@ -445,9 +445,14 @@ jobs:
           - specs: clipboard
             run: '^TestDesktop$/^(session|settings|sheets)$'
             skip: ''
+          # The rest side by side, in two parts: fourteen Electron apps at once starve a
+          # four-core runner, and hover and drag steps time out.
+          - specs: long
+            run: '^TestDesktop$/^(sessionlist|onboarding|conversation|thread-v2)$'
+            skip: ''
           - specs: others
             run: '^TestDesktop$'
-            skip: '^TestDesktop$/^(health|session|settings|sheets)$'
+            skip: '^TestDesktop$/^(health|session|settings|sheets|sessionlist|onboarding|conversation|thread-v2)$'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
