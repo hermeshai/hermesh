@@ -2779,7 +2779,7 @@ func (e *Engine) DeliverInboundMail(ctx context.Context, p *Principal, sessionID
 		}
 		if pendingReq != nil && pendingReq.Kind == sessionv1.RuntimeRequestKind_RUNTIME_REQUEST_KIND_USER_INPUT {
 			activeRun, _ := e.st.Run(pendingReq.RunId)
-			if e.canAnswerQuestion(p, sess, activeRun) {
+			if e.canAnswerQuestion(p, sess, activeRun) && sameConversation(p, senderConv, sess, activeRun) {
 				ansMap := map[string]*sessionv1.QuestionAnswer{}
 				if qs := pendingReq.GetUserInput().GetQuestions(); len(qs) > 0 {
 					ansMap[qs[0].Id] = &sessionv1.QuestionAnswer{CustomText: rawText, Attachments: attachments}
@@ -3379,6 +3379,14 @@ func (e *Engine) buildStartSpec(runCtx context.Context, sess *sessionv1.Session,
 	}
 	if e.cfg.ExtraEnv != nil {
 		spec.ExtraEnv = e.cfg.ExtraEnv(sess.SessionId)
+	}
+	if spec.ExtraEnv == nil {
+		spec.ExtraEnv = map[string]string{}
+	}
+	// The agent knows it is a Hermesh session; the hooks a user installed for
+	// it then leave it alone, its machine handing it its messages (hermesh hook).
+	if _, ok := spec.ExtraEnv["HERMESH_SESSION"]; !ok {
+		spec.ExtraEnv["HERMESH_SESSION"] = sess.SessionId
 	}
 	if e.cfg.DataDir != "" {
 		tmp := filepath.Join(e.cfg.DataDir, "sessions", sess.SessionId, "tmp")
@@ -7355,6 +7363,18 @@ func (e *Engine) resumeAfterRequest(sessionID, runID, reqID string) {
 		return tx.AppendEvent(&sessionv1.SessionEvent{SessionId: sessionID, Type: "session.updated", Session: sNow})
 	})
 	e.publish(evs, nil)
+}
+
+// sameConversation says whether a client's message comes from the name
+// (conversation) that asked: one client's agents write under several names,
+// and another name's message waits for a turn of its own. The owner and Her
+// answer whatever asks.
+func sameConversation(p *Principal, conv string, sess *sessionv1.Session, run *sessionv1.Run) bool {
+	switch p.Actor.GetKind() {
+	case sessionv1.ActorKind_ACTOR_KIND_OWNER, sessionv1.ActorKind_ACTOR_KIND_HER:
+		return true
+	}
+	return conv == cmp.Or(run.GetAuthorConversation(), sess.GetCreatedAs())
 }
 
 func (e *Engine) canAnswerQuestion(p *Principal, sess *sessionv1.Session, run *sessionv1.Run) bool {
