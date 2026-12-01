@@ -148,6 +148,19 @@ func (p *Principal) canViewSession(s *sessionv1.Session) bool {
 	return s.GetActor().GetId() == p.Actor.GetId() || s.GetCreatedBy() == p.Actor.GetId()
 }
 
+// canStopSession: the owner, Her and the client that started a session may
+// interrupt or archive it; another client that sees it may only write to it.
+func (p *Principal) canStopSession(s *sessionv1.Session) bool {
+	if !p.canViewSession(s) {
+		return false
+	}
+	switch p.Actor.GetKind() {
+	case sessionv1.ActorKind_ACTOR_KIND_OWNER, sessionv1.ActorKind_ACTOR_KIND_HER:
+		return true
+	}
+	return s.GetActor().GetId() == p.Actor.GetId() || s.GetCreatedBy() == p.Actor.GetId()
+}
+
 func defaultRuntimeModeFor(p *Principal, requested identityv1.RuntimeMode) identityv1.RuntimeMode {
 	if policy.Rank(requested) > 0 {
 		return requested
@@ -7707,7 +7720,7 @@ func (e *Engine) InterruptSession(ctx context.Context, p *Principal, req *sessio
 		unlock()
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("session not found"))
 	}
-	if !p.canViewSession(sess) {
+	if !p.canStopSession(sess) {
 		unlock()
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 	}
@@ -8527,6 +8540,9 @@ func (e *Engine) UpdateSession(ctx context.Context, p *Principal, req *sessionv1
 		}
 	}
 
+	if req.HasArchived && !p.canStopSession(sess) {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only the client that started the session may archive it"))
+	}
 	archivingNow := req.HasArchived && req.Archived && sess.Status != sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED
 	unarchivingNow := req.HasArchived && !req.Archived && sess.Status == sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED
 	if archivingNow && (sess.ActiveRunId != "" || sess.PendingRequestId != "" || sess.ActiveBackgroundCount > 0 ||
