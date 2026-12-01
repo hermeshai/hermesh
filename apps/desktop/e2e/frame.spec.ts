@@ -482,8 +482,11 @@ test("a row's ⋯ menu renames in place, archives, and deletes once confirmed, i
   const list = (await sessionList(page));
   const row = (title: string) => list.getByRole("listitem").filter({ hasText: title });
   const more = async (title: string) => {
-    await row(title).hover();
-    await row(title).getByRole("button", { name: "更多操作" }).click();
+    // Hover again if the row moves from under the pointer (one just unarchived comes back and the list settles) and hides ⋯.
+    await expect(async () => {
+      await row(title).hover();
+      await row(title).getByRole("button", { name: "更多操作" }).click({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
     return page.getByRole("menu", { name: "更多操作" });
   };
 
