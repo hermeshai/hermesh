@@ -252,12 +252,11 @@ test("Her's page: its tabs, and the pages its cards and rows open beside the con
     await expect(enModels).not.toContainText("撤回第三方 AI 共享授权");
     await expect(enModels).not.toContainText("Review Third-Party AI Sharing");
     const enModelButton = enModels.locator(".bmodel").getByRole("button", { name: "Model", exact: true });
-    await enModelButton.click();
-    await enPage.getByRole("menuitemradio", { name: /^Hy3/ }).click();
+    // As elsewhere here: the menu closes when its window loses focus, as a second app's launch can make it.
+    await pickFrom(enModelButton, enPage.getByRole("menuitemradio", { name: /^Hy3/ }));
     const enThinkingButton = enModels.locator(".bmodel").getByRole("button", { name: "Thinking", exact: true });
     await expect(enThinkingButton).toHaveText("Off", { timeout: 30_000 });
-    await enThinkingButton.click();
-    await enPage.getByRole("menuitemradio", { name: "High", exact: true }).click();
+    await pickFrom(enThinkingButton, enPage.getByRole("menuitemradio", { name: "High", exact: true }));
     const enConfirm = enPage.getByRole("dialog", { name: "Turn on thinking?" });
     await expect(enConfirm).toContainText("For better results and faster responses, turning on thinking isn't recommended.");
     await enConfirm.getByRole("button", { name: "Turn On Anyway" }).click();
