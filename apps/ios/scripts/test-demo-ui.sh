@@ -18,6 +18,9 @@ trap cleanup EXIT
 echo "› Prepare simulator"
 RUNTIME="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-")))')"
 DEVICE="$(xcrun simctl create 'Hermesh Release Review' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$RUNTIME")"
+# It boots while the core and the app build (minutes each); the tests wait for it.
+xcrun simctl boot "$DEVICE" > "$OUT/boot.log" 2>&1 &
+BOOT=$!
 echo "› Build Go core"
 apps/ios/scripts/build-core.sh > "$OUT/core.log" 2>&1
 BUILD=(-project apps/ios/Hermesh.xcodeproj -scheme Hermesh -configuration Release
@@ -33,8 +36,8 @@ if [[ -n "$DISK_IMPORTS" ]]; then
   exit 1
 fi
 echo "› Boot simulator"
-xcrun simctl boot "$DEVICE"
-xcrun simctl bootstatus "$DEVICE" -b > "$OUT/boot.log"
+wait "$BOOT"
+xcrun simctl bootstatus "$DEVICE" -b >> "$OUT/boot.log"
 if [[ "$SUITE" != full ]]; then
   tests=(-only-testing:HermeshUITests/DemoUITests/testTaskAndExit)
   for suite in $SUITE; do

@@ -36,6 +36,8 @@ jobs:
       ios_suite: ${{ steps.route.outputs.ios_suite }}
       packaging: ${{ steps.route.outputs.packaging }}
       mac_native: ${{ steps.route.outputs.mac_native }}
+      # The hermeshkit and mac_native checks share one Mac.
+      mac_swift: ${{ steps.route.outputs.hermeshkit == 'true' || steps.route.outputs.mac_native == 'true' }}
       go_macos: ${{ steps.route.outputs.go_macos }}
       go_e2e: ${{ steps.route.outputs.go_e2e }}
       linux_docker: ${{ steps.route.outputs.linux_docker }}
@@ -78,21 +80,6 @@ jobs:
       - name: Routing regression tests
         run: python3 -I scripts/ci/test_route.py
 
-  hermeshkit:
-    needs: changes
-    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.hermeshkit == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Swift package tests and offline demo checks
-        run: packages/HermeshKit/test.sh "$RUNNER_TEMP/hermeshkit"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: hermeshkit-tests
-          path: ${{ runner.temp }}/hermeshkit/*.log
-          if-no-files-found: ignore
-
   ios-demo:
     needs: changes
     if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.ios == 'true'
@@ -109,6 +96,21 @@ jobs:
         with:
           node-version: 24
       - run: corepack enable
+      # The Go core is rebuilt only when what it is built from changed. build-core.sh
+      # trusts its framework when newer than every source: a restored one is,
+      # once touched, as the key covers those sources.
+      - name: Xcode SDK
+        id: sdk
+        run: echo "version=$(xcrun --sdk iphonesimulator --show-sdk-version)" >> "$GITHUB_OUTPUT"
+      - name: Cache the Go core
+        id: core
+        uses: actions/cache@v4
+        with:
+          path: apps/ios/build/HermeshCore.xcframework
+          key: ios-core-${{ steps.sdk.outputs.version }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/**/*.go', 'internal/**/*.go', 'pkg/**/*.go', 'gen/**/*.go', 'third_party/pion-ice/**', 'apps/ios/scripts/build-core.sh') }}
+      - name: Trust the restored Go core
+        if: steps.core.outputs.cache-hit == 'true'
+        run: touch apps/ios/build/HermeshCore.xcframework/Info.plist
       - name: Review demo on the simulator
         env:
           SUITE: ${{ needs.changes.outputs.exhaustive == 'true' && 'full' || needs.changes.outputs.ios_suite || 'smoke' }}
@@ -136,6 +138,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: lint
+        if: matrix.os == 'ubuntu-latest'
         run: make lint
       - name: contract compatibility
         if: github.event_name == 'pull_request'
@@ -271,6 +274,23 @@ jobs:
         with:
           node-version: 24
       - run: corepack enable
+      - name: pnpm store
+        id: pnpm
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Cache Electron's download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/Library/Caches/electron
+            ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Console types
         if: needs.changes.outputs.console_only == 'true'
         run: |
@@ -330,22 +350,54 @@ jobs:
         with:
           node-version: 24
       - run: corepack enable
+      - name: pnpm store
+        id: pnpm
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Cache Electron's download
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/Library/Caches/electron
+            ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm install --frozen-lockfile
       - name: end-to-end (desktop app)
         run: go test ./e2e -run '^TestDesktop$' -count=1 -v -timeout 30m
 
+  # The Swift packages: HermeshKit (hermeshkit) and the Mac's screen helper and
+  # signer (mac_native), on one Mac, each part when it is routed.
   mac-native:
     needs: changes
-    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mac_native == 'true'
+    if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mac_swift == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Swift package tests and offline demo checks
+        if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.hermeshkit == 'true'
+        run: packages/HermeshKit/test.sh "$RUNNER_TEMP/hermeshkit"
+      - uses: actions/upload-artifact@v4
+        if: always() && (needs.changes.outputs.mode == 'full' || needs.changes.outputs.hermeshkit == 'true')
+        with:
+          name: hermeshkit-tests
+          path: ${{ runner.temp }}/hermeshkit/*.log
+          if-no-files-found: ignore
       - uses: actions/setup-go@v5
+        if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mac_native == 'true'
         with:
           go-version-file: go.mod
-      - run: swift test --package-path apps/screen/macos
-      - run: swift test --package-path apps/signer/macos
-      - run: go test ./e2e -run '^TestSignerApp$' -count=1 -v -timeout 10m
+      - if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mac_native == 'true'
+        run: swift test --package-path apps/screen/macos
+      - if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mac_native == 'true'
+        run: swift test --package-path apps/signer/macos
+      - if: needs.changes.outputs.mode == 'full' || needs.changes.outputs.mac_native == 'true'
+        run: go test ./e2e -run '^TestSignerApp$' -count=1 -v -timeout 10m
 
   packaging:
     needs: changes
@@ -376,7 +428,7 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, go, screen-linux, windows, windows-arm, app, ios-demo, hermeshkit, mac-native, packaging]
+    needs: [changes, go, screen-linux, windows, windows-arm, app, ios-demo, mac-native, packaging]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -395,8 +447,8 @@ jobs:
               elif $mode != "full" and $mode != "routed" then error("Invalid CI mode: \($mode)")
               else
                 {go: "go", "screen-linux": "screen_linux", windows: "windows",
-                 "windows-arm": "windows_arm", app: "app", "ios-demo": "ios", hermeshkit: "hermeshkit",
-                 "mac-native": "mac_native", packaging: "packaging"}
+                 "windows-arm": "windows_arm", app: "app", "ios-demo": "ios",
+                 "mac-native": "mac_swift", packaging: "packaging"}
                 | to_entries
                 | map(.key as $job
                     | $changes.outputs[.value] as $flag
