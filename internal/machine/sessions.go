@@ -397,7 +397,7 @@ func (n *Machine) resolveModelSelection(instanceID string, sel *sessionv1.ModelS
 		sel = proto.Clone(sel).(*sessionv1.ModelSelection)
 	}
 	if why := n.outOfProcesses(); why != "" {
-		return nil, cerr(connect.CodeResourceExhausted, "%s", why)
+		return nil, cerr(connect.CodeResourceExhausted, "this machine can't start programs now: %s; start the session on another machine, or ask the owner to quit what holds them", why)
 	}
 	if n.isAgentDisabled(instanceID) {
 		return nil, cerr(connect.CodeFailedPrecondition, "provider instance %q is disabled", instanceID)
