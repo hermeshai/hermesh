@@ -181,12 +181,14 @@ func TestH2ClientHeardIgnoresTransportFrames(t *testing.T) {
 	if err := c.cc.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
-	before := time.Now()
+	// Unchanged rather than earlier than the ping: Windows' clock can read the
+	// same instant for both.
+	before := c.Heard()
 	if err := c.cc.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if h := c.Heard(); !h.Before(before) {
-		t.Fatalf("a ping's ack counted as heard: %v, ping sent at %v", h, before)
+	if h := c.Heard(); !h.Equal(before) {
+		t.Fatalf("a ping's ack counted as heard: %v, was %v", h, before)
 	}
 
 	// Frames read a byte at a time: SETTINGS, WINDOW_UPDATE and PING leave it, DATA on a stream sets it.
