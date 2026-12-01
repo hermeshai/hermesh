@@ -3803,7 +3803,9 @@ func TestACPSessionStartReliabilityE2E(t *testing.T) {
 	stateDir := t.TempDir()
 	drv := acp.NewDriver("")
 	drv.SessionStartRetryDelay = 10 * time.Millisecond
-	drv.SessionStartTimeout = 150 * time.Millisecond
+	// Short, for the hung handshake below, but past an answered session/new on a
+	// slow Windows runner (150ms turned the -32603 answers there into timeouts).
+	drv.SessionStartTimeout = time.Second
 	drv.MaxConcurrentStarts = 2
 
 	eng, err := kernel.Open(kernel.Config{
