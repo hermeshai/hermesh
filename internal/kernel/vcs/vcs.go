@@ -558,8 +558,9 @@ func (m *Manager) RemoveWorktree(ctx context.Context, repoPath, worktreePath str
 func removeAllForce(path string) error {
 	err := removeAllWritable(path)
 	// Windows refuses to delete what a process still has open, the folder an
-	// agent or git that is just exiting ran in among them; it lets go soon after.
-	for wait := 100 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait <= 1600*time.Millisecond; wait *= 2 {
+	// agent or git that is just exiting ran in among them; it lets go soon after, or a scan of it does,
+	// which on a busy runner has taken more than 3s.
+	for wait := 100 * time.Millisecond; err != nil && runtime.GOOS == "windows" && wait <= 6400*time.Millisecond; wait *= 2 {
 		time.Sleep(wait)
 		err = removeAllWritable(path)
 	}
