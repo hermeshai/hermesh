@@ -3927,6 +3927,16 @@ func (e *Engine) driveRun(runCtx context.Context, sessionID, runID string, fresh
 			}
 		}
 
+		// Stopped while the agent started (a steer or an interrupt that found no agent
+		// to tell yet): the turn is not sent, or it would run on with no one waiting.
+		if runCtx.Err() != nil {
+			if e.bgCtx.Err() == nil && pump.clearActiveIf(runID) {
+				activeLease.SetInTurn(false)
+				cp, cumStat := e.captureTurnCheckpoint(sessionID, runID, curRun.Ordinal, workdir, prevTreeOID)
+				e.finishRunInterrupted(sessionID, runID, "interrupted", cp, cumStat)
+			}
+			return
+		}
 		if err := activeLease.Session.StartTurn(runCtx, runtime.TurnInput{
 			RunID:           runID,
 			Prompt:          promptToSend,
@@ -3986,6 +3996,12 @@ func (e *Engine) driveRun(runCtx context.Context, sessionID, runID string, fresh
 			}
 			if pump.clearActiveIf(runID) {
 				activeLease.SetInTurn(false)
+				// A stop that found no agent to tell (it was starting just then) left the
+				// sent turn running: the agent goes with it, not to hold up the next.
+				if e.sup.Get(activePS.ProviderSessionId) == activeLease {
+					e.stopLeasePump(activePS.ProviderSessionId, activeLease)
+					e.sup.DetachSession(activePS.ProviderSessionId, activeLease.Session, true)
+				}
 				cp, cumStat := e.captureTurnCheckpoint(sessionID, runID, curRun.Ordinal, workdir, prevTreeOID)
 				e.finishRunInterrupted(sessionID, runID, "interrupted", cp, cumStat)
 			}
