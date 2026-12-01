@@ -215,6 +215,22 @@ func TestFanOutRetriesOnceOnDeadCachedTunnel(t *testing.T) {
 		t.Fatal("HasReplacement should be true after replacement tunnel is cached")
 	}
 
+	// A tunnel dialed for the call itself, closed on this side mid-call (as
+	// when the machine is seen restarted, or an upgrade replaces it), is
+	// retried too.
+	c.ForgetMachine(c.machines["m"])
+	attempts.Store(0)
+	errs = c.FanOut(ctx, []string{"m"}, func(callCtx context.Context, n *Machine) error {
+		if attempts.Add(1) == 1 {
+			_ = n.Close()
+			return io.EOF
+		}
+		return nil
+	})
+	if len(errs) != 0 || attempts.Load() != 2 {
+		t.Fatalf("FanOut on a fresh tunnel closed mid-call: errs=%v attempts=%d", errs, attempts.Load())
+	}
+
 	// Application errors on a live tunnel must NOT trigger a retry.
 	attempts.Store(0)
 	appErr := io.ErrUnexpectedEOF
