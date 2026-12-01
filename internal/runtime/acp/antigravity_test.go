@@ -998,6 +998,7 @@ func TestAntigravityStreamedQuotaBannerAndAuthInvalidation(t *testing.T) {
 	for _, msg := range []string{
 		"⚠ Heads up: port 8080 is already in use.",
 		"⚠ Individual quota reached. Please upgrade your subscription to increase your limits.\\nReason: old account.",
+		"⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 97h47m55s. This is an example.",
 	} {
 		evsMsg, err := runRuntimeTurn(t, p, runtime.StartSpec{Workdir: t.TempDir()}, "stream "+msg)
 		if err != nil {

@@ -3076,7 +3076,9 @@ func (s *session) emitPromptUsage(raw json.RawMessage) string {
 	return res.StopReason
 }
 
-var agyStreamedQuotaRE = regexp.MustCompile(`(?i)^\s*⚠\x{fe0f}?\s*(?:individual |team |organization |weekly |daily |five[- ]hour |5[- ]hour |model |usage )?quota (?:reached|exceeded)[.!][^\r\n]*$`)
+// The notice, and only the sentences a notice goes on with: a reply that
+// quotes it and says more is a reply.
+var agyStreamedQuotaRE = regexp.MustCompile(`(?i)^\s*⚠\x{fe0f}?\s*(?:individual |team |organization |weekly |daily |five[- ]hour |5[- ]hour |model |usage )?quota (?:reached|exceeded)[.!](?:\s+(?:please|resets?|upgrade|try|wait|contact|your?)\b(?:[^.!\r\n]|\.\d)*[.!]?)*\s*$`)
 
 func (s *session) onPromptResult(r rpcRes) {
 	if r.err == nil {
