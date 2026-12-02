@@ -299,7 +299,7 @@ test("Her's page: its tabs, and the pages its cards and rows open beside the con
   try {
     const enPage = en.page;
     await enPage.locator(".side-nav").getByRole("button", { name: /^Her/ }).click();
-    await pickFrom(enPage.getByTestId("her-more-btn"), enPage.getByRole("menuitemradio", { name: /^work-mac/ }));
+    await pickFrom(enPage.getByTestId("her-env-switch"), enPage.getByRole("menuitemradio", { name: /^work-mac/ }));
     const enLog = enPage.getByRole("log", { name: "Conversation" });
     const enComposer = enPage.getByRole("textbox", { name: "Message" });
     await expect(enComposer).toBeEnabled({ timeout: 60_000 });
@@ -310,7 +310,7 @@ test("Her's page: its tabs, and the pages its cards and rows open beside the con
     await expect(enLog).toContainText("English consent ok", { timeout: 60_000 });
 
     // A new profile shows this Mac first; Hy3 is work-mac's, from its Token Plan.
-    await pickFrom(enPage.getByTestId("her-more-btn"), enPage.getByRole("menuitemradio", { name: /^work-mac/ }));
+    await pickFrom(enPage.getByTestId("her-env-switch"), enPage.getByRole("menuitemradio", { name: /^work-mac/ }));
     const enHerPage = enPage.getByRole("complementary", { name: "Assistant Settings" });
     await enPage.getByTestId("her-avatar").click();
     await enHerPage.getByRole("tab", { name: "Settings" }).click();
