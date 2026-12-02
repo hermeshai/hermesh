@@ -74,12 +74,24 @@ test("an idle window makes no calls to hermeshd: it follows one Watch", async ()
   expect(before.Watch).toBe(1);
   const quarter = () => Math.floor(Date.now() / 900_000);
   const began = quarter();
+  await page.evaluate(() => {
+    const w = window as unknown as { __idleFocused?: boolean };
+    w.__idleFocused = false;
+    window.addEventListener("focus", () => { w.__idleFocused = true; }, { once: true });
+  });
   await page.waitForTimeout(8000);
   const after = await calls();
+  const gotFocus = await page.evaluate(() => Boolean((window as unknown as { __idleFocused?: boolean }).__idleFocused));
   // At each quarter hour the machine counts the session at work in the new
   // quarter (docs/work-stats.md), and the overview reads the counts again:
   // one QueryWork more when the wait went over one.
   if (quarter() !== began && after.QueryWork === (before.QueryWork ?? 0) + 1) after.QueryWork = before.QueryWork;
+  // On parallel CI desktops another window closing can hand OS focus to this window,
+  // triggering Sidebar's single focus-driven git refresh.
+  if (gotFocus && after.RefreshGitStatus === (before.RefreshGitStatus ?? 0) + 1) {
+    if (before.RefreshGitStatus === undefined) delete after.RefreshGitStatus;
+    else after.RefreshGitStatus = before.RefreshGitStatus;
+  }
   expect(after).toEqual(before);
   await app.close();
 });
