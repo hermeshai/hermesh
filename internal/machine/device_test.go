@@ -51,9 +51,10 @@ func TestParseIORegProductName(t *testing.T) {
 }
 
 func TestDetectHostDevice(t *testing.T) {
-	kind, _ := hostDevice()
-	if runtime.GOOS == "darwin" && kind == "" {
-		t.Fatalf("expected non-empty device kind on darwin")
+	kind, model := hostDevice()
+	// A Mac it doesn't recognize (as the virtual Macs of GitHub's macOS runners) has no kind, but still has its model.
+	if runtime.GOOS == "darwin" && model == "" {
+		t.Fatalf("expected a device model on darwin, got kind %q", kind)
 	}
 	if runtime.GOOS == "linux" && kind != DeviceKindLinux {
 		t.Fatalf("expected linux, got %q", kind)
