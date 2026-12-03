@@ -1346,8 +1346,10 @@ test("settings 环境 › 网络: configures default proxy, bypass token chips, 
     fs.writeFileSync(
       scriptPath,
       `import fs from "node:fs";\n` +
-        `const r = await fetch("http://desktop-ui-e2e.invalid/check", { signal: AbortSignal.timeout(5000) });\n` +
-        `fs.writeFileSync(${JSON.stringify(outPath)}, await r.text());\n` +
+        `import { execFileSync } from "node:child_process";\n` +
+        `const curlBin = process.platform === "win32" ? "curl.exe" : "curl";\n` +
+        `const body = execFileSync(curlBin, ["-fsS", "--max-time", "5", "http://desktop-ui-e2e.invalid/check"], { encoding: "utf8" });\n` +
+        `fs.writeFileSync(${JSON.stringify(outPath)}, body);\n` +
         `process.exit(0);\n`,
     );
     const sessRaw = await cli(
