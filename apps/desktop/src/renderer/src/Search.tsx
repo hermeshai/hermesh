@@ -790,6 +790,13 @@ function PreviewPane({
   );
 }
 
+/**
+ * Where the pointer last moved over a row. The list scrolling under a pointer at rest (↑↓ bring a row into view), or
+ * redrawn under it, sends a mousemove at the same place: that is no move, and must not take the selection from the
+ * keyboard (as a native menu ignores a pointer at rest).
+ */
+let pointerAt = { x: NaN, y: NaN };
+
 function PaletteRow({
   className = "",
   on,
@@ -810,7 +817,11 @@ function PaletteRow({
       aria-selected={on}
       tabIndex={-1}
       onClick={onPick}
-      onMouseMove={on ? undefined : onHover}
+      onMouseMove={(e) => {
+        if (e.clientX === pointerAt.x && e.clientY === pointerAt.y) return;
+        pointerAt = { x: e.clientX, y: e.clientY };
+        if (!on) onHover();
+      }}
     >
       {children}
     </button>
