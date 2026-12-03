@@ -100,10 +100,17 @@ test("a failed or crashed session resumed leaves the error state as soon as it r
   const active = list.getByRole("group", { name: "进行中" });
   const done = list.getByRole("group", { name: "已结束" });
 
+  const card = page.getByTestId("session-hover-card");
   for (const [title, errMark] of [["限流", "出错"], ["崩溃", "已崩溃"]] as const) {
     const row = list.getByRole("listitem").filter({ hasText: title });
     await expect(attention).toContainText(title);
     await expect(row.getByRole("img", { name: errMark })).toBeVisible();
+    if (title === "限流") {
+      await row.hover();
+      await expect(card.locator(".shover-ex.failed")).toContainText("最近错误");
+      await expect(card.locator(".shover-ex.failed")).toContainText("rate limited");
+      await page.locator(".side-h").hover();
+    }
 
     await cli("session", "send", fixture.sessions[title], "--message", "shell sleep 3\nsay 接着跑完");
     await expect(active).toContainText(title, { timeout: 5_000 });
@@ -195,7 +202,7 @@ test("grouped by project, long project groups fold to five while keeping active,
   await app.close();
 });
 
-test("only pushed or merged sessions show a sidebar git mark, and hovering shows a read-only git status card", async () => {
+test("only pushed or merged sessions show a sidebar git mark, and hovering shows an interactive git status card", async () => {
   test.setTimeout(120_000);
   const repo = gitRepo("gitdemo");
   const origin = path.join(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "hmorig-"))), "origin.git");
@@ -227,8 +234,10 @@ test("only pushed or merged sessions show a sidebar git mark, and hovering shows
   }).toPass({ timeout: 15_000 });
   await expect(card).toContainText("纯审查无改动");
   await expect(card.locator(".shover-git")).toHaveCount(0);
-  await page.locator(".side-h").hover();
+  // Clicking the hover card header jumps directly into the session and dismisses the card.
+  await card.locator(".shover-head").click();
   await expect(card).toHaveCount(0);
+  await expect(qaRow).toHaveAttribute("aria-current", "true");
 
   const started = JSON.parse(
     await cli("session", "start", "--project", "gitdemo", "--agent", "gemini", "--title", "实现分支感知", "--prompt", "write feature.ts export const ok = true;\nsay 改好了", "--wait", "-o", "json"),
@@ -243,7 +252,12 @@ test("only pushed or merged sessions show a sidebar git mark, and hovering shows
   await expect(card).toContainText("实现分支感知");
   await expect(card).toContainText("1 个文件改动未提交");
   await expect(card).toContainText("+1");
-  await expect(card.locator("button")).toHaveCount(0);
+  await expect(card.locator(".shover-diff")).toHaveAttribute("title", "改动 1 个文件");
+  // The hover card stays open when the pointer glides into it, and lets users copy the branch name.
+  await card.hover();
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "复制分支名" }).click();
+  await expect(card.getByRole("button", { name: "已复制分支名" })).toBeVisible();
   await page.locator(".side-h").hover();
   await expect(card).toHaveCount(0);
   await row.click();
@@ -280,6 +294,15 @@ test("only pushed or merged sessions show a sidebar git mark, and hovering shows
   execFileSync("git", ["add", "feature2.ts"], { cwd: info.worktreePath, env: gitEnv });
   execFileSync("git", ["commit", "-q", "-m", "feat: second commit"], { cwd: info.worktreePath, env: gitEnv });
   execFileSync("git", ["push", "-q", "origin", info.branch], { cwd: info.worktreePath, env: gitEnv });
+  const headShort = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: info.worktreePath, env: gitEnv }).toString().trim();
+  // Re-point origin URL to a GitHub remote after pushing (local tracking ref already exists) so
+  // we can verify GitHub branch & commit hyperlinks end-to-end without network calls.
+  execFileSync("git", ["remote", "set-url", "origin", "git@github.com:hermeshai/hermesh.git"], { cwd: repo, env: gitEnv });
+  await app.evaluate(({ shell }) => {
+    const urls: string[] = [];
+    (globalThis as { __opened?: string[] }).__opened = urls;
+    shell.openExternal = async (url: string) => void urls.push(url);
+  });
   await page.waitForTimeout(5100);
   await expect(async () => {
     await page.locator(".side-h").hover();
@@ -287,8 +310,44 @@ test("only pushed or merged sessions show a sidebar git mark, and hovering shows
     await expect(card).toContainText("已提交并推送", { timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
   await expect(card).toContainText("feat: second commit");
+  // Long branch / remote text must never overflow past the hover card's right edge.
+  const overflow = await card.evaluate((el) => {
+    const cr = el.getBoundingClientRect();
+    let maxRight = cr.right;
+    for (const node of el.querySelectorAll(".shover-git, .shover-row, .shover-hint, .shover-ref")) {
+      const r = node.getBoundingClientRect();
+      if (r.right > maxRight) maxRight = r.right;
+    }
+    return { cardScroll: el.scrollWidth, cardClient: el.clientWidth, excess: maxRight - cr.right };
+  });
+  expect(overflow.cardScroll).toBeLessThanOrEqual(overflow.cardClient + 1);
+  expect(overflow.excess).toBeLessThanOrEqual(1);
+
+  // Glide pointer into the hover card and verify middle-ellipsis + GitHub branch, commit & compare/PR links.
+  await card.hover();
+  await expect(card).toBeVisible();
+  const branchLink = card.locator("a.shover-ref");
+  await expect(branchLink).toHaveAttribute("href", `https://github.com/hermeshai/hermesh/tree/${info.branch}`);
+  if (info.branch.length >= 16) {
+    await expect(branchLink.locator(".shover-ref-tail")).toHaveText(info.branch.slice(-6));
+  }
+  await branchLink.click();
+  const commitLink = card.locator("a.shover-sha");
+  await expect(commitLink).toHaveAttribute("href", `https://github.com/hermeshai/hermesh/commit/${headShort}`);
+  await commitLink.click();
+  const compareLink = card.locator("a.shover-action-link");
+  await expect(compareLink).toHaveAttribute("href", `https://github.com/hermeshai/hermesh/compare/${info.branch}?expand=1`);
+  await compareLink.click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { __opened?: string[] }).__opened ?? [])).toEqual([
+    `https://github.com/hermeshai/hermesh/tree/${info.branch}`,
+    `https://github.com/hermeshai/hermesh/commit/${headShort}`,
+    `https://github.com/hermeshai/hermesh/compare/${info.branch}?expand=1`,
+  ]);
   await page.locator(".side-h").hover();
   await expect(row.getByRole("img", { name: "已推送" })).toBeVisible();
+
+  // Restore local bare origin for the squash-merge sync check below.
+  execFileSync("git", ["remote", "set-url", "origin", origin], { cwd: repo, env: gitEnv });
 
   // Squash-merge on remote origin/main via a separate clone (local repo never fetches),
   // then hover the row: on-demand remote sync flips both card and row mark to merged!
@@ -399,12 +458,24 @@ test("a session linked to a GitHub PR shows draft, open, and remote merge states
   await page.waitForTimeout(1600);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(prRow.getByRole("img", { name: "已推送" })).toBeVisible({ timeout: 10_000 });
+  await app.evaluate(({ shell }) => {
+    const urls: string[] = [];
+    (globalThis as { __prOpened?: string[] }).__prOpened = urls;
+    shell.openExternal = async (url: string) => void urls.push(url);
+  });
   await expect(async () => {
     await page.locator(".side-h").hover();
     await prRow.hover();
     await expect(card).toContainText("PR #71 · 已开启", { timeout: 3_000 });
   }).toPass({ timeout: 15_000 });
   await expect(card).toContainText("已在 GitHub 开启，等待合并");
+  await card.hover();
+  const prLink = card.locator("a.shover-state-link");
+  await expect(prLink).toHaveAttribute("href", "https://github.com/hermeshai/hermesh/pull/71");
+  await prLink.click();
+  await expect.poll(() => app.evaluate(() => (globalThis as { __prOpened?: string[] }).__prOpened ?? [])).toEqual([
+    "https://github.com/hermeshai/hermesh/pull/71",
+  ]);
   await page.locator(".side-h").hover();
 
   // Merge PR #71 manually on GitHub without touching local git refs, then focus the app window:
@@ -426,6 +497,41 @@ test("a session linked to a GitHub PR shows draft, open, and remote merge states
     await expect(card).toContainText("PR #71 · 已合并至 main", { timeout: 3_000 });
   }).toPass({ timeout: 15_000 });
   await expect(card).toContainText("代码改动已合入 main");
+  await page.locator(".side-h").hover();
+
+  // A dirty session with a linked cross-repo PR keeps the uncommitted warning as primary
+  // status (no pushed mark on the row) while still showing the linked PR row + repo slug.
+  await setPR({
+    key: "hermeshai/hermesh#94",
+    number: 94,
+    url: "https://github.com/hermeshai/hermesh/pull/94",
+    state: "OPEN",
+    isDraft: false,
+    baseRefName: "main",
+  });
+  await cli(
+    "session",
+    "start",
+    "--project",
+    "demo",
+    "--agent",
+    "gemini",
+    "--title",
+    "本地未提交但已建PR",
+    "--prompt",
+    "write local-wip.txt wip\nshell echo https://github.com/hermeshai/hermesh/pull/94 && echo gh pr create --fill\nsay 已建 PR 94",
+    "--wait",
+  );
+  const dirtyPrRow = list.getByRole("listitem").filter({ hasText: "本地未提交但已建PR" });
+  await expect(dirtyPrRow).toBeVisible();
+  await expect(dirtyPrRow.locator(".gmark")).toHaveCount(0);
+  await expect(async () => {
+    await page.locator(".side-h").hover();
+    await dirtyPrRow.hover();
+    await expect(card).toContainText("1 个文件改动未提交", { timeout: 3_000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(card.locator(".shover-row-pr")).toContainText("PR #94 · 已开启");
+  await expect(card.locator(".shover-row-pr")).toContainText("hermeshai/hermesh");
   await page.locator(".side-h").hover();
 
   await app.close();
@@ -581,6 +687,7 @@ test("drag-and-drop places sessions into any slot across done, attention, projec
   const targetSel = rowIn("已结束", "完成 3");
   await targetSel.click();
   await expect(targetSel).toHaveClass(/\bsel\b/);
+  await targetSel.evaluate((el) => el.scrollIntoView({ block: "center" }));
 
   const sideBox = (await page.locator(".side").boundingBox())!;
   const d5Before = (await rowIn("已结束", "完成 5").boundingBox())!;
@@ -651,8 +758,10 @@ test("drag-and-drop places sessions into any slot across done, attention, projec
 
   // 4. Pin via .pin-dropzone, pin into middle/bottom of 置顶, reorder within 置顶, and drag OUT of 置顶 into a specific middle slot of 已结束!
   const listBox = (await page.locator(".side-list").boundingBox())!;
-  // Pin "完成 2" via top pin-dropzone.
-  const pinSrcBox = (await rowIn("已结束", "完成 2").boundingBox())!;
+  // Pin "完成 2" via top pin-dropzone (scroll source row into view first so short viewports never click past the list footer).
+  const pinSrc = rowIn("已结束", "完成 2");
+  await pinSrc.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const pinSrcBox = (await pinSrc.boundingBox())!;
   await page.mouse.move(pinSrcBox.x + 80, pinSrcBox.y + pinSrcBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(pinSrcBox.x + 80, listBox.y + 12, { steps: 10 });

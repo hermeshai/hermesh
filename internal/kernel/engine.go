@@ -1359,6 +1359,10 @@ func (e *Engine) inspectSessionGitStatusBatch(ctx context.Context, sess *session
 		}
 	}
 
+	var knownGitHubHosts map[string]bool
+	if e.gh != nil {
+		knownGitHubHosts = e.gh.KnownHosts()
+	}
 	localGS := e.vcs.InspectGitStatus(gCtx, vcs.GitStatusInput{
 		Workdir:           workdir,
 		RepoPath:          ws.Path,
@@ -1369,6 +1373,7 @@ func (e *Engine) inspectSessionGitStatusBatch(ctx context.Context, sess *session
 		PreExistingDirty:  preExistingDirty,
 		LockSessionBranch: mode != identityv1.Workspace_WORKSPACE_WORKTREE && cp == nil && prevGS.GetBranch() != "",
 		HasChangesHint:    hasChangesHint,
+		KnownGitHubHosts:  knownGitHubHosts,
 		Batch:             batch,
 	})
 	return mergePRIntoGitStatus(localGS, prURL, prNum, prState, prevGS.GetTargetRef(), prevGS.GetBranch())
@@ -1376,7 +1381,8 @@ func (e *Engine) inspectSessionGitStatusBatch(ctx context.Context, sess *session
 
 var (
 	gitRefMutateRE       = regexp.MustCompile(`\bgit\b[^\n;|&]*\b(commit|checkout|switch|merge|rebase|cherry-pick|reset|pull|am|stash|apply)\b`)
-	ghPRCreateOrMutateRE = regexp.MustCompile(`\bgh\s+pr\s+(create|edit|merge|reopen|ready)\b`)
+	ghPRCreateOrMutateRE = regexp.MustCompile(`\bgh\b[^\n;|&]*\bpr\s+(create|edit|merge|reopen|ready)\b`)
+	prMutateToolNameRE   = regexp.MustCompile(`(^|[^a-z0-9])((create|open|edit|update|merge|reopen)[_-]?(pr|pull[_-]?request)|(pr|pull[_-]?request)[_-]?(create|open|edit|update|merge|reopen))([^a-z0-9]|$)`)
 )
 
 func mergePRIntoGitStatus(local *sessionv1.GitStatus, prURL string, prNum uint32, prState sessionv1.PullRequestState, baseRef, headRef string) *sessionv1.GitStatus {
@@ -1399,6 +1405,11 @@ func mergePRIntoGitStatus(local *sessionv1.GitStatus, prURL string, prNum uint32
 		gs.Branch = headRef
 	}
 	if gs.State != sessionv1.GitState_GIT_STATE_DIRTY && gs.State != sessionv1.GitState_GIT_STATE_UNPUSHED {
+		if ref, ok := vcs.ParseGitHubPRURL(prURL); ok {
+			if u := ref.Repo.WebURL(); u != "" {
+				gs.RepoUrl = u
+			}
+		}
 		switch prState {
 		case sessionv1.PullRequestState_PULL_REQUEST_STATE_MERGED:
 			gs.State = sessionv1.GitState_GIT_STATE_MERGED
@@ -1424,59 +1435,44 @@ func mergePRIntoGitStatus(local *sessionv1.GitStatus, prURL string, prNum uint32
 	return gs
 }
 
-func (e *Engine) detectSessionPRFromItems(ctx context.Context, sessionID string) (vcs.GitHubPRRef, bool) {
+func (e *Engine) detectSessionPRFromItems(_ context.Context, sessionID string) (vcs.GitHubPRRef, bool) {
 	items, err := e.st.TurnItems(sessionID)
 	if err != nil || len(items) == 0 {
 		return vcs.GitHubPRRef{}, false
 	}
-	var wsRepos map[string]bool
-	isWorkspaceRepo := func(r vcs.GitHubRepo) bool {
-		if wsRepos == nil {
-			wsRepos = make(map[string]bool)
-			known := e.gh.KnownHosts()
-			if rows, wErr := e.st.Workspaces(); wErr == nil {
-				for _, w := range rows {
-					if repo, ok := vcs.OriginGitHubRepo(ctx, w.Path, known); ok {
-						wsRepos[strings.ToLower(repo.Host+"/"+repo.Slug())] = true
-					}
-				}
-			}
-		}
-		return wsRepos[strings.ToLower(r.Host+"/"+r.Slug())]
-	}
 
 	for i := len(items) - 1; i >= 0; i-- {
 		it := items[i]
+		if it.ExitCode != 0 || it.Status == "failed" || it.Status == "error" {
+			continue
+		}
 		switch it.Kind {
 		case sessionv1.TurnItemKind_TURN_ITEM_KIND_COMMAND_EXECUTION:
+			if !ghPRCreateOrMutateRE.MatchString(it.Command) {
+				continue
+			}
 			refs := vcs.ExtractGitHubPRURLs(it.Output)
-			isPRCmd := ghPRCreateOrMutateRE.MatchString(it.Command)
-			if len(refs) == 0 && isPRCmd {
+			if len(refs) == 0 {
 				refs = vcs.ExtractGitHubPRURLs(it.Command)
 			}
-			for j := len(refs) - 1; j >= 0; j-- {
-				if isPRCmd || isWorkspaceRepo(refs[j].Repo) {
-					return refs[j], true
-				}
+			if len(refs) > 0 {
+				return refs[len(refs)-1], true
 			}
 		case sessionv1.TurnItemKind_TURN_ITEM_KIND_TOOL_CALL:
+			isPRCmd := ghPRCreateOrMutateRE.MatchString(it.Input)
+			isPRTool := isPRCmd || prMutateToolNameRE.MatchString(strings.ToLower(it.ToolName))
+			if !isPRTool {
+				continue
+			}
 			refs := vcs.ExtractGitHubPRURLs(it.Output)
 			if len(refs) == 0 {
 				refs = vcs.ExtractGitHubPRURLs(it.Text)
 			}
-			isPRCmd := ghPRCreateOrMutateRE.MatchString(it.Input)
 			if len(refs) == 0 && isPRCmd {
 				refs = vcs.ExtractGitHubPRURLs(it.Input)
 			}
-			if len(refs) == 0 {
-				continue
-			}
-			tn := strings.ToLower(it.ToolName)
-			isPRTool := isPRCmd || strings.Contains(tn, "pull_request") || strings.Contains(tn, "create_pr")
-			for j := len(refs) - 1; j >= 0; j-- {
-				if isPRTool || isWorkspaceRepo(refs[j].Repo) {
-					return refs[j], true
-				}
+			if len(refs) > 0 {
+				return refs[len(refs)-1], true
 			}
 		}
 	}
@@ -2974,6 +2970,10 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 		if err := tx.SetRunGrantCeiling(startedRun.RunId, p.GrantCeiling); err != nil {
 			return err
 		}
+		swItem, err := maybeRecordModelSwitchBeforeRunTx(tx, sNow.SessionId, startedRun)
+		if err != nil {
+			return err
+		}
 		userItem := &sessionv1.TurnItem{
 			ItemId:      newID("itm"),
 			SessionId:   sNow.SessionId,
@@ -2998,6 +2998,17 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 				Session:   sNow,
 				Item:      supersededItem,
 				Request:   supersededReq,
+			}); err != nil {
+				return err
+			}
+		}
+		if swItem != nil {
+			if err := tx.AppendEvent(&sessionv1.SessionEvent{
+				SessionId: sNow.SessionId,
+				Type:      "item.updated",
+				Session:   sNow,
+				Run:       startedRun,
+				Item:      swItem,
 			}); err != nil {
 				return err
 			}
@@ -3348,6 +3359,10 @@ func (e *Engine) DeliverInboundMail(ctx context.Context, p *Principal, sessionID
 		if err := tx.SetRunGrantCeiling(startedRun.RunId, p.GrantCeiling); err != nil {
 			return err
 		}
+		swItem, err := maybeRecordModelSwitchBeforeRunTx(tx, sessionID, startedRun)
+		if err != nil {
+			return err
+		}
 		mailItem := &sessionv1.TurnItem{
 			ItemId:        newID("mail"),
 			SessionId:     sessionID,
@@ -3377,6 +3392,15 @@ func (e *Engine) DeliverInboundMail(ctx context.Context, p *Principal, sessionID
 				Session:   sNow,
 				Item:      supItem,
 				Request:   supReq,
+			})
+		}
+		if swItem != nil {
+			_ = tx.AppendEvent(&sessionv1.SessionEvent{
+				SessionId: sessionID,
+				Type:      "item.updated",
+				Session:   sNow,
+				Run:       startedRun,
+				Item:      swItem,
 			})
 		}
 		return tx.AppendEvent(&sessionv1.SessionEvent{
@@ -3976,7 +4000,7 @@ func (e *Engine) driveRun(runCtx context.Context, sessionID, runID string, fresh
 			if liveLease != nil {
 				activeLease = liveLease
 				activePS = currentPS
-				if plan.ModelChanged || plan.OptionsChanged {
+				if plan.ModelChanged {
 					e.recordSwitchItem(sessionID, runID, prevSel, curRun.ModelSelection, "", "")
 				}
 			}
@@ -6855,14 +6879,61 @@ func summarizeDiffFiles(files []*sessionv1.CheckpointFile) *sessionv1.DiffStat {
 	return st
 }
 
+func normSelectionModel(m string) string {
+	m = strings.TrimSpace(m)
+	if m == "default" {
+		return ""
+	}
+	return m
+}
+
+func sameModelAndInstance(a, b *sessionv1.ModelSelection) bool {
+	return a.GetInstanceId() == b.GetInstanceId() && normSelectionModel(a.GetModel()) == normSelectionModel(b.GetModel())
+}
+
+func maybeRecordModelSwitchBeforeRunTx(tx *store.Tx, sessionID string, run *sessionv1.Run) (*sessionv1.TurnItem, error) {
+	if run == nil || run.Ordinal <= 1 || run.ModelSelection == nil {
+		return nil, nil
+	}
+	prior, err := tx.PriorRun(sessionID, run.Ordinal)
+	if err != nil || prior == nil || prior.ModelSelection == nil {
+		return nil, nil
+	}
+	if sameModelAndInstance(prior.ModelSelection, run.ModelSelection) {
+		return nil, nil
+	}
+	it := &sessionv1.TurnItem{
+		ItemId:        "sw_" + run.RunId,
+		SessionId:     sessionID,
+		RunId:         run.RunId,
+		Kind:          sessionv1.TurnItemKind_TURN_ITEM_KIND_MODEL_SWITCH,
+		Status:        "completed",
+		FromSelection: proto.Clone(prior.ModelSelection).(*sessionv1.ModelSelection),
+		ToSelection:   proto.Clone(run.ModelSelection).(*sessionv1.ModelSelection),
+	}
+	if err := tx.PutTurnItem(it); err != nil {
+		return nil, err
+	}
+	return it, nil
+}
+
 func (e *Engine) recordSwitchItem(sessionID, runID string, fromSel, toSel *sessionv1.ModelSelection, handoffStrategy, summary string) {
 	kind := sessionv1.TurnItemKind_TURN_ITEM_KIND_MODEL_SWITCH
 	if handoffStrategy != "" {
 		kind = sessionv1.TurnItemKind_TURN_ITEM_KIND_HANDOFF
 	}
+	itemID := "sw_" + runID
 	evs, _ := e.st.Mutate(func(tx *store.Tx) error {
+		if existing, err := tx.GetTurnItem(sessionID, itemID); err == nil && existing != nil {
+			if existing.FromSelection != nil {
+				fromSel = existing.FromSelection
+			}
+			if handoffStrategy == "" && existing.Kind == kind {
+				return nil
+			}
+		}
 		it := &sessionv1.TurnItem{
-			ItemId:          newID("sw"),
+			ItemId:          itemID,
 			SessionId:       sessionID,
 			RunId:           runID,
 			Kind:            kind,
@@ -7275,6 +7346,17 @@ func appendRunStarted(tx *store.Tx, sess *sessionv1.Session, run *sessionv1.Run,
 	if run == nil {
 		return nil
 	}
+	if swItem, err := tx.GetTurnItem(sess.SessionId, "sw_"+run.RunId); err == nil && swItem != nil {
+		if err := tx.AppendEvent(&sessionv1.SessionEvent{
+			SessionId: sess.SessionId,
+			Type:      "item.updated",
+			Session:   sess,
+			Run:       run,
+			Item:      swItem,
+		}); err != nil {
+			return err
+		}
+	}
 	return tx.AppendEvent(&sessionv1.SessionEvent{
 		SessionId: sess.SessionId,
 		Type:      "run.started",
@@ -7288,6 +7370,7 @@ func appendRunStarted(tx *store.Tx, sess *sessionv1.Session, run *sessionv1.Run,
 // Inbound mail runs reuse their existing MESSAGE_RECEIVED item (re-sequenced to the start of the
 // turn) instead of creating a duplicate USER_MESSAGE bubble.
 func activateQueuedRunItemTx(tx *store.Tx, sessionID string, run *sessionv1.Run, now *timestamppb.Timestamp) *sessionv1.TurnItem {
+	_, _ = maybeRecordModelSwitchBeforeRunTx(tx, sessionID, run)
 	if items, err := tx.RunTurnItems(sessionID, run.RunId); err == nil {
 		for _, existing := range items {
 			if existing.Kind == sessionv1.TurnItemKind_TURN_ITEM_KIND_MESSAGE_RECEIVED {
@@ -8792,6 +8875,17 @@ func (e *Engine) ManageQueue(ctx context.Context, p *Principal, req *sessionv1.M
 				var it *sessionv1.TurnItem
 				if i == 0 {
 					it = startedItem
+					if startedItem != nil && ur != nil {
+						if swItem, sErr := tx.GetTurnItem(req.SessionId, "sw_"+ur.RunId); sErr == nil && swItem != nil {
+							_ = tx.AppendEvent(&sessionv1.SessionEvent{
+								SessionId: req.SessionId,
+								Type:      "item.updated",
+								Session:   sNow,
+								Run:       ur,
+								Item:      swItem,
+							})
+						}
+					}
 				}
 				if err := tx.AppendEvent(&sessionv1.SessionEvent{
 					SessionId: req.SessionId,

@@ -370,3 +370,148 @@ func TestInspectGitStatusSquashMergeBaselineDirtyAndRemoteSync(t *testing.T) {
 		t.Fatalf("after remote squash merge sync got %+v, want MERGED into main", stAfter)
 	}
 }
+
+func TestInspectGitStatusRepoURL(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	mgr := NewManager(filepath.Join(t.TempDir(), "worktrees"))
+
+	// Local bare path remote -> non-GitHub, RepoUrl stays empty.
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	runGitTest(t, repo, "init", "--bare", "-b", "main", bare)
+	runGitTest(t, repo, "remote", "add", "origin", bare)
+	runGitTest(t, repo, "push", "-u", "origin", "main")
+	initialHead := runGitTest(t, repo, "rev-parse", "HEAD")
+
+	wtPath, wtBranch, _, err := mgr.PrepareWorktree(ctx, repo, "sess-repo-url", "main", "")
+	if err != nil {
+		t.Fatalf("PrepareWorktree: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wtPath, "a.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	runGitTest(t, wtPath, "add", "a.txt")
+	runGitTest(t, wtPath, "commit", "-m", "feat: add a")
+	runGitTest(t, wtPath, "push", "-u", "origin", wtBranch)
+
+	stLocal := mgr.InspectGitStatus(ctx, GitStatusInput{
+		Workdir:        wtPath,
+		RepoPath:       repo,
+		SessionBranch:  wtBranch,
+		BaseRef:        "main",
+		InitialHeadOID: initialHead,
+		Batch:          NewBatchCache(),
+	})
+	if stLocal == nil || stLocal.State != sessionv1.GitState_GIT_STATE_PUSHED || stLocal.RepoUrl != "" {
+		t.Fatalf("local bare remote got %+v, want PUSHED with empty RepoUrl", stLocal)
+	}
+
+	// Point origin URL to a GitHub SSH remote (without pushing again; tracking ref already exists).
+	runGitTest(t, repo, "remote", "set-url", "origin", "git@github.com:hermeshai/hermesh.git")
+	batch := NewBatchCache()
+	stGH := mgr.InspectGitStatus(ctx, GitStatusInput{
+		Workdir:        wtPath,
+		RepoPath:       repo,
+		SessionBranch:  wtBranch,
+		BaseRef:        "main",
+		InitialHeadOID: initialHead,
+		Batch:          batch,
+	})
+	if stGH == nil || stGH.State != sessionv1.GitState_GIT_STATE_PUSHED || stGH.RepoUrl != "https://github.com/hermeshai/hermesh" {
+		t.Fatalf("GitHub SSH remote got %+v, want RepoUrl=https://github.com/hermeshai/hermesh", stGH)
+	}
+
+	// Point origin URL to a known GitHub Enterprise HTTPS remote with credentials stripped.
+	runGitTest(t, repo, "remote", "set-url", "origin", "https://x-access-token:secret@git.corp.example/team/app.git")
+	stGHE := mgr.InspectGitStatus(ctx, GitStatusInput{
+		Workdir:          wtPath,
+		RepoPath:         repo,
+		SessionBranch:    wtBranch,
+		BaseRef:          "main",
+		InitialHeadOID:   initialHead,
+		KnownGitHubHosts: map[string]bool{"git.corp.example": true},
+		Batch:            NewBatchCache(),
+	})
+	if stGHE == nil || stGHE.RepoUrl != "https://git.corp.example/team/app" {
+		t.Fatalf("GHE remote got %+v, want RepoUrl=https://git.corp.example/team/app", stGHE)
+	}
+}
+
+func TestInspectGitStatusBaselineUntrackedDirRespectsGitignore(t *testing.T) {
+	ctx := context.Background()
+	repo := initTestRepo(t)
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	runGitTest(t, repo, "init", "--bare", "-b", "main", origin)
+	runGitTest(t, repo, "remote", "add", "origin", origin)
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte(".claude/worktrees/\n*.log\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, repo, "add", ".gitignore")
+	runGitTest(t, repo, "commit", "-m", "chore: add gitignore")
+	runGitTest(t, repo, "push", "-u", "origin", "main")
+
+	// Pre-existing untracked dir contains one tracked-by-checkpoint file plus gitignored files/worktrees.
+	if err := os.MkdirAll(filepath.Join(repo, ".claude", "worktrees", "wt1", "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".claude", "launch.json"), []byte(`{"v":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".claude", "debug.log"), []byte("ignored\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".claude", "worktrees", "wt1", "node_modules", "pkg.js"), []byte("ignored\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager(filepath.Join(t.TempDir(), "worktrees"))
+	baseCp, err := mgr.CaptureCheckpoint(ctx, repo, "ckpt_0", "s_ignore", "", 0, "")
+	if err != nil || baseCp == nil {
+		t.Fatalf("CaptureCheckpoint baseline: %v", err)
+	}
+	preDirty := map[string]bool{}
+	for _, f := range baseCp.Files {
+		preDirty[f.Path] = true
+	}
+
+	runGitTest(t, repo, "checkout", "-b", "feat/clean-push")
+	if err := os.WriteFile(filepath.Join(repo, "app.txt"), []byte("ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, repo, "add", "app.txt")
+	runGitTest(t, repo, "commit", "-m", "feat: app")
+	runGitTest(t, repo, "push", "-u", "origin", "feat/clean-push")
+
+	// Untouched pre-existing dir with gitignored siblings must NOT mask PUSHED as DIRTY.
+	st := mgr.InspectGitStatus(ctx, GitStatusInput{
+		Workdir:          repo,
+		RepoPath:         repo,
+		SessionBranch:    "feat/clean-push",
+		BaseRef:          "main",
+		InitialHeadOID:   baseCp.HeadOid,
+		InitialTreeOID:   baseCp.GitTreeOid,
+		PreExistingDirty: preDirty,
+		HasChangesHint:   true,
+	})
+	if st == nil || st.State != sessionv1.GitState_GIT_STATE_PUSHED {
+		t.Fatalf("gitignored files inside pre-existing untracked dir masked PUSHED: got %+v, want PUSHED", st)
+	}
+
+	// Adding a new non-ignored file in that same dir MUST be detected as DIRTY.
+	if err := os.WriteFile(filepath.Join(repo, ".claude", "new.json"), []byte(`{"new":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stDirty := mgr.InspectGitStatus(ctx, GitStatusInput{
+		Workdir:          repo,
+		RepoPath:         repo,
+		SessionBranch:    "feat/clean-push",
+		BaseRef:          "main",
+		InitialHeadOID:   baseCp.HeadOid,
+		InitialTreeOID:   baseCp.GitTreeOid,
+		PreExistingDirty: preDirty,
+		HasChangesHint:   true,
+	})
+	if stDirty == nil || stDirty.State != sessionv1.GitState_GIT_STATE_DIRTY || stDirty.DirtyFiles != 1 {
+		t.Fatalf("new non-ignored file in pre-existing untracked dir must report DIRTY (1): got %+v", stDirty)
+	}
+}
