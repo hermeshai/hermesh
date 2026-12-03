@@ -677,7 +677,7 @@ final class DemoUITests: XCTestCase {
     /// Her on two machines (docs/her-team.md §17): no machine on the top; over her box the machine shown, as a new
     /// session's box shows its branch, a menu of the environments (each with what is unread there, then Add
     /// Environment); beside it the other's unread, which goes there. No swipe on the top: a swipe to the right there
-    /// is the menu's. Her's page says where she runs, in words.
+    /// is the menu's.
     func testHerEnvironmentSwitching() {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-DemoTwoHerEnvironments"]
@@ -718,12 +718,7 @@ final class DemoUITests: XCTestCase {
         // The unread beside it goes there too.
         tap("her-elsewhere")
         XCTAssertTrue(shows("Linux Studio"), env.label)
-
-        // Her's page says where she runs, in words.
-        tap("her-avatar")
-        let runsOn = app.descendants(matching: .any)["her-runs-on"].firstMatch
-        XCTAssertTrue(runsOn.waitForExistence(timeout: 10) && runsOn.label.contains("Linux Studio"), runsOn.label)
-        XCTAssertFalse(app.buttons["her-runs-on"].exists, "words, not a button")
+        // (Her's page in the demo is its own list, without "Runs on": her-page.spec and testHerPage read that.)
     }
 
     /// Multiple concurrent sessions between the same nodes merge into one weighted line, hosted MCP labels show
