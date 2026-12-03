@@ -1013,7 +1013,7 @@ extension HermeshUITests {
         let cap = app.descendants(matching: .any)["her-cap"].firstMatch
         XCTAssertTrue(cap.waitForExistence(timeout: 30), "Her is the start page once enabled")
         openMenu()
-        tap("account"); tap("account-settings-open")
+        tap("account"); app.openAccountSettings()
         reach("appearance-dark")
         tap("appearance-dark")
         tap("close")
@@ -1021,7 +1021,7 @@ extension HermeshUITests {
         XCTAssertTrue(cap.waitForExistence(timeout: 10))
         herShot("Her: her page in dark appearance")
         openMenu()
-        tap("account"); tap("account-settings-open")
+        tap("account"); app.openAccountSettings()
         tap("appearance-light")
         tap("close")
         tap("her-place")
