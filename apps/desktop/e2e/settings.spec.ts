@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import net, { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { answerMenu, cli, fixture, gitRepo, launch, onWindows, pickAnswers, snap, sys, thisComputer } from "./app";
@@ -1165,5 +1165,239 @@ test("storage: clean up shows live progress, blocks Escape while running, and su
     for (const w of safeWorkspaces) expect(fs.existsSync(w.path)).toBe(false);
   } finally {
     await app.close();
+  }
+});
+
+test("settings 环境 › 网络: configures default proxy, bypass token chips, connectivity test, provider exceptions, syncs with Agent 提供方, routes real sessions, and renders English UI", async () => {
+  let proxyProbeCount = 0;
+  let sessionRoutedHits = 0;
+  const proxyServer = http.createServer((req, res) => {
+    const auth = req.headers["proxy-authorization"];
+    if (auth !== `Basic ${Buffer.from("dev:secret123").toString("base64")}`) {
+      res.writeHead(407, { "proxy-authenticate": 'Basic realm="e2e"' });
+      res.end("auth required");
+      return;
+    }
+    const target = new URL(req.url!);
+    if (target.hostname === "desktop-ui-e2e.invalid") {
+      sessionRoutedHits++;
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("routed-from-desktop-ui");
+      return;
+    }
+    proxyProbeCount++;
+    const up = http.request(
+      {
+        hostname: target.hostname,
+        port: target.port || 80,
+        path: target.pathname + target.search,
+        method: req.method,
+      },
+      (upRes) => {
+        res.writeHead(upRes.statusCode ?? 200, upRes.headers);
+        upRes.pipe(res);
+      },
+    );
+    up.on("error", () => {
+      res.writeHead(502);
+      res.end();
+    });
+    req.pipe(up);
+  });
+  proxyServer.on("connect", (req, clientSocket) => {
+    clientSocket.on("error", () => {});
+    const auth = req.headers["proxy-authorization"];
+    if (auth !== `Basic ${Buffer.from("dev:secret123").toString("base64")}`) {
+      clientSocket.write('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="e2e"\r\n\r\n');
+      clientSocket.end();
+      return;
+    }
+    clientSocket.write("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+    clientSocket.end();
+  });
+  await once(proxyServer.listen(0, "127.0.0.1"), "listening");
+  const proxyPort = (proxyServer.address() as AddressInfo).port;
+  const bareProxy = `127.0.0.1:${proxyPort}`;
+  const fullProxy = `http://${bareProxy}`;
+
+  const socksServer = net.createServer((sock) => {
+    sock.on("error", () => {});
+    sock.end();
+  });
+  await once(socksServer.listen(0, "127.0.0.1"), "listening");
+  const socksPort = (socksServer.address() as AddressInfo).port;
+
+  const { app, page } = await launch();
+  try {
+    const settings = await openSettings(app, page, "env");
+    const envPanel = page_(settings, thisComputer);
+    await expect(envPanel.getByRole("listitem", { name: "Agent 提供方" })).toContainText(/\d+ 个可用/, { timeout: 30_000 });
+
+    const netEntry = envPanel.getByRole("listitem", { name: "网络" });
+    await expect(netEntry).toBeVisible();
+    await netEntry.click();
+
+    const netPage = page_(settings, "网络");
+    await expect(netPage).toBeVisible();
+
+    // Title-bar ? help popover shows precedence rule and closes on Escape without closing Settings.
+    await settings.getByRole("button", { name: "关于网络" }).click();
+    const helpPop = settings.getByRole("dialog", { name: "关于网络" });
+    await expect(helpPop).toContainText("提供方例外");
+    await expect(helpPop).toContainText("SOCKS5");
+    await settings.keyboard.press("Escape");
+    await expect(helpPop).toHaveCount(0);
+
+    // Switch Default Connection to Proxy, auto-normalize bare host:port, set auth, and run Test.
+    await netPage.getByRole("radio", { name: "指定代理" }).click();
+    const serverInput = netPage.getByRole("textbox", { name: "服务器" });
+    await serverInput.fill(bareProxy);
+    await serverInput.press("Enter");
+    await expect(serverInput).toHaveValue(fullProxy);
+
+    const authSwitch = netPage.getByRole("switch", { name: "需要密码" });
+    await authSwitch.click();
+    await netPage.getByRole("textbox", { name: "用户名" }).fill("dev");
+    const passInput = netPage.getByLabel("密码", { exact: true });
+    await passInput.fill("secret123");
+    await passInput.press("Enter");
+    await expect(passInput).toHaveAttribute("placeholder", "••••••••");
+
+    await netPage.getByRole("button", { name: "测试" }).click();
+    await expect(netPage.getByRole("button", { name: /\d+\s*ms/ })).toBeVisible();
+    expect(proxyProbeCount).toBeGreaterThan(0);
+
+    // Bypass token chips: built-in loopback chip, delimiter entry, URL host extraction, Backspace & double-click edit.
+    const tagBox = netPage.getByTestId("bypass-token-box");
+    await expect(tagBox).toContainText("localhost · 127.0.0.1");
+    const tagInp = tagBox.locator("input.net-tag-inp");
+    await tagInp.fill("*.corp.internal");
+    await tagInp.press(",");
+    await expect(tagBox).toContainText("*.corp.internal");
+
+    await tagInp.fill("https://git.corp.local:8443/org/repo");
+    await tagInp.press("Enter");
+    await expect(tagBox).toContainText("git.corp.local:8443");
+
+    await tagInp.press("Backspace");
+    await expect(tagBox).not.toContainText("git.corp.local:8443");
+
+    await tagBox.locator(".net-chip", { hasText: "*.corp.internal" }).dblclick();
+    await expect(tagInp).toHaveValue("*.corp.internal");
+    await tagInp.fill("10.0.0.0/8");
+    await tagInp.press("Enter");
+    await expect(tagBox).toContainText("10.0.0.0/8");
+
+    // Provider Exceptions: DeepSeek Harness adds immediately as Always Direct; Codex opens Custom Proxy sheet.
+    await netPage.getByTestId("add-provider-exception").click();
+    await netPage.getByRole("menuitem", { name: "DeepSeek Harness" }).click();
+    const exceptionsList = netPage.getByRole("list", { name: "提供方例外" });
+    await expect(exceptionsList.getByRole("listitem", { name: "DeepSeek Harness" })).toContainText("始终直连");
+
+    await netPage.getByTestId("add-provider-exception").click();
+    await netPage.getByRole("menuitem", { name: "Codex" }).click();
+    const sheet = settings.getByRole("dialog", { name: /Codex · 独立代理/ });
+    await expect(sheet).toBeVisible();
+    const sheetUrl = sheet.getByRole("textbox", { name: "服务器" });
+    await sheetUrl.fill(`socks5://127.0.0.1:${socksPort}`);
+    await sheet.getByRole("button", { name: "好" }).click();
+    await expect(sheet).toBeHidden();
+
+    const codexRow = exceptionsList.getByRole("listitem", { name: "Codex" });
+    await expect(codexRow).toContainText(`socks5://127.0.0.1:${socksPort}`);
+    await expect(netPage.locator(".net-live-foot")).toContainText("2 项提供方例外");
+
+    // Switching Default Connection to Direct still shows Provider Exceptions active in the live summary.
+    await netPage.getByRole("radio", { name: "直连" }).click();
+    await expect(netPage.locator(".net-live-foot")).toContainText("除下方 2 项提供方例外仍独立生效外，其余全部强制直连。");
+    await netPage.getByRole("radio", { name: "指定代理" }).click();
+
+    // Navigate back to Environment page: Network entry row summarizes proxy + 2 exceptions.
+    await settings.getByRole("button", { name: `返回${thisComputer}` }).click();
+    await expect(envPanel.getByRole("listitem", { name: "网络" })).toContainText(`${bareProxy} · 2 项例外`);
+
+    // Open Agent Providers -> Codex detail page reflects Custom Proxy and can reset to Follow Default.
+    await envPanel.getByRole("listitem", { name: "Agent 提供方" }).click();
+    const provPage = page_(settings, "Agent 提供方");
+    const codexProvRow = provPage.getByRole("listitem", { name: "Codex" });
+    await expect(codexProvRow).toContainText(`socks5://127.0.0.1:${socksPort}`);
+    await codexProvRow.locator(".frow-main").click();
+
+    const codexDetail = page_(settings, "Codex");
+    const modePicker = codexDetail.getByTestId("provider-network-mode");
+    await expect(modePicker).toContainText("独立代理");
+    await modePicker.click();
+    await codexDetail.getByRole("menuitem", { name: new RegExp(`跟随默认 \\(${bareProxy}\\)`) }).click();
+    await expect(modePicker).toContainText(`跟随默认 (${bareProxy})`);
+
+    // Terminal login env reflects Direct exception (NO_PROXY=*) vs inherited Default proxy.
+    const dsTerm = await api<{ setEnv?: Record<string, string>; unsetEnv?: string[] }>(page, "ResolveTerminalProxyEnv", { agent: "deepseek" });
+    expect(dsTerm.setEnv?.NO_PROXY).toBe("*");
+    expect(dsTerm.unsetEnv).toContain("HTTPS_PROXY");
+
+    const cxTerm = await api<{ setEnv?: Record<string, string> }>(page, "ResolveTerminalProxyEnv", { agent: "codex" });
+    expect(cxTerm.setEnv?.HTTPS_PROXY).toBe(`http://dev:secret123@${bareProxy}`);
+
+    // Real provider session launched after UI configuration routes Node fetch through the configured proxy!
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hm-ui-net-"));
+    const outPath = path.join(tmpDir, "session-fetch.txt");
+    const scriptPath = path.join(tmpDir, "fetch-probe.mjs");
+    fs.writeFileSync(
+      scriptPath,
+      `import fs from "node:fs";\n` +
+        `const r = await fetch("http://desktop-ui-e2e.invalid/check");\n` +
+        `fs.writeFileSync(${JSON.stringify(outPath)}, await r.text());\n` +
+        `process.exit(0);\n`,
+    );
+    const sessRaw = await cli(
+      "session",
+      "start",
+      "--project",
+      "demo",
+      "--agent",
+      "gemini",
+      "--mode",
+      "full-auto",
+      "--wait",
+      "-o",
+      "json",
+      "--prompt",
+      `shell node ${JSON.stringify(scriptPath)}\nsay desktop-proxy-verified`,
+    );
+    const sessDoc = JSON.parse(sessRaw) as { session?: { status?: string; result?: string } };
+    expect(sessDoc.session?.status).toBe("idle");
+    expect(sessDoc.session?.result).toBe("desktop-proxy-verified");
+    expect(sessionRoutedHits).toBe(1);
+    expect(fs.readFileSync(outPath, "utf8")).toBe("routed-from-desktop-ui");
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+
+    // Verify English locale rendering in a second Electron instance.
+    const enInstance = await launch(fixture.socket, { systemLanguages: ["en"] });
+    try {
+      const enSettings = await openSettings(enInstance.app, enInstance.page, "env");
+      const enThisMac = onWindows ? "This PC" : process.platform === "linux" ? "This Computer" : "This Mac";
+      const enEnv = page_(enSettings, enThisMac);
+      const enNetRow = enEnv.getByRole("listitem", { name: "Network" });
+      await expect(enNetRow).toContainText(`${bareProxy} · 1 exception`);
+      await enNetRow.click();
+      const enNetPage = page_(enSettings, "Network");
+      await expect(enNetPage.getByRole("radio", { name: "System" })).toBeVisible();
+      await expect(enNetPage.getByRole("radio", { name: "Proxy" })).toBeVisible();
+      await expect(enNetPage.getByRole("radio", { name: "Direct" })).toBeVisible();
+      await expect(enNetPage).toContainText("Always overrides default");
+    } finally {
+      await enInstance.app.close();
+    }
+  } finally {
+    const machines = (await api<{ machines?: { machineId: string; local?: boolean }[] }>(page, "ListMachines")).machines ?? [];
+    const localId = machines.find((m) => m.local)?.machineId ?? "";
+    if (localId) {
+      await api(page, "SetNetworkProxy", { machineId: localId, agent: "deepseek", config: { mode: "PROXY_MODE_UNSPECIFIED" } }).catch(() => {});
+      await api(page, "SetNetworkProxy", { machineId: localId, agent: "codex", config: { mode: "PROXY_MODE_UNSPECIFIED" } }).catch(() => {});
+      await api(page, "SetNetworkProxy", { machineId: localId, agent: "", config: { mode: "PROXY_MODE_SYSTEM" } }).catch(() => {});
+    }
+    await app.close();
+    proxyServer.close();
+    socksServer.close();
   }
 });
