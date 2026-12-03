@@ -2,18 +2,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { createPortal } from "react-dom";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { GitState, PullRequestState, SessionStatus, type Session } from "@hermesh/proto/session";
+import { SessionStatus, type Session } from "@hermesh/proto/session";
 import {
   clockText,
   codingAgentShort,
   codingAgentTitle,
   createdDate,
   dateOf,
-  diffBarBlocks,
   displayTitle,
   elapsedSeconds,
-  hasGitDeliveryBox,
-   HER_SECTION,
+  HER_SECTION,
   isActive,
   isFailed,
   isHerConversation,
@@ -30,6 +28,7 @@ import {
 import { AgentLogo } from "@hermesh/ui";
 import { i18n } from "../../shared/i18n";
 import { sessions as sessionApi } from "./api";
+import { GitDeliveryBox } from "./GitDeliveryBox";
 import { Icon, type IconName } from "./icons";
 import { reachable } from "./her/environments";
 import { addActions, openAdd, type AddAction } from "./overview/actions";
@@ -37,10 +36,12 @@ import { keys } from "./platform";
 import {
   buildSessionExcerpt,
   hasActiveSearchFilter,
+  hasPointerMoved,
   sessionBranch,
   shouldShowActions,
   splitHighlight,
   visibleFilterKeys,
+  type PointerPos,
 } from "./searchModel";
 import { grantLabel, machineName, senderName } from "./Sidebar";
 import { useStore, type Store } from "./store";
@@ -649,49 +650,6 @@ function PreviewPane({
     ? clockText(elapsedSeconds(dateOf(s.progress?.turnStartedAt) ?? createdDate(s), now))
     : shortTime(updatedDate(s), now);
 
-  const gs = s.gitStatus;
-  const gitState = gs?.state ?? GitState.UNSPECIFIED;
-  const prNum = gs?.prNumber ?? 0;
-  const prState = gs?.prState ?? PullRequestState.UNSPECIFIED;
-  const diff = s.progress?.diffStat;
-  const ins = diff?.insertions ?? 0;
-  const del = diff?.deletions ?? 0;
-  const blocks = ins > 0 || del > 0 ? diffBarBlocks(ins, del) : null;
-
-  let gitTone = "clean";
-  let gitIcon: IconName = "check";
-  let gitLabel = "";
-  if (gitState === GitState.DIRTY) {
-    gitTone = "dirty";
-    gitIcon = "gitDirty";
-    gitLabel = t("git.hoverDirty", { count: Math.max(1, gs?.dirtyFiles ?? diff?.filesChanged ?? 1) });
-  } else if (gitState === GitState.UNPUSHED) {
-    gitTone = "unpushed";
-    gitIcon = "gitUnpushed";
-    gitLabel = t("git.hoverUnpushed", { count: Math.max(1, gs?.commitsAhead ?? 1) });
-  } else if (prNum > 0 && prState === PullRequestState.CLOSED) {
-    gitTone = "clean";
-    gitIcon = "gitPushed";
-    gitLabel = t("git.prClosed", { number: prNum });
-  } else if (gitState === GitState.MERGED || prState === PullRequestState.MERGED) {
-    gitTone = "merged";
-    gitIcon = "gitMerged";
-    const target = gs?.targetRef || "main";
-    gitLabel = prNum > 0 ? t("git.prMerged", { number: prNum, target }) : t("git.hoverMerged", { target });
-  } else if (prNum > 0 && prState === PullRequestState.DRAFT) {
-    gitTone = "clean";
-    gitIcon = "gitPushed";
-    gitLabel = t("git.prDraft", { number: prNum });
-  } else if (prNum > 0) {
-    gitTone = "pushed";
-    gitIcon = "gitPushed";
-    gitLabel = t("git.prOpen", { number: prNum });
-  } else if (gitState === GitState.PUSHED) {
-    gitTone = "pushed";
-    gitIcon = "gitPushed";
-    gitLabel = t("git.hoverPushed");
-  }
-
   const excerptHeading =
     excerpt?.kind === "waiting" ? t("search.excerptWaiting")
     : excerpt?.kind === "failed" ? t("search.excerptFailed")
@@ -718,42 +676,11 @@ function PreviewPane({
         </div>
       )}
 
-      {hasGitDeliveryBox(s) && gitLabel && (
-        <div className={`shover-git ${gitTone}`}>
-          <div className="shover-git-top">
-            <Icon name={gitIcon} />
-            <span className="shover-state">{gitLabel}</span>
-            {blocks && (
-              <span className="shover-diff">
-                <span className="shover-add">+{ins}</span>
-                <span className="shover-del">−{del}</span>
-                <span className="shover-dbar" aria-hidden="true">
-                  {blocks.map((b, i) => <i key={i} className={`shover-sq ${b === "empty" ? "" : b}`} />)}
-                </span>
-              </span>
-            )}
-          </div>
-          {gs?.branch && (
-            <div className="shover-row">
-              <Icon name="branch" className="sm" />
-              <code className="shover-ref"><Highlighted text={gs.branch} query={query} /></code>
-              {gs.targetRef && gs.targetRef !== gs.branch && (
-                <>
-                  <span className="shover-arr">→</span>
-                  <code className="shover-ref">{gs.targetRef}</code>
-                </>
-              )}
-            </div>
-          )}
-          {gs?.headCommit && (
-            <div className="shover-row">
-              <Icon name="gitCommit" className="sm" />
-              <code className="shover-sha">{gs.headCommit}</code>
-              {gs.headSubject && <span className="shover-subj">{gs.headSubject}</span>}
-            </div>
-          )}
-        </div>
-      )}
+      <GitDeliveryBox
+        s={s}
+        showHint={false}
+        renderBranch={(branch) => <Highlighted text={branch} query={query} />}
+      />
 
       <div className="pal-pv-meta">
         <div className="pal-pv-kv">
@@ -790,12 +717,18 @@ function PreviewPane({
   );
 }
 
-/**
- * Where the pointer last moved over a row. The list scrolling under a pointer at rest (↑↓ bring a row into view), or
- * redrawn under it, sends a mousemove at the same place: that is no move, and must not take the selection from the
- * keyboard (as a native menu ignores a pointer at rest).
- */
-let pointerAt = { x: NaN, y: NaN };
+// Track the last real pointer coordinates across palette remounts so browser-synthesized
+// mousemove events fired during mount, animation, or keyboard scrolling cannot steal selection.
+let lastSearchPointer: PointerPos | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "mousemove",
+    (e) => {
+      lastSearchPointer = { x: e.clientX, y: e.clientY };
+    },
+    { passive: true },
+  );
+}
 
 function PaletteRow({
   className = "",
@@ -817,11 +750,15 @@ function PaletteRow({
       aria-selected={on}
       tabIndex={-1}
       onClick={onPick}
-      onMouseMove={(e) => {
-        if (e.clientX === pointerAt.x && e.clientY === pointerAt.y) return;
-        pointerAt = { x: e.clientX, y: e.clientY };
-        if (!on) onHover();
-      }}
+      onMouseMove={
+        on
+          ? undefined
+          : (e) => {
+              if (!hasPointerMoved(lastSearchPointer, e.clientX, e.clientY)) return;
+              lastSearchPointer = { x: e.clientX, y: e.clientY };
+              onHover();
+            }
+      }
     >
       {children}
     </button>
