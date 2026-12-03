@@ -152,13 +152,13 @@ const concurrentLimit = "concurrent request limit"
 
 // HTTP status codes only when not part of a longer number ("402913 tokens").
 var (
-	codeAuth     = regexp.MustCompile(`(^|[^0-9])(401|403)([^0-9]|$)`)
-	codeForbid   = regexp.MustCompile(`(^|[^0-9])403([^0-9]|$)`)
+	codeAuth        = regexp.MustCompile(`(^|[^0-9])(401|403)([^0-9]|$)`)
+	codeForbid      = regexp.MustCompile(`(^|[^0-9])403([^0-9]|$)`)
 	codeQuota       = regexp.MustCompile(`(^|[^0-9])402([^0-9]|$)`)
 	codeCapacity    = regexp.MustCompile(`(^|[^0-9])(429|529)([^0-9]|$)`)
 	codeServiceBusy = regexp.MustCompile(`(^|[^0-9])(502|503|504|529)([^0-9]|$)`)
 	code5xx         = regexp.MustCompile(`(^|[^0-9])5[0-9]{2}([^0-9]|$)`)
-	code400      = regexp.MustCompile(`(^|[^0-9])400([^0-9]|$)`)
+	code400         = regexp.MustCompile(`(^|[^0-9])400([^0-9]|$)`)
 )
 
 func isContextOverflow(lower string) bool {
