@@ -403,6 +403,10 @@ func TestTaskFailedMapsStructuredErrorKind(t *testing.T) {
 	b := newFakeBridge()
 	s, c := start(t, b, nil, "")
 	for _, tc := range cases {
+		if err := s.StartTurn(context.Background(), runtime.TurnInput{RunID: "run_err", Prompt: "go"}); err != nil {
+			t.Fatal(err)
+		}
+		_ = op(t, c)
 		c.say(t, `{"type":"task_started","task_id":"t_err"}`)
 		c.say(t, `{"type":"task_failed","task_id":"t_err","error":`+tc.jsonErr+`}`)
 		ev := next(t, s)
