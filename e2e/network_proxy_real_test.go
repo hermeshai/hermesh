@@ -621,7 +621,7 @@ const out = {
 };
 
 try {
-  const r = await fetch("https://api.llm-e2e.invalid/v1/chat");
+  const r = await fetch("https://api.llm-e2e.invalid/v1/chat", { signal: AbortSignal.timeout(5000) });
   out.llmStatus = r.status;
   out.llmBody = await r.json();
 } catch (e) {
@@ -629,7 +629,7 @@ try {
 }
 
 try {
-  const rLoop = await fetch("https://127.0.0.1:%s/health");
+  const rLoop = await fetch("https://127.0.0.1:%s/health", { signal: AbortSignal.timeout(5000) });
   out.loopbackStatus = rLoop.status;
   out.loopbackText = await rLoop.text();
 } catch (e) {
@@ -655,17 +655,24 @@ process.exit(0);
 	}
 
 	bins := binaries(t)
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
 	codexWrapper := filepath.Join(dir, "codex-real-probe")
 	if err := os.WriteFile(codexWrapper, []byte(fmt.Sprintf(`#!/bin/sh
 case "$1" in
 --version) echo "codex-cli 0.164.0";;
 login) echo "Logged in using ChatGPT";;
+app-server)
+  %q %q </dev/null >/dev/null 2>&1
+  exec %q "$@"
+  ;;
 *)
-  node %q </dev/null >/dev/null 2>&1
   exec %q "$@"
   ;;
 esac
-`, nodeProbeJS, filepath.Join(bins, "fakecodex"))), 0o755); err != nil {
+`, nodeBin, nodeProbeJS, filepath.Join(bins, "fakecodex"), filepath.Join(bins, "fakecodex"))), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -677,9 +684,18 @@ esac
 			t.Fatal(err)
 		}
 	}
+	// Disable system git credential helpers (such as macOS osxkeychain in
+	// /opt/homebrew/etc/gitconfig) so headless CI runners never block on a
+	// non-existent login keychain inside isoHome after an authenticated 407/200.
+	if err := os.WriteFile(filepath.Join(isoHome, ".gitconfig"), []byte("[credential]\n\thelper =\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	daemonEnv := append(isolateAgentsEnv(dir, "codex", "grok"),
 		"HOME="+isoHome,
+		"SHELL=/bin/sh",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"HERMESH_FAKE_TITLE_GEN=1",
 		"NPM_CONFIG_PREFIX="+npmPrefix,
 		"NODE_EXTRA_CA_CERTS="+pki.caFile,
 		"GIT_SSL_CAINFO="+pki.caFile,
@@ -979,6 +995,7 @@ process.exit(0);
 
 	bins := binaries(t)
 	ownerEnv := append(isolateAgentsEnv(dir, "deepseek"),
+		"SHELL=/bin/sh",
 		"NODE_EXTRA_CA_CERTS="+pki.caFile,
 		"HERMESH_DEEPSEEK_BIN="+filepath.Join(bins, "fakeacp"),
 		"FAKE_ACP_STATE="+filepath.Join(dir, "owner-acp-state"),
@@ -1120,6 +1137,7 @@ process.exit(0);
 		t.Fatal(err)
 	}
 	workEnv := append(isolateAgentsEnv(dir, "deepseek"),
+		"SHELL=/bin/sh",
 		"NODE_EXTRA_CA_CERTS="+pki.caFile,
 		"HERMESH_DEEPSEEK_BIN="+filepath.Join(bins, "fakeacp"),
 		"FAKE_ACP_STATE="+filepath.Join(dir, "work-acp-state"),
@@ -1364,14 +1382,14 @@ const rec = {
 };
 
 try {
-  const r = await fetch("https://api.matrix-e2e.invalid/v1/ping");
+  const r = await fetch("https://api.matrix-e2e.invalid/v1/ping", { signal: AbortSignal.timeout(5000) });
   rec.extStatus = r.status;
 } catch (e) {
   rec.extErr = String(e?.cause || e);
 }
 
 try {
-  const rl = await fetch("https://127.0.0.1:%s/local");
+  const rl = await fetch("https://127.0.0.1:%s/local", { signal: AbortSignal.timeout(5000) });
   rec.loopback = await rl.text();
 } catch (e) {
   rec.loopbackErr = String(e?.cause || e);
