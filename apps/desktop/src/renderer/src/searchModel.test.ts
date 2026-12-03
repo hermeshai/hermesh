@@ -115,13 +115,12 @@ describe("searchModel", () => {
     );
   });
 
-  it("ignores stationary synthetic mousemove coordinates while allowing real pointer movement", () => {
+  it("ignores stationary and subpixel-jittered synthetic pointermove coordinates while allowing real pointer movement", () => {
     assert.equal(hasPointerMoved(null, 320, 240), true);
     assert.equal(hasPointerMoved({ x: 320, y: 240 }, 320, 240), false);
-    // The same place rounded to whole pixels (a pointer put at 320.5 comes back as 320 or 321): no move.
-    assert.equal(hasPointerMoved({ x: 320.5, y: 240.5 }, 321, 240), false);
-    assert.equal(hasPointerMoved({ x: 320, y: 240 }, 321, 241), false);
-    assert.equal(hasPointerMoved({ x: 320, y: 240 }, 322, 240), true);
-    assert.equal(hasPointerMoved({ x: 320, y: 240 }, 320, 238), true);
+    assert.equal(hasPointerMoved({ x: 377.5, y: 415.5 }, 377, 415), false);
+    assert.equal(hasPointerMoved({ x: 377, y: 415 }, 377.5, 415.5), false);
+    assert.equal(hasPointerMoved({ x: 320, y: 240 }, 321, 240), true);
+    assert.equal(hasPointerMoved({ x: 320, y: 240 }, 320, 241), true);
   });
 });
