@@ -327,7 +327,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ matrix.os == 'ubuntu-latest' && 0 || 1 }}
+          # Note: string '0' (not numeric 0, which is falsy in GitHub Actions expressions).
+          fetch-depth: ${{ matrix.os == 'ubuntu-latest' && '0' || '1' }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
