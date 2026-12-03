@@ -361,7 +361,7 @@ function previousTurn(items: Step[], i: number): Date | undefined {
 export type ChatRow = VirtualRow & { it: Step; end: boolean; live: boolean; previous: Date | undefined };
 
 /** Each kind's height until rows of it are measured: only how long the scrollbar is depends on it. */
-export const rowHeights: Record<string, number> = { turn: 30, user: 64, agent: 220, tools: 32, question: 80, turnEnd: 36, message: 100, error: 36, workspace: 32 };
+export const rowHeights: Record<string, number> = { turn: 30, user: 64, agent: 220, tools: 32, question: 80, turnEnd: 36, message: 100, error: 36, workspace: 32, notice: 32 };
 
 /**
  * The rows the conversation draws, in order: the items but those that draw nothing (a time line within half an hour of
@@ -561,6 +561,8 @@ function RowView({ it, rowKey, end, live, sessionId, machineId, clients, starter
       );
     case "workspace":
       return <WorkspaceLine id={rowKey} row={it} />;
+    case "notice":
+      return <div className="tnote">{t("chat.forkedCopy")}</div>;
     case "error": {
       const e = it.error;
       // Stopped before its turn began (queued or starting): an interruption, not a failure.

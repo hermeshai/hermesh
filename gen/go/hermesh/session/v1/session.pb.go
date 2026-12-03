@@ -1435,6 +1435,117 @@ func (RewindMode) EnumDescriptor() ([]byte, []int) {
 	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{23}
 }
 
+// How far back to look for conversations to import.
+type ImportWindow int32
+
+const (
+	ImportWindow_IMPORT_WINDOW_UNSPECIFIED ImportWindow = 0 // 30 days
+	ImportWindow_IMPORT_WINDOW_30_DAYS     ImportWindow = 1
+	ImportWindow_IMPORT_WINDOW_90_DAYS     ImportWindow = 2
+	ImportWindow_IMPORT_WINDOW_ALL         ImportWindow = 3
+)
+
+// Enum value maps for ImportWindow.
+var (
+	ImportWindow_name = map[int32]string{
+		0: "IMPORT_WINDOW_UNSPECIFIED",
+		1: "IMPORT_WINDOW_30_DAYS",
+		2: "IMPORT_WINDOW_90_DAYS",
+		3: "IMPORT_WINDOW_ALL",
+	}
+	ImportWindow_value = map[string]int32{
+		"IMPORT_WINDOW_UNSPECIFIED": 0,
+		"IMPORT_WINDOW_30_DAYS":     1,
+		"IMPORT_WINDOW_90_DAYS":     2,
+		"IMPORT_WINDOW_ALL":         3,
+	}
+)
+
+func (x ImportWindow) Enum() *ImportWindow {
+	p := new(ImportWindow)
+	*p = x
+	return p
+}
+
+func (x ImportWindow) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImportWindow) Descriptor() protoreflect.EnumDescriptor {
+	return file_hermesh_session_v1_session_proto_enumTypes[24].Descriptor()
+}
+
+func (ImportWindow) Type() protoreflect.EnumType {
+	return &file_hermesh_session_v1_session_proto_enumTypes[24]
+}
+
+func (x ImportWindow) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImportWindow.Descriptor instead.
+func (ImportWindow) EnumDescriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{24}
+}
+
+type ImportState int32
+
+const (
+	ImportState_IMPORT_STATE_UNSPECIFIED ImportState = 0
+	ImportState_IMPORT_STATE_WAITING     ImportState = 1
+	ImportState_IMPORT_STATE_RUNNING     ImportState = 2
+	ImportState_IMPORT_STATE_DONE        ImportState = 3
+	ImportState_IMPORT_STATE_FAILED      ImportState = 4
+	ImportState_IMPORT_STATE_STOPPED     ImportState = 5
+)
+
+// Enum value maps for ImportState.
+var (
+	ImportState_name = map[int32]string{
+		0: "IMPORT_STATE_UNSPECIFIED",
+		1: "IMPORT_STATE_WAITING",
+		2: "IMPORT_STATE_RUNNING",
+		3: "IMPORT_STATE_DONE",
+		4: "IMPORT_STATE_FAILED",
+		5: "IMPORT_STATE_STOPPED",
+	}
+	ImportState_value = map[string]int32{
+		"IMPORT_STATE_UNSPECIFIED": 0,
+		"IMPORT_STATE_WAITING":     1,
+		"IMPORT_STATE_RUNNING":     2,
+		"IMPORT_STATE_DONE":        3,
+		"IMPORT_STATE_FAILED":      4,
+		"IMPORT_STATE_STOPPED":     5,
+	}
+)
+
+func (x ImportState) Enum() *ImportState {
+	p := new(ImportState)
+	*p = x
+	return p
+}
+
+func (x ImportState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImportState) Descriptor() protoreflect.EnumDescriptor {
+	return file_hermesh_session_v1_session_proto_enumTypes[25].Descriptor()
+}
+
+func (ImportState) Type() protoreflect.EnumType {
+	return &file_hermesh_session_v1_session_proto_enumTypes[25]
+}
+
+func (x ImportState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImportState.Descriptor instead.
+func (ImportState) EnumDescriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{25}
+}
+
 // What a path a reply wrote is.
 type FileRefKind int32
 
@@ -1478,11 +1589,11 @@ func (x FileRefKind) String() string {
 }
 
 func (FileRefKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_hermesh_session_v1_session_proto_enumTypes[24].Descriptor()
+	return file_hermesh_session_v1_session_proto_enumTypes[26].Descriptor()
 }
 
 func (FileRefKind) Type() protoreflect.EnumType {
-	return &file_hermesh_session_v1_session_proto_enumTypes[24]
+	return &file_hermesh_session_v1_session_proto_enumTypes[26]
 }
 
 func (x FileRefKind) Number() protoreflect.EnumNumber {
@@ -1491,7 +1602,7 @@ func (x FileRefKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileRefKind.Descriptor instead.
 func (FileRefKind) EnumDescriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{24}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{26}
 }
 
 // What a file is, as far as showing it goes.
@@ -1536,11 +1647,11 @@ func (x FileContentKind) String() string {
 }
 
 func (FileContentKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_hermesh_session_v1_session_proto_enumTypes[25].Descriptor()
+	return file_hermesh_session_v1_session_proto_enumTypes[27].Descriptor()
 }
 
 func (FileContentKind) Type() protoreflect.EnumType {
-	return &file_hermesh_session_v1_session_proto_enumTypes[25]
+	return &file_hermesh_session_v1_session_proto_enumTypes[27]
 }
 
 func (x FileContentKind) Number() protoreflect.EnumNumber {
@@ -1549,7 +1660,7 @@ func (x FileContentKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileContentKind.Descriptor instead.
 func (FileContentKind) EnumDescriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{25}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{27}
 }
 
 // A file read as a turn left it, against the folder now.
@@ -1594,11 +1705,11 @@ func (x FileNow) String() string {
 }
 
 func (FileNow) Descriptor() protoreflect.EnumDescriptor {
-	return file_hermesh_session_v1_session_proto_enumTypes[26].Descriptor()
+	return file_hermesh_session_v1_session_proto_enumTypes[28].Descriptor()
 }
 
 func (FileNow) Type() protoreflect.EnumType {
-	return &file_hermesh_session_v1_session_proto_enumTypes[26]
+	return &file_hermesh_session_v1_session_proto_enumTypes[28]
 }
 
 func (x FileNow) Number() protoreflect.EnumNumber {
@@ -1607,7 +1718,7 @@ func (x FileNow) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileNow.Descriptor instead.
 func (FileNow) EnumDescriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{26}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{28}
 }
 
 type Failure struct {
@@ -3983,8 +4094,10 @@ type Session struct {
 	TitleState              TitleState             `protobuf:"varint,42,opt,name=title_state,json=titleState,proto3,enum=hermesh.session.v1.TitleState" json:"title_state,omitempty"`
 	TitleSeq                uint64                 `protobuf:"varint,43,opt,name=title_seq,json=titleSeq,proto3" json:"title_seq,omitempty"`
 	GitStatus               *GitStatus             `protobuf:"bytes,44,opt,name=git_status,json=gitStatus,proto3" json:"git_status,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Imported from a conversation the agent kept itself (docs/session-import.md).
+	ImportedFrom  *ImportedFrom `protobuf:"bytes,45,opt,name=imported_from,json=importedFrom,proto3" json:"imported_from,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -4318,6 +4431,76 @@ func (x *Session) GetGitStatus() *GitStatus {
 	return nil
 }
 
+func (x *Session) GetImportedFrom() *ImportedFrom {
+	if x != nil {
+		return x.ImportedFrom
+	}
+	return nil
+}
+
+type ImportedFrom struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The agent's driver ("codex").
+	Driver string `protobuf:"bytes,1,opt,name=driver,proto3" json:"driver,omitempty"`
+	// Only its latest turns were copied; the agent still has the earlier ones.
+	EarlierOmitted bool `protobuf:"varint,2,opt,name=earlier_omitted,json=earlierOmitted,proto3" json:"earlier_omitted,omitempty"`
+	// The agent's own id of the conversation imported (the session may go on in a copy later).
+	NativeId      string `protobuf:"bytes,3,opt,name=native_id,json=nativeId,proto3" json:"native_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportedFrom) Reset() {
+	*x = ImportedFrom{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportedFrom) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportedFrom) ProtoMessage() {}
+
+func (x *ImportedFrom) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportedFrom.ProtoReflect.Descriptor instead.
+func (*ImportedFrom) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ImportedFrom) GetDriver() string {
+	if x != nil {
+		return x.Driver
+	}
+	return ""
+}
+
+func (x *ImportedFrom) GetEarlierOmitted() bool {
+	if x != nil {
+		return x.EarlierOmitted
+	}
+	return false
+}
+
+func (x *ImportedFrom) GetNativeId() string {
+	if x != nil {
+		return x.NativeId
+	}
+	return ""
+}
+
 type SessionCursor struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
@@ -4328,7 +4511,7 @@ type SessionCursor struct {
 
 func (x *SessionCursor) Reset() {
 	*x = SessionCursor{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[26]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4340,7 +4523,7 @@ func (x *SessionCursor) String() string {
 func (*SessionCursor) ProtoMessage() {}
 
 func (x *SessionCursor) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[26]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4353,7 +4536,7 @@ func (x *SessionCursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCursor.ProtoReflect.Descriptor instead.
 func (*SessionCursor) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{26}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SessionCursor) GetUpdatedAt() *timestamppb.Timestamp {
@@ -4391,7 +4574,7 @@ type ProviderSession struct {
 
 func (x *ProviderSession) Reset() {
 	*x = ProviderSession{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[27]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4403,7 +4586,7 @@ func (x *ProviderSession) String() string {
 func (*ProviderSession) ProtoMessage() {}
 
 func (x *ProviderSession) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[27]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4416,7 +4599,7 @@ func (x *ProviderSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderSession.ProtoReflect.Descriptor instead.
 func (*ProviderSession) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{27}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ProviderSession) GetProviderSessionId() string {
@@ -4537,7 +4720,7 @@ type MessageQuote struct {
 
 func (x *MessageQuote) Reset() {
 	*x = MessageQuote{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[28]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4549,7 +4732,7 @@ func (x *MessageQuote) String() string {
 func (*MessageQuote) ProtoMessage() {}
 
 func (x *MessageQuote) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[28]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4562,7 +4745,7 @@ func (x *MessageQuote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageQuote.ProtoReflect.Descriptor instead.
 func (*MessageQuote) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{28}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *MessageQuote) GetItemId() string {
@@ -4619,7 +4802,7 @@ type AttachmentRef struct {
 
 func (x *AttachmentRef) Reset() {
 	*x = AttachmentRef{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[29]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4631,7 +4814,7 @@ func (x *AttachmentRef) String() string {
 func (*AttachmentRef) ProtoMessage() {}
 
 func (x *AttachmentRef) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[29]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4644,7 +4827,7 @@ func (x *AttachmentRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentRef.ProtoReflect.Descriptor instead.
 func (*AttachmentRef) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{29}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *AttachmentRef) GetBlobSha256() string {
@@ -4712,7 +4895,7 @@ type Run struct {
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[30]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4724,7 +4907,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[30]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4737,7 +4920,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{30}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Run) GetRunId() string {
@@ -4952,7 +5135,7 @@ type ToolApprovalPayload struct {
 
 func (x *ToolApprovalPayload) Reset() {
 	*x = ToolApprovalPayload{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[31]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4964,7 +5147,7 @@ func (x *ToolApprovalPayload) String() string {
 func (*ToolApprovalPayload) ProtoMessage() {}
 
 func (x *ToolApprovalPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[31]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4977,7 +5160,7 @@ func (x *ToolApprovalPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolApprovalPayload.ProtoReflect.Descriptor instead.
 func (*ToolApprovalPayload) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{31}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ToolApprovalPayload) GetToolCategory() string {
@@ -5045,7 +5228,7 @@ type UserInputPayload struct {
 
 func (x *UserInputPayload) Reset() {
 	*x = UserInputPayload{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[32]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5057,7 +5240,7 @@ func (x *UserInputPayload) String() string {
 func (*UserInputPayload) ProtoMessage() {}
 
 func (x *UserInputPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[32]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5070,7 +5253,7 @@ func (x *UserInputPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserInputPayload.ProtoReflect.Descriptor instead.
 func (*UserInputPayload) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{32}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UserInputPayload) GetQuestions() []*QuestionItem {
@@ -5091,7 +5274,7 @@ type PlanReviewPayload struct {
 
 func (x *PlanReviewPayload) Reset() {
 	*x = PlanReviewPayload{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[33]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5103,7 +5286,7 @@ func (x *PlanReviewPayload) String() string {
 func (*PlanReviewPayload) ProtoMessage() {}
 
 func (x *PlanReviewPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[33]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5116,7 +5299,7 @@ func (x *PlanReviewPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanReviewPayload.ProtoReflect.Descriptor instead.
 func (*PlanReviewPayload) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{33}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PlanReviewPayload) GetPlanId() string {
@@ -5152,7 +5335,7 @@ type SecretInputPayload struct {
 
 func (x *SecretInputPayload) Reset() {
 	*x = SecretInputPayload{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[34]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5164,7 +5347,7 @@ func (x *SecretInputPayload) String() string {
 func (*SecretInputPayload) ProtoMessage() {}
 
 func (x *SecretInputPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[34]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5177,7 +5360,7 @@ func (x *SecretInputPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretInputPayload.ProtoReflect.Descriptor instead.
 func (*SecretInputPayload) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{34}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SecretInputPayload) GetLabel() string {
@@ -5219,7 +5402,7 @@ type QuestionAnswer struct {
 
 func (x *QuestionAnswer) Reset() {
 	*x = QuestionAnswer{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[35]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5231,7 +5414,7 @@ func (x *QuestionAnswer) String() string {
 func (*QuestionAnswer) ProtoMessage() {}
 
 func (x *QuestionAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[35]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5244,7 +5427,7 @@ func (x *QuestionAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuestionAnswer.ProtoReflect.Descriptor instead.
 func (*QuestionAnswer) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{35}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *QuestionAnswer) GetSelectedOptions() []string {
@@ -5294,7 +5477,7 @@ type RuntimeRequest struct {
 
 func (x *RuntimeRequest) Reset() {
 	*x = RuntimeRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[36]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5306,7 +5489,7 @@ func (x *RuntimeRequest) String() string {
 func (*RuntimeRequest) ProtoMessage() {}
 
 func (x *RuntimeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[36]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5319,7 +5502,7 @@ func (x *RuntimeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuntimeRequest.ProtoReflect.Descriptor instead.
 func (*RuntimeRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{36}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RuntimeRequest) GetRequestId() string {
@@ -5459,7 +5642,7 @@ type TodoStep struct {
 
 func (x *TodoStep) Reset() {
 	*x = TodoStep{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[37]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5471,7 +5654,7 @@ func (x *TodoStep) String() string {
 func (*TodoStep) ProtoMessage() {}
 
 func (x *TodoStep) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[37]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5484,7 +5667,7 @@ func (x *TodoStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TodoStep.ProtoReflect.Descriptor instead.
 func (*TodoStep) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{37}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *TodoStep) GetId() string {
@@ -5552,14 +5735,17 @@ type TurnItem struct {
 	InputBlobSha256  string                 `protobuf:"bytes,40,opt,name=input_blob_sha256,json=inputBlobSha256,proto3" json:"input_blob_sha256,omitempty"`
 	InputSize        uint64                 `protobuf:"varint,41,opt,name=input_size,json=inputSize,proto3" json:"input_size,omitempty"`
 	// A user message: what it quotes or marks, as its run had them.
-	Quotes        []*MessageQuote `protobuf:"bytes,42,rep,name=quotes,proto3" json:"quotes,omitempty"`
+	Quotes []*MessageQuote `protobuf:"bytes,42,rep,name=quotes,proto3" json:"quotes,omitempty"`
+	// A system notice's kind, for clients to word it: "forked_copy" (the agent went on in a copy
+	// of its conversation, which another program of its had open).
+	Code          string `protobuf:"bytes,43,opt,name=code,proto3" json:"code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TurnItem) Reset() {
 	*x = TurnItem{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[38]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5571,7 +5757,7 @@ func (x *TurnItem) String() string {
 func (*TurnItem) ProtoMessage() {}
 
 func (x *TurnItem) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[38]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5584,7 +5770,7 @@ func (x *TurnItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnItem.ProtoReflect.Descriptor instead.
 func (*TurnItem) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{38}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *TurnItem) GetItemId() string {
@@ -5881,6 +6067,13 @@ func (x *TurnItem) GetQuotes() []*MessageQuote {
 	return nil
 }
 
+func (x *TurnItem) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
 // What a session's first turn did to the project's folder before the agent started: a
 // worktree made (after fetching its base, if asked), a branch switched to in the folder
 // itself, or the folder kept as it is. The item's status is "running", "completed" or
@@ -5903,7 +6096,7 @@ type WorkspaceStep struct {
 
 func (x *WorkspaceStep) Reset() {
 	*x = WorkspaceStep{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[39]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5915,7 +6108,7 @@ func (x *WorkspaceStep) String() string {
 func (*WorkspaceStep) ProtoMessage() {}
 
 func (x *WorkspaceStep) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[39]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5928,7 +6121,7 @@ func (x *WorkspaceStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkspaceStep.ProtoReflect.Descriptor instead.
 func (*WorkspaceStep) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{39}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *WorkspaceStep) GetMode() v1.Workspace {
@@ -5992,7 +6185,7 @@ type ToolCall struct {
 
 func (x *ToolCall) Reset() {
 	*x = ToolCall{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[40]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6004,7 +6197,7 @@ func (x *ToolCall) String() string {
 func (*ToolCall) ProtoMessage() {}
 
 func (x *ToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[40]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6017,7 +6210,7 @@ func (x *ToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCall.ProtoReflect.Descriptor instead.
 func (*ToolCall) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{40}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ToolCall) GetCallId() string {
@@ -6105,7 +6298,7 @@ type ToolResult struct {
 
 func (x *ToolResult) Reset() {
 	*x = ToolResult{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[41]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6117,7 +6310,7 @@ func (x *ToolResult) String() string {
 func (*ToolResult) ProtoMessage() {}
 
 func (x *ToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[41]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6130,7 +6323,7 @@ func (x *ToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolResult.ProtoReflect.Descriptor instead.
 func (*ToolResult) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{41}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ToolResult) GetCallId() string {
@@ -6197,7 +6390,7 @@ type TurnCompleted struct {
 
 func (x *TurnCompleted) Reset() {
 	*x = TurnCompleted{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[42]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6209,7 +6402,7 @@ func (x *TurnCompleted) String() string {
 func (*TurnCompleted) ProtoMessage() {}
 
 func (x *TurnCompleted) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[42]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6222,7 +6415,7 @@ func (x *TurnCompleted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnCompleted.ProtoReflect.Descriptor instead.
 func (*TurnCompleted) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{42}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *TurnCompleted) GetTurn() uint32 {
@@ -6284,7 +6477,7 @@ type ErrorEvent struct {
 
 func (x *ErrorEvent) Reset() {
 	*x = ErrorEvent{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[43]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6296,7 +6489,7 @@ func (x *ErrorEvent) String() string {
 func (*ErrorEvent) ProtoMessage() {}
 
 func (x *ErrorEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[43]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6309,7 +6502,7 @@ func (x *ErrorEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorEvent.ProtoReflect.Descriptor instead.
 func (*ErrorEvent) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{43}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ErrorEvent) GetMessage() string {
@@ -6338,7 +6531,7 @@ type CheckpointFile struct {
 
 func (x *CheckpointFile) Reset() {
 	*x = CheckpointFile{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[44]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6350,7 +6543,7 @@ func (x *CheckpointFile) String() string {
 func (*CheckpointFile) ProtoMessage() {}
 
 func (x *CheckpointFile) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[44]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6363,7 +6556,7 @@ func (x *CheckpointFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckpointFile.ProtoReflect.Descriptor instead.
 func (*CheckpointFile) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{44}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *CheckpointFile) GetPath() string {
@@ -6410,7 +6603,7 @@ type Checkpoint struct {
 
 func (x *Checkpoint) Reset() {
 	*x = Checkpoint{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[45]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6422,7 +6615,7 @@ func (x *Checkpoint) String() string {
 func (*Checkpoint) ProtoMessage() {}
 
 func (x *Checkpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[45]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6435,7 +6628,7 @@ func (x *Checkpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Checkpoint.ProtoReflect.Descriptor instead.
 func (*Checkpoint) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{45}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *Checkpoint) GetCheckpointId() string {
@@ -6518,7 +6711,7 @@ type BackgroundTask struct {
 
 func (x *BackgroundTask) Reset() {
 	*x = BackgroundTask{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[46]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6530,7 +6723,7 @@ func (x *BackgroundTask) String() string {
 func (*BackgroundTask) ProtoMessage() {}
 
 func (x *BackgroundTask) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[46]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6543,7 +6736,7 @@ func (x *BackgroundTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackgroundTask.ProtoReflect.Descriptor instead.
 func (*BackgroundTask) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{46}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *BackgroundTask) GetTaskId() string {
@@ -6678,7 +6871,7 @@ type SessionEvent struct {
 
 func (x *SessionEvent) Reset() {
 	*x = SessionEvent{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[47]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6690,7 +6883,7 @@ func (x *SessionEvent) String() string {
 func (*SessionEvent) ProtoMessage() {}
 
 func (x *SessionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[47]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6703,7 +6896,7 @@ func (x *SessionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionEvent.ProtoReflect.Descriptor instead.
 func (*SessionEvent) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{47}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *SessionEvent) GetSeq() uint64 {
@@ -6807,7 +7000,7 @@ type SessionProjection struct {
 
 func (x *SessionProjection) Reset() {
 	*x = SessionProjection{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[48]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6819,7 +7012,7 @@ func (x *SessionProjection) String() string {
 func (*SessionProjection) ProtoMessage() {}
 
 func (x *SessionProjection) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[48]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6832,7 +7025,7 @@ func (x *SessionProjection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionProjection.ProtoReflect.Descriptor instead.
 func (*SessionProjection) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{48}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *SessionProjection) GetSession() *Session {
@@ -6902,7 +7095,7 @@ type ListProvidersRequest struct {
 
 func (x *ListProvidersRequest) Reset() {
 	*x = ListProvidersRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[49]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6914,7 +7107,7 @@ func (x *ListProvidersRequest) String() string {
 func (*ListProvidersRequest) ProtoMessage() {}
 
 func (x *ListProvidersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[49]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6927,7 +7120,7 @@ func (x *ListProvidersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvidersRequest.ProtoReflect.Descriptor instead.
 func (*ListProvidersRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{49}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ListProvidersRequest) GetMachineId() string {
@@ -6961,7 +7154,7 @@ type ListProvidersResponse struct {
 
 func (x *ListProvidersResponse) Reset() {
 	*x = ListProvidersResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[50]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6973,7 +7166,7 @@ func (x *ListProvidersResponse) String() string {
 func (*ListProvidersResponse) ProtoMessage() {}
 
 func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[50]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6986,7 +7179,7 @@ func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvidersResponse.ProtoReflect.Descriptor instead.
 func (*ListProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{50}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ListProvidersResponse) GetProviders() []*ProviderInstance {
@@ -7013,7 +7206,7 @@ type UpsertProviderInstanceRequest struct {
 
 func (x *UpsertProviderInstanceRequest) Reset() {
 	*x = UpsertProviderInstanceRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[51]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7025,7 +7218,7 @@ func (x *UpsertProviderInstanceRequest) String() string {
 func (*UpsertProviderInstanceRequest) ProtoMessage() {}
 
 func (x *UpsertProviderInstanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[51]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7038,7 +7231,7 @@ func (x *UpsertProviderInstanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertProviderInstanceRequest.ProtoReflect.Descriptor instead.
 func (*UpsertProviderInstanceRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{51}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *UpsertProviderInstanceRequest) GetMachineId() string {
@@ -7064,7 +7257,7 @@ type UpsertProviderInstanceResponse struct {
 
 func (x *UpsertProviderInstanceResponse) Reset() {
 	*x = UpsertProviderInstanceResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[52]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7076,7 +7269,7 @@ func (x *UpsertProviderInstanceResponse) String() string {
 func (*UpsertProviderInstanceResponse) ProtoMessage() {}
 
 func (x *UpsertProviderInstanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[52]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7089,7 +7282,7 @@ func (x *UpsertProviderInstanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertProviderInstanceResponse.ProtoReflect.Descriptor instead.
 func (*UpsertProviderInstanceResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{52}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *UpsertProviderInstanceResponse) GetProvider() *ProviderInstance {
@@ -7109,7 +7302,7 @@ type RemoveProviderInstanceRequest struct {
 
 func (x *RemoveProviderInstanceRequest) Reset() {
 	*x = RemoveProviderInstanceRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[53]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7121,7 +7314,7 @@ func (x *RemoveProviderInstanceRequest) String() string {
 func (*RemoveProviderInstanceRequest) ProtoMessage() {}
 
 func (x *RemoveProviderInstanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[53]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7134,7 +7327,7 @@ func (x *RemoveProviderInstanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveProviderInstanceRequest.ProtoReflect.Descriptor instead.
 func (*RemoveProviderInstanceRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{53}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *RemoveProviderInstanceRequest) GetMachineId() string {
@@ -7159,7 +7352,7 @@ type RemoveProviderInstanceResponse struct {
 
 func (x *RemoveProviderInstanceResponse) Reset() {
 	*x = RemoveProviderInstanceResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[54]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7171,7 +7364,7 @@ func (x *RemoveProviderInstanceResponse) String() string {
 func (*RemoveProviderInstanceResponse) ProtoMessage() {}
 
 func (x *RemoveProviderInstanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[54]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7184,7 +7377,7 @@ func (x *RemoveProviderInstanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveProviderInstanceResponse.ProtoReflect.Descriptor instead.
 func (*RemoveProviderInstanceResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{54}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{55}
 }
 
 type StartSessionRequest struct {
@@ -7212,7 +7405,7 @@ type StartSessionRequest struct {
 
 func (x *StartSessionRequest) Reset() {
 	*x = StartSessionRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[55]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7224,7 +7417,7 @@ func (x *StartSessionRequest) String() string {
 func (*StartSessionRequest) ProtoMessage() {}
 
 func (x *StartSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[55]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7237,7 +7430,7 @@ func (x *StartSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartSessionRequest.ProtoReflect.Descriptor instead.
 func (*StartSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{55}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *StartSessionRequest) GetCommandId() string {
@@ -7356,7 +7549,7 @@ type StartSessionResponse struct {
 
 func (x *StartSessionResponse) Reset() {
 	*x = StartSessionResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[56]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7368,7 +7561,7 @@ func (x *StartSessionResponse) String() string {
 func (*StartSessionResponse) ProtoMessage() {}
 
 func (x *StartSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[56]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7381,7 +7574,7 @@ func (x *StartSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartSessionResponse.ProtoReflect.Descriptor instead.
 func (*StartSessionResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{56}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *StartSessionResponse) GetSession() *Session {
@@ -7424,7 +7617,7 @@ type GetSessionRequest struct {
 
 func (x *GetSessionRequest) Reset() {
 	*x = GetSessionRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[57]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7436,7 +7629,7 @@ func (x *GetSessionRequest) String() string {
 func (*GetSessionRequest) ProtoMessage() {}
 
 func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[57]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7449,7 +7642,7 @@ func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{57}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *GetSessionRequest) GetMachineId() string {
@@ -7507,7 +7700,7 @@ type GetSessionResponse struct {
 
 func (x *GetSessionResponse) Reset() {
 	*x = GetSessionResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[58]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7519,7 +7712,7 @@ func (x *GetSessionResponse) String() string {
 func (*GetSessionResponse) ProtoMessage() {}
 
 func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[58]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7532,7 +7725,7 @@ func (x *GetSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{58}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GetSessionResponse) GetProjection() *SessionProjection {
@@ -7572,7 +7765,7 @@ type ListSessionsRequest struct {
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[59]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7584,7 +7777,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[59]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7597,7 +7790,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{59}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListSessionsRequest) GetMachineId() string {
@@ -7666,7 +7859,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[60]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7678,7 +7871,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[60]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7691,7 +7884,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{60}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*Session {
@@ -7720,7 +7913,7 @@ type SessionSearchMatch struct {
 
 func (x *SessionSearchMatch) Reset() {
 	*x = SessionSearchMatch{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[61]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7732,7 +7925,7 @@ func (x *SessionSearchMatch) String() string {
 func (*SessionSearchMatch) ProtoMessage() {}
 
 func (x *SessionSearchMatch) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[61]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7745,7 +7938,7 @@ func (x *SessionSearchMatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionSearchMatch.ProtoReflect.Descriptor instead.
 func (*SessionSearchMatch) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{61}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *SessionSearchMatch) GetTurn() uint32 {
@@ -7779,7 +7972,7 @@ type SessionSearchHit struct {
 
 func (x *SessionSearchHit) Reset() {
 	*x = SessionSearchHit{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[62]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7791,7 +7984,7 @@ func (x *SessionSearchHit) String() string {
 func (*SessionSearchHit) ProtoMessage() {}
 
 func (x *SessionSearchHit) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[62]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7804,7 +7997,7 @@ func (x *SessionSearchHit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionSearchHit.ProtoReflect.Descriptor instead.
 func (*SessionSearchHit) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{62}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *SessionSearchHit) GetSession() *Session {
@@ -7835,7 +8028,7 @@ type SearchSessionsRequest struct {
 
 func (x *SearchSessionsRequest) Reset() {
 	*x = SearchSessionsRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[63]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7847,7 +8040,7 @@ func (x *SearchSessionsRequest) String() string {
 func (*SearchSessionsRequest) ProtoMessage() {}
 
 func (x *SearchSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[63]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7860,7 +8053,7 @@ func (x *SearchSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchSessionsRequest.ProtoReflect.Descriptor instead.
 func (*SearchSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{63}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *SearchSessionsRequest) GetMachineId() string {
@@ -7914,7 +8107,7 @@ type SearchSessionsResponse struct {
 
 func (x *SearchSessionsResponse) Reset() {
 	*x = SearchSessionsResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[64]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7926,7 +8119,7 @@ func (x *SearchSessionsResponse) String() string {
 func (*SearchSessionsResponse) ProtoMessage() {}
 
 func (x *SearchSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[64]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7939,7 +8132,7 @@ func (x *SearchSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchSessionsResponse.ProtoReflect.Descriptor instead.
 func (*SearchSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{64}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *SearchSessionsResponse) GetHits() []*SessionSearchHit {
@@ -7960,7 +8153,7 @@ type WatchSessionsRequest struct {
 
 func (x *WatchSessionsRequest) Reset() {
 	*x = WatchSessionsRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[65]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7972,7 +8165,7 @@ func (x *WatchSessionsRequest) String() string {
 func (*WatchSessionsRequest) ProtoMessage() {}
 
 func (x *WatchSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[65]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7985,7 +8178,7 @@ func (x *WatchSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchSessionsRequest.ProtoReflect.Descriptor instead.
 func (*WatchSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{65}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *WatchSessionsRequest) GetMachineId() string {
@@ -8020,7 +8213,7 @@ type WatchSessionsResponse struct {
 
 func (x *WatchSessionsResponse) Reset() {
 	*x = WatchSessionsResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[66]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8032,7 +8225,7 @@ func (x *WatchSessionsResponse) String() string {
 func (*WatchSessionsResponse) ProtoMessage() {}
 
 func (x *WatchSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[66]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8045,7 +8238,7 @@ func (x *WatchSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchSessionsResponse.ProtoReflect.Descriptor instead.
 func (*WatchSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{66}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *WatchSessionsResponse) GetSnapshot() bool {
@@ -8080,7 +8273,7 @@ type SubscribeSessionRequest struct {
 
 func (x *SubscribeSessionRequest) Reset() {
 	*x = SubscribeSessionRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[67]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8092,7 +8285,7 @@ func (x *SubscribeSessionRequest) String() string {
 func (*SubscribeSessionRequest) ProtoMessage() {}
 
 func (x *SubscribeSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[67]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8105,7 +8298,7 @@ func (x *SubscribeSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeSessionRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{67}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *SubscribeSessionRequest) GetMachineId() string {
@@ -8151,7 +8344,7 @@ type DispatchMessageRequest struct {
 
 func (x *DispatchMessageRequest) Reset() {
 	*x = DispatchMessageRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[68]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8163,7 +8356,7 @@ func (x *DispatchMessageRequest) String() string {
 func (*DispatchMessageRequest) ProtoMessage() {}
 
 func (x *DispatchMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[68]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8176,7 +8369,7 @@ func (x *DispatchMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchMessageRequest.ProtoReflect.Descriptor instead.
 func (*DispatchMessageRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{68}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *DispatchMessageRequest) GetCommandId() string {
@@ -8282,7 +8475,7 @@ type DispatchMessageResponse struct {
 
 func (x *DispatchMessageResponse) Reset() {
 	*x = DispatchMessageResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[69]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8294,7 +8487,7 @@ func (x *DispatchMessageResponse) String() string {
 func (*DispatchMessageResponse) ProtoMessage() {}
 
 func (x *DispatchMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[69]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8307,7 +8500,7 @@ func (x *DispatchMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchMessageResponse.ProtoReflect.Descriptor instead.
 func (*DispatchMessageResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{69}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *DispatchMessageResponse) GetSession() *Session {
@@ -8349,7 +8542,7 @@ type DeliverMessageRequest struct {
 
 func (x *DeliverMessageRequest) Reset() {
 	*x = DeliverMessageRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[70]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8361,7 +8554,7 @@ func (x *DeliverMessageRequest) String() string {
 func (*DeliverMessageRequest) ProtoMessage() {}
 
 func (x *DeliverMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[70]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8374,7 +8567,7 @@ func (x *DeliverMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverMessageRequest.ProtoReflect.Descriptor instead.
 func (*DeliverMessageRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{70}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *DeliverMessageRequest) GetSessionId() string {
@@ -8408,7 +8601,7 @@ type DeliverMessageResponse struct {
 
 func (x *DeliverMessageResponse) Reset() {
 	*x = DeliverMessageResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[71]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8420,7 +8613,7 @@ func (x *DeliverMessageResponse) String() string {
 func (*DeliverMessageResponse) ProtoMessage() {}
 
 func (x *DeliverMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[71]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8433,7 +8626,7 @@ func (x *DeliverMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverMessageResponse.ProtoReflect.Descriptor instead.
 func (*DeliverMessageResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{71}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *DeliverMessageResponse) GetSession() *Session {
@@ -8465,7 +8658,7 @@ type InterruptSessionRequest struct {
 
 func (x *InterruptSessionRequest) Reset() {
 	*x = InterruptSessionRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[72]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8477,7 +8670,7 @@ func (x *InterruptSessionRequest) String() string {
 func (*InterruptSessionRequest) ProtoMessage() {}
 
 func (x *InterruptSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[72]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8490,7 +8683,7 @@ func (x *InterruptSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptSessionRequest.ProtoReflect.Descriptor instead.
 func (*InterruptSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{72}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *InterruptSessionRequest) GetCommandId() string {
@@ -8551,7 +8744,7 @@ type InterruptSessionResponse struct {
 
 func (x *InterruptSessionResponse) Reset() {
 	*x = InterruptSessionResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[73]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8563,7 +8756,7 @@ func (x *InterruptSessionResponse) String() string {
 func (*InterruptSessionResponse) ProtoMessage() {}
 
 func (x *InterruptSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[73]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8576,7 +8769,7 @@ func (x *InterruptSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptSessionResponse.ProtoReflect.Descriptor instead.
 func (*InterruptSessionResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{73}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *InterruptSessionResponse) GetSession() *Session {
@@ -8599,7 +8792,7 @@ type StopBackgroundTaskRequest struct {
 
 func (x *StopBackgroundTaskRequest) Reset() {
 	*x = StopBackgroundTaskRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[74]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8611,7 +8804,7 @@ func (x *StopBackgroundTaskRequest) String() string {
 func (*StopBackgroundTaskRequest) ProtoMessage() {}
 
 func (x *StopBackgroundTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[74]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8624,7 +8817,7 @@ func (x *StopBackgroundTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopBackgroundTaskRequest.ProtoReflect.Descriptor instead.
 func (*StopBackgroundTaskRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{74}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *StopBackgroundTaskRequest) GetCommandId() string {
@@ -8665,7 +8858,7 @@ type StopBackgroundTaskResponse struct {
 
 func (x *StopBackgroundTaskResponse) Reset() {
 	*x = StopBackgroundTaskResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[75]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8677,7 +8870,7 @@ func (x *StopBackgroundTaskResponse) String() string {
 func (*StopBackgroundTaskResponse) ProtoMessage() {}
 
 func (x *StopBackgroundTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[75]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8690,7 +8883,7 @@ func (x *StopBackgroundTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopBackgroundTaskResponse.ProtoReflect.Descriptor instead.
 func (*StopBackgroundTaskResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{75}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *StopBackgroundTaskResponse) GetSession() *Session {
@@ -8723,7 +8916,7 @@ type ManageQueueRequest struct {
 
 func (x *ManageQueueRequest) Reset() {
 	*x = ManageQueueRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[76]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8735,7 +8928,7 @@ func (x *ManageQueueRequest) String() string {
 func (*ManageQueueRequest) ProtoMessage() {}
 
 func (x *ManageQueueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[76]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8748,7 +8941,7 @@ func (x *ManageQueueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManageQueueRequest.ProtoReflect.Descriptor instead.
 func (*ManageQueueRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{76}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ManageQueueRequest) GetCommandId() string {
@@ -8817,7 +9010,7 @@ type ManageQueueResponse struct {
 
 func (x *ManageQueueResponse) Reset() {
 	*x = ManageQueueResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[77]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8829,7 +9022,7 @@ func (x *ManageQueueResponse) String() string {
 func (*ManageQueueResponse) ProtoMessage() {}
 
 func (x *ManageQueueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[77]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8842,7 +9035,7 @@ func (x *ManageQueueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManageQueueResponse.ProtoReflect.Descriptor instead.
 func (*ManageQueueResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{77}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ManageQueueResponse) GetSession() *Session {
@@ -8887,7 +9080,7 @@ type UpdateSessionRequest struct {
 
 func (x *UpdateSessionRequest) Reset() {
 	*x = UpdateSessionRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[78]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8899,7 +9092,7 @@ func (x *UpdateSessionRequest) String() string {
 func (*UpdateSessionRequest) ProtoMessage() {}
 
 func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[78]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8912,7 +9105,7 @@ func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSessionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{78}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *UpdateSessionRequest) GetCommandId() string {
@@ -9030,7 +9223,7 @@ type UpdateSessionResponse struct {
 
 func (x *UpdateSessionResponse) Reset() {
 	*x = UpdateSessionResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[79]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9042,7 +9235,7 @@ func (x *UpdateSessionResponse) String() string {
 func (*UpdateSessionResponse) ProtoMessage() {}
 
 func (x *UpdateSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[79]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9055,7 +9248,7 @@ func (x *UpdateSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSessionResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSessionResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{79}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *UpdateSessionResponse) GetSession() *Session {
@@ -9090,7 +9283,7 @@ type RespondRuntimeRequestRequest struct {
 
 func (x *RespondRuntimeRequestRequest) Reset() {
 	*x = RespondRuntimeRequestRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[80]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9102,7 +9295,7 @@ func (x *RespondRuntimeRequestRequest) String() string {
 func (*RespondRuntimeRequestRequest) ProtoMessage() {}
 
 func (x *RespondRuntimeRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[80]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9115,7 +9308,7 @@ func (x *RespondRuntimeRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RespondRuntimeRequestRequest.ProtoReflect.Descriptor instead.
 func (*RespondRuntimeRequestRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{80}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *RespondRuntimeRequestRequest) GetCommandId() string {
@@ -9199,7 +9392,7 @@ type RespondRuntimeRequestResponse struct {
 
 func (x *RespondRuntimeRequestResponse) Reset() {
 	*x = RespondRuntimeRequestResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[81]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9211,7 +9404,7 @@ func (x *RespondRuntimeRequestResponse) String() string {
 func (*RespondRuntimeRequestResponse) ProtoMessage() {}
 
 func (x *RespondRuntimeRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[81]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9224,7 +9417,7 @@ func (x *RespondRuntimeRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RespondRuntimeRequestResponse.ProtoReflect.Descriptor instead.
 func (*RespondRuntimeRequestResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{81}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *RespondRuntimeRequestResponse) GetSession() *Session {
@@ -9258,7 +9451,7 @@ type ListCheckpointsRequest struct {
 
 func (x *ListCheckpointsRequest) Reset() {
 	*x = ListCheckpointsRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[82]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9270,7 +9463,7 @@ func (x *ListCheckpointsRequest) String() string {
 func (*ListCheckpointsRequest) ProtoMessage() {}
 
 func (x *ListCheckpointsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[82]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9283,7 +9476,7 @@ func (x *ListCheckpointsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCheckpointsRequest.ProtoReflect.Descriptor instead.
 func (*ListCheckpointsRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{82}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ListCheckpointsRequest) GetMachineId() string {
@@ -9309,7 +9502,7 @@ type ListCheckpointsResponse struct {
 
 func (x *ListCheckpointsResponse) Reset() {
 	*x = ListCheckpointsResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[83]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9321,7 +9514,7 @@ func (x *ListCheckpointsResponse) String() string {
 func (*ListCheckpointsResponse) ProtoMessage() {}
 
 func (x *ListCheckpointsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[83]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9334,7 +9527,7 @@ func (x *ListCheckpointsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCheckpointsResponse.ProtoReflect.Descriptor instead.
 func (*ListCheckpointsResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{83}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ListCheckpointsResponse) GetCheckpoints() []*Checkpoint {
@@ -9360,7 +9553,7 @@ type RollbackCheckpointRequest struct {
 
 func (x *RollbackCheckpointRequest) Reset() {
 	*x = RollbackCheckpointRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[84]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9372,7 +9565,7 @@ func (x *RollbackCheckpointRequest) String() string {
 func (*RollbackCheckpointRequest) ProtoMessage() {}
 
 func (x *RollbackCheckpointRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[84]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9385,7 +9578,7 @@ func (x *RollbackCheckpointRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackCheckpointRequest.ProtoReflect.Descriptor instead.
 func (*RollbackCheckpointRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{84}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *RollbackCheckpointRequest) GetCommandId() string {
@@ -9454,7 +9647,7 @@ type RollbackCheckpointResponse struct {
 
 func (x *RollbackCheckpointResponse) Reset() {
 	*x = RollbackCheckpointResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[85]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9466,7 +9659,7 @@ func (x *RollbackCheckpointResponse) String() string {
 func (*RollbackCheckpointResponse) ProtoMessage() {}
 
 func (x *RollbackCheckpointResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[85]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9479,7 +9672,7 @@ func (x *RollbackCheckpointResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackCheckpointResponse.ProtoReflect.Descriptor instead.
 func (*RollbackCheckpointResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{85}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *RollbackCheckpointResponse) GetSession() *Session {
@@ -9510,7 +9703,7 @@ type GetDiffRequest struct {
 
 func (x *GetDiffRequest) Reset() {
 	*x = GetDiffRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[86]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9522,7 +9715,7 @@ func (x *GetDiffRequest) String() string {
 func (*GetDiffRequest) ProtoMessage() {}
 
 func (x *GetDiffRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[86]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9535,7 +9728,7 @@ func (x *GetDiffRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDiffRequest.ProtoReflect.Descriptor instead.
 func (*GetDiffRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{86}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *GetDiffRequest) GetMachineId() string {
@@ -9595,7 +9788,7 @@ type GetDiffResponse struct {
 
 func (x *GetDiffResponse) Reset() {
 	*x = GetDiffResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[87]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9607,7 +9800,7 @@ func (x *GetDiffResponse) String() string {
 func (*GetDiffResponse) ProtoMessage() {}
 
 func (x *GetDiffResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[87]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9620,7 +9813,7 @@ func (x *GetDiffResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDiffResponse.ProtoReflect.Descriptor instead.
 func (*GetDiffResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{87}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *GetDiffResponse) GetDiff() string {
@@ -9689,7 +9882,7 @@ type ForkSessionRequest struct {
 
 func (x *ForkSessionRequest) Reset() {
 	*x = ForkSessionRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[88]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9701,7 +9894,7 @@ func (x *ForkSessionRequest) String() string {
 func (*ForkSessionRequest) ProtoMessage() {}
 
 func (x *ForkSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[88]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9714,7 +9907,7 @@ func (x *ForkSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkSessionRequest.ProtoReflect.Descriptor instead.
 func (*ForkSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{88}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *ForkSessionRequest) GetCommandId() string {
@@ -9789,7 +9982,7 @@ type ForkSessionResponse struct {
 
 func (x *ForkSessionResponse) Reset() {
 	*x = ForkSessionResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[89]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9801,7 +9994,7 @@ func (x *ForkSessionResponse) String() string {
 func (*ForkSessionResponse) ProtoMessage() {}
 
 func (x *ForkSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[89]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9814,7 +10007,7 @@ func (x *ForkSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkSessionResponse.ProtoReflect.Descriptor instead.
 func (*ForkSessionResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{89}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ForkSessionResponse) GetSession() *Session {
@@ -9822,6 +10015,1148 @@ func (x *ForkSessionResponse) GetSession() *Session {
 		return x.Session
 	}
 	return nil
+}
+
+type ListImportableSessionsRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MachineId string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	// Only the conversations in this project's folder.
+	ProjectId  string       `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	InstanceId string       `protobuf:"bytes,3,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Window     ImportWindow `protobuf:"varint,4,opt,name=window,proto3,enum=hermesh.session.v1.ImportWindow" json:"window,omitempty"`
+	// Conversations whose title has these words, in every folder.
+	Query string `protobuf:"bytes,5,opt,name=query,proto3" json:"query,omitempty"`
+	// A page of one folder's conversations: from offset, at most limit.
+	Folder        string `protobuf:"bytes,6,opt,name=folder,proto3" json:"folder,omitempty"`
+	Offset        uint32 `protobuf:"varint,7,opt,name=offset,proto3" json:"offset,omitempty"`
+	Limit         uint32 `protobuf:"varint,8,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListImportableSessionsRequest) Reset() {
+	*x = ListImportableSessionsRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[91]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListImportableSessionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListImportableSessionsRequest) ProtoMessage() {}
+
+func (x *ListImportableSessionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[91]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListImportableSessionsRequest.ProtoReflect.Descriptor instead.
+func (*ListImportableSessionsRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{91}
+}
+
+func (x *ListImportableSessionsRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *ListImportableSessionsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ListImportableSessionsRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *ListImportableSessionsRequest) GetWindow() ImportWindow {
+	if x != nil {
+		return x.Window
+	}
+	return ImportWindow_IMPORT_WINDOW_UNSPECIFIED
+}
+
+func (x *ListImportableSessionsRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *ListImportableSessionsRequest) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+func (x *ListImportableSessionsRequest) GetOffset() uint32 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *ListImportableSessionsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// A conversation the agent keeps itself (a Codex thread).
+type ImportableSession struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	NativeId string                 `protobuf:"bytes,1,opt,name=native_id,json=nativeId,proto3" json:"native_id,omitempty"`
+	Title    string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Its first words, usually the owner's first message.
+	Preview   string                 `protobuf:"bytes,3,opt,name=preview,proto3" json:"preview,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// The session it was imported as, if it was.
+	SessionId string `protobuf:"bytes,5,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// The folder it was in.
+	Folder        string `protobuf:"bytes,6,opt,name=folder,proto3" json:"folder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportableSession) Reset() {
+	*x = ImportableSession{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[92]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportableSession) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportableSession) ProtoMessage() {}
+
+func (x *ImportableSession) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[92]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportableSession.ProtoReflect.Descriptor instead.
+func (*ImportableSession) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{92}
+}
+
+func (x *ImportableSession) GetNativeId() string {
+	if x != nil {
+		return x.NativeId
+	}
+	return ""
+}
+
+func (x *ImportableSession) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ImportableSession) GetPreview() string {
+	if x != nil {
+		return x.Preview
+	}
+	return ""
+}
+
+func (x *ImportableSession) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *ImportableSession) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ImportableSession) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+// A folder the agent's conversations were in.
+type ImportableFolder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The project it is, if it is one.
+	ProjectId string `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// A temporary place (the system's temporary folders, a worktree of the agent's or Hermesh's,
+	// a folder no longer there), not chosen by default.
+	Temporary bool `protobuf:"varint,4,opt,name=temporary,proto3" json:"temporary,omitempty"`
+	// Conversations in the window, imported ones too.
+	Count     uint32                 `protobuf:"varint,5,opt,name=count,proto3" json:"count,omitempty"`
+	Imported  uint32                 `protobuf:"varint,6,opt,name=imported,proto3" json:"imported,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// Its latest few.
+	Sessions []*ImportableSession `protobuf:"bytes,8,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	// The folder is no longer there (moved or deleted): its conversations cannot go on, so
+	// they are not offered (temporary too).
+	Missing       bool `protobuf:"varint,9,opt,name=missing,proto3" json:"missing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportableFolder) Reset() {
+	*x = ImportableFolder{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[93]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportableFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportableFolder) ProtoMessage() {}
+
+func (x *ImportableFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[93]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportableFolder.ProtoReflect.Descriptor instead.
+func (*ImportableFolder) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *ImportableFolder) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ImportableFolder) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ImportableFolder) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ImportableFolder) GetTemporary() bool {
+	if x != nil {
+		return x.Temporary
+	}
+	return false
+}
+
+func (x *ImportableFolder) GetCount() uint32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *ImportableFolder) GetImported() uint32 {
+	if x != nil {
+		return x.Imported
+	}
+	return 0
+}
+
+func (x *ImportableFolder) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *ImportableFolder) GetSessions() []*ImportableSession {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+func (x *ImportableFolder) GetMissing() bool {
+	if x != nil {
+		return x.Missing
+	}
+	return false
+}
+
+type ListImportableSessionsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A folder's page, or what a query found; the most recently updated first.
+	Sessions []*ImportableSession `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	// Without a folder or a query: every folder, the most recently updated first.
+	Folders []*ImportableFolder `protobuf:"bytes,2,rep,name=folders,proto3" json:"folders,omitempty"`
+	// Conversations in the window; capped: there were more than were read.
+	Total         uint32 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`
+	Capped        bool   `protobuf:"varint,4,opt,name=capped,proto3" json:"capped,omitempty"`
+	AutoImport    bool   `protobuf:"varint,5,opt,name=auto_import,json=autoImport,proto3" json:"auto_import,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListImportableSessionsResponse) Reset() {
+	*x = ListImportableSessionsResponse{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[94]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListImportableSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListImportableSessionsResponse) ProtoMessage() {}
+
+func (x *ListImportableSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[94]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListImportableSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ListImportableSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{94}
+}
+
+func (x *ListImportableSessionsResponse) GetSessions() []*ImportableSession {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+func (x *ListImportableSessionsResponse) GetFolders() []*ImportableFolder {
+	if x != nil {
+		return x.Folders
+	}
+	return nil
+}
+
+func (x *ListImportableSessionsResponse) GetTotal() uint32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *ListImportableSessionsResponse) GetCapped() bool {
+	if x != nil {
+		return x.Capped
+	}
+	return false
+}
+
+func (x *ListImportableSessionsResponse) GetAutoImport() bool {
+	if x != nil {
+		return x.AutoImport
+	}
+	return false
+}
+
+type ImportItem struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Folder string                 `protobuf:"bytes,1,opt,name=folder,proto3" json:"folder,omitempty"`
+	// The folder's project; empty: the owner adds one first.
+	ProjectId string `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// Every conversation of the folder in the window not imported yet, but those excepted.
+	WholeFolder     bool     `protobuf:"varint,3,opt,name=whole_folder,json=wholeFolder,proto3" json:"whole_folder,omitempty"`
+	NativeIds       []string `protobuf:"bytes,4,rep,name=native_ids,json=nativeIds,proto3" json:"native_ids,omitempty"`
+	ExceptNativeIds []string `protobuf:"bytes,5,rep,name=except_native_ids,json=exceptNativeIds,proto3" json:"except_native_ids,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ImportItem) Reset() {
+	*x = ImportItem{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[95]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportItem) ProtoMessage() {}
+
+func (x *ImportItem) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[95]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportItem.ProtoReflect.Descriptor instead.
+func (*ImportItem) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{95}
+}
+
+func (x *ImportItem) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+func (x *ImportItem) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ImportItem) GetWholeFolder() bool {
+	if x != nil {
+		return x.WholeFolder
+	}
+	return false
+}
+
+func (x *ImportItem) GetNativeIds() []string {
+	if x != nil {
+		return x.NativeIds
+	}
+	return nil
+}
+
+func (x *ImportItem) GetExceptNativeIds() []string {
+	if x != nil {
+		return x.ExceptNativeIds
+	}
+	return nil
+}
+
+type ImportSessionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	MachineId     string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	InstanceId    string                 `protobuf:"bytes,3,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Window        ImportWindow           `protobuf:"varint,4,opt,name=window,proto3,enum=hermesh.session.v1.ImportWindow" json:"window,omitempty"`
+	Items         []*ImportItem          `protobuf:"bytes,5,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSessionsRequest) Reset() {
+	*x = ImportSessionsRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[96]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSessionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSessionsRequest) ProtoMessage() {}
+
+func (x *ImportSessionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[96]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSessionsRequest.ProtoReflect.Descriptor instead.
+func (*ImportSessionsRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{96}
+}
+
+func (x *ImportSessionsRequest) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *ImportSessionsRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *ImportSessionsRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *ImportSessionsRequest) GetWindow() ImportWindow {
+	if x != nil {
+		return x.Window
+	}
+	return ImportWindow_IMPORT_WINDOW_UNSPECIFIED
+}
+
+func (x *ImportSessionsRequest) GetItems() []*ImportItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type ImportSessionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Job           *ImportJob             `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSessionsResponse) Reset() {
+	*x = ImportSessionsResponse{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[97]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSessionsResponse) ProtoMessage() {}
+
+func (x *ImportSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[97]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ImportSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{97}
+}
+
+func (x *ImportSessionsResponse) GetJob() *ImportJob {
+	if x != nil {
+		return x.Job
+	}
+	return nil
+}
+
+type ImportStatus struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	NativeId  string                 `protobuf:"bytes,1,opt,name=native_id,json=nativeId,proto3" json:"native_id,omitempty"`
+	Title     string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	State     ImportState            `protobuf:"varint,3,opt,name=state,proto3,enum=hermesh.session.v1.ImportState" json:"state,omitempty"`
+	SessionId string                 `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Why it failed; code is the error's connect code ("unavailable", "failed_precondition").
+	Message string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	Code    string `protobuf:"bytes,6,opt,name=code,proto3" json:"code,omitempty"`
+	// The project it goes into: a retry names it.
+	ProjectId     string `protobuf:"bytes,7,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportStatus) Reset() {
+	*x = ImportStatus{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[98]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportStatus) ProtoMessage() {}
+
+func (x *ImportStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[98]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportStatus.ProtoReflect.Descriptor instead.
+func (*ImportStatus) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{98}
+}
+
+func (x *ImportStatus) GetNativeId() string {
+	if x != nil {
+		return x.NativeId
+	}
+	return ""
+}
+
+func (x *ImportStatus) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ImportStatus) GetState() ImportState {
+	if x != nil {
+		return x.State
+	}
+	return ImportState_IMPORT_STATE_UNSPECIFIED
+}
+
+func (x *ImportStatus) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ImportStatus) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *ImportStatus) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *ImportStatus) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+type ImportJob struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	JobId      string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	InstanceId string                 `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Total      uint32                 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`
+	Done       uint32                 `protobuf:"varint,4,opt,name=done,proto3" json:"done,omitempty"`
+	Failed     uint32                 `protobuf:"varint,5,opt,name=failed,proto3" json:"failed,omitempty"`
+	Running    bool                   `protobuf:"varint,6,opt,name=running,proto3" json:"running,omitempty"`
+	Stopped    bool                   `protobuf:"varint,7,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	// Each conversation's, for a job of at most 100; and those that failed, for any.
+	Items         []*ImportStatus        `protobuf:"bytes,8,rep,name=items,proto3" json:"items,omitempty"`
+	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportJob) Reset() {
+	*x = ImportJob{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[99]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportJob) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportJob) ProtoMessage() {}
+
+func (x *ImportJob) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[99]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportJob.ProtoReflect.Descriptor instead.
+func (*ImportJob) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{99}
+}
+
+func (x *ImportJob) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *ImportJob) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *ImportJob) GetTotal() uint32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *ImportJob) GetDone() uint32 {
+	if x != nil {
+		return x.Done
+	}
+	return 0
+}
+
+func (x *ImportJob) GetFailed() uint32 {
+	if x != nil {
+		return x.Failed
+	}
+	return 0
+}
+
+func (x *ImportJob) GetRunning() bool {
+	if x != nil {
+		return x.Running
+	}
+	return false
+}
+
+func (x *ImportJob) GetStopped() bool {
+	if x != nil {
+		return x.Stopped
+	}
+	return false
+}
+
+func (x *ImportJob) GetItems() []*ImportStatus {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ImportJob) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+type GetImportJobRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MachineId string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	// Empty: the machine's latest job.
+	JobId         string `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetImportJobRequest) Reset() {
+	*x = GetImportJobRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[100]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetImportJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetImportJobRequest) ProtoMessage() {}
+
+func (x *GetImportJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[100]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetImportJobRequest.ProtoReflect.Descriptor instead.
+func (*GetImportJobRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{100}
+}
+
+func (x *GetImportJobRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *GetImportJobRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+type StopImportJobRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	MachineId     string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	JobId         string                 `protobuf:"bytes,3,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopImportJobRequest) Reset() {
+	*x = StopImportJobRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[101]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopImportJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopImportJobRequest) ProtoMessage() {}
+
+func (x *StopImportJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[101]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopImportJobRequest.ProtoReflect.Descriptor instead.
+func (*StopImportJobRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{101}
+}
+
+func (x *StopImportJobRequest) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *StopImportJobRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *StopImportJobRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+type SetAutoImportRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	MachineId     string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	InstanceId    string                 `protobuf:"bytes,3,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Enabled       bool                   `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetAutoImportRequest) Reset() {
+	*x = SetAutoImportRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[102]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetAutoImportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetAutoImportRequest) ProtoMessage() {}
+
+func (x *SetAutoImportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[102]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetAutoImportRequest.ProtoReflect.Descriptor instead.
+func (*SetAutoImportRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{102}
+}
+
+func (x *SetAutoImportRequest) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *SetAutoImportRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *SetAutoImportRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *SetAutoImportRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type SetAutoImportResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetAutoImportResponse) Reset() {
+	*x = SetAutoImportResponse{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[103]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetAutoImportResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetAutoImportResponse) ProtoMessage() {}
+
+func (x *SetAutoImportResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[103]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetAutoImportResponse.ProtoReflect.Descriptor instead.
+func (*SetAutoImportResponse) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{103}
+}
+
+type ImportSessionRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	CommandId string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
+	MachineId string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	// The project of the conversation's folder; empty: the owner adds one for folder first.
+	ProjectId     string `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	InstanceId    string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	NativeId      string `protobuf:"bytes,5,opt,name=native_id,json=nativeId,proto3" json:"native_id,omitempty"`
+	Folder        string `protobuf:"bytes,6,opt,name=folder,proto3" json:"folder,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSessionRequest) Reset() {
+	*x = ImportSessionRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[104]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSessionRequest) ProtoMessage() {}
+
+func (x *ImportSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[104]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSessionRequest.ProtoReflect.Descriptor instead.
+func (*ImportSessionRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{104}
+}
+
+func (x *ImportSessionRequest) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
+}
+
+func (x *ImportSessionRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *ImportSessionRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ImportSessionRequest) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *ImportSessionRequest) GetNativeId() string {
+	if x != nil {
+		return x.NativeId
+	}
+	return ""
+}
+
+func (x *ImportSessionRequest) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+type ImportSessionResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session *Session               `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// It had been imported already: session is that one.
+	AlreadyImported bool `protobuf:"varint,2,opt,name=already_imported,json=alreadyImported,proto3" json:"already_imported,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ImportSessionResponse) Reset() {
+	*x = ImportSessionResponse{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[105]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSessionResponse) ProtoMessage() {}
+
+func (x *ImportSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[105]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSessionResponse.ProtoReflect.Descriptor instead.
+func (*ImportSessionResponse) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{105}
+}
+
+func (x *ImportSessionResponse) GetSession() *Session {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *ImportSessionResponse) GetAlreadyImported() bool {
+	if x != nil {
+		return x.AlreadyImported
+	}
+	return false
 }
 
 type DeleteSessionRequest struct {
@@ -9835,7 +11170,7 @@ type DeleteSessionRequest struct {
 
 func (x *DeleteSessionRequest) Reset() {
 	*x = DeleteSessionRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[90]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9847,7 +11182,7 @@ func (x *DeleteSessionRequest) String() string {
 func (*DeleteSessionRequest) ProtoMessage() {}
 
 func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[90]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9860,7 +11195,7 @@ func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{90}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *DeleteSessionRequest) GetCommandId() string {
@@ -9892,7 +11227,7 @@ type DeleteSessionResponse struct {
 
 func (x *DeleteSessionResponse) Reset() {
 	*x = DeleteSessionResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[91]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9904,7 +11239,7 @@ func (x *DeleteSessionResponse) String() string {
 func (*DeleteSessionResponse) ProtoMessage() {}
 
 func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[91]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9917,7 +11252,7 @@ func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSessionResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{91}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{107}
 }
 
 type UploadBlobRequest struct {
@@ -9932,7 +11267,7 @@ type UploadBlobRequest struct {
 
 func (x *UploadBlobRequest) Reset() {
 	*x = UploadBlobRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[92]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9944,7 +11279,7 @@ func (x *UploadBlobRequest) String() string {
 func (*UploadBlobRequest) ProtoMessage() {}
 
 func (x *UploadBlobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[92]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9957,7 +11292,7 @@ func (x *UploadBlobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadBlobRequest.ProtoReflect.Descriptor instead.
 func (*UploadBlobRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{92}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *UploadBlobRequest) GetMachineId() string {
@@ -9997,7 +11332,7 @@ type UploadBlobResponse struct {
 
 func (x *UploadBlobResponse) Reset() {
 	*x = UploadBlobResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[93]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10009,7 +11344,7 @@ func (x *UploadBlobResponse) String() string {
 func (*UploadBlobResponse) ProtoMessage() {}
 
 func (x *UploadBlobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[93]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10022,7 +11357,7 @@ func (x *UploadBlobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadBlobResponse.ProtoReflect.Descriptor instead.
 func (*UploadBlobResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{93}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *UploadBlobResponse) GetAttachment() *AttachmentRef {
@@ -10043,7 +11378,7 @@ type DownloadBlobRequest struct {
 
 func (x *DownloadBlobRequest) Reset() {
 	*x = DownloadBlobRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[94]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10055,7 +11390,7 @@ func (x *DownloadBlobRequest) String() string {
 func (*DownloadBlobRequest) ProtoMessage() {}
 
 func (x *DownloadBlobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[94]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10068,7 +11403,7 @@ func (x *DownloadBlobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadBlobRequest.ProtoReflect.Descriptor instead.
 func (*DownloadBlobRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{94}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *DownloadBlobRequest) GetMachineId() string {
@@ -10104,7 +11439,7 @@ type DownloadBlobResponse struct {
 
 func (x *DownloadBlobResponse) Reset() {
 	*x = DownloadBlobResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[95]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10116,7 +11451,7 @@ func (x *DownloadBlobResponse) String() string {
 func (*DownloadBlobResponse) ProtoMessage() {}
 
 func (x *DownloadBlobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[95]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10129,7 +11464,7 @@ func (x *DownloadBlobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadBlobResponse.ProtoReflect.Descriptor instead.
 func (*DownloadBlobResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{95}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *DownloadBlobResponse) GetData() []byte {
@@ -10175,7 +11510,7 @@ type OutboxEntry struct {
 
 func (x *OutboxEntry) Reset() {
 	*x = OutboxEntry{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[96]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10187,7 +11522,7 @@ func (x *OutboxEntry) String() string {
 func (*OutboxEntry) ProtoMessage() {}
 
 func (x *OutboxEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[96]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10200,7 +11535,7 @@ func (x *OutboxEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutboxEntry.ProtoReflect.Descriptor instead.
 func (*OutboxEntry) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{96}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *OutboxEntry) GetCommandId() string {
@@ -10261,7 +11596,7 @@ type ListOutboxRequest struct {
 
 func (x *ListOutboxRequest) Reset() {
 	*x = ListOutboxRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[97]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10273,7 +11608,7 @@ func (x *ListOutboxRequest) String() string {
 func (*ListOutboxRequest) ProtoMessage() {}
 
 func (x *ListOutboxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[97]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10286,7 +11621,7 @@ func (x *ListOutboxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOutboxRequest.ProtoReflect.Descriptor instead.
 func (*ListOutboxRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{97}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *ListOutboxRequest) GetMachineId() string {
@@ -10305,7 +11640,7 @@ type ListOutboxResponse struct {
 
 func (x *ListOutboxResponse) Reset() {
 	*x = ListOutboxResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[98]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10317,7 +11652,7 @@ func (x *ListOutboxResponse) String() string {
 func (*ListOutboxResponse) ProtoMessage() {}
 
 func (x *ListOutboxResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[98]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10330,7 +11665,7 @@ func (x *ListOutboxResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOutboxResponse.ProtoReflect.Descriptor instead.
 func (*ListOutboxResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{98}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *ListOutboxResponse) GetEntries() []*OutboxEntry {
@@ -10352,7 +11687,7 @@ type ResolveFilesRequest struct {
 
 func (x *ResolveFilesRequest) Reset() {
 	*x = ResolveFilesRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[99]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10364,7 +11699,7 @@ func (x *ResolveFilesRequest) String() string {
 func (*ResolveFilesRequest) ProtoMessage() {}
 
 func (x *ResolveFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[99]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10377,7 +11712,7 @@ func (x *ResolveFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveFilesRequest.ProtoReflect.Descriptor instead.
 func (*ResolveFilesRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{99}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *ResolveFilesRequest) GetMachineId() string {
@@ -10424,7 +11759,7 @@ type ResolvedFile struct {
 
 func (x *ResolvedFile) Reset() {
 	*x = ResolvedFile{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[100]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10436,7 +11771,7 @@ func (x *ResolvedFile) String() string {
 func (*ResolvedFile) ProtoMessage() {}
 
 func (x *ResolvedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[100]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10449,7 +11784,7 @@ func (x *ResolvedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvedFile.ProtoReflect.Descriptor instead.
 func (*ResolvedFile) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{100}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *ResolvedFile) GetAsked() string {
@@ -10500,7 +11835,7 @@ type ResolveFilesResponse struct {
 
 func (x *ResolveFilesResponse) Reset() {
 	*x = ResolveFilesResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[101]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10512,7 +11847,7 @@ func (x *ResolveFilesResponse) String() string {
 func (*ResolveFilesResponse) ProtoMessage() {}
 
 func (x *ResolveFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[101]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10525,7 +11860,7 @@ func (x *ResolveFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveFilesResponse.ProtoReflect.Descriptor instead.
 func (*ResolveFilesResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{101}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *ResolveFilesResponse) GetFiles() []*ResolvedFile {
@@ -10562,7 +11897,7 @@ type ListFilesRequest struct {
 
 func (x *ListFilesRequest) Reset() {
 	*x = ListFilesRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[102]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10574,7 +11909,7 @@ func (x *ListFilesRequest) String() string {
 func (*ListFilesRequest) ProtoMessage() {}
 
 func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[102]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10587,7 +11922,7 @@ func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListFilesRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{102}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *ListFilesRequest) GetMachineId() string {
@@ -10632,7 +11967,7 @@ type FileEntry struct {
 
 func (x *FileEntry) Reset() {
 	*x = FileEntry{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[103]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10644,7 +11979,7 @@ func (x *FileEntry) String() string {
 func (*FileEntry) ProtoMessage() {}
 
 func (x *FileEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[103]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10657,7 +11992,7 @@ func (x *FileEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileEntry.ProtoReflect.Descriptor instead.
 func (*FileEntry) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{103}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *FileEntry) GetName() string {
@@ -10707,7 +12042,7 @@ type ListFilesResponse struct {
 
 func (x *ListFilesResponse) Reset() {
 	*x = ListFilesResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[104]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10719,7 +12054,7 @@ func (x *ListFilesResponse) String() string {
 func (*ListFilesResponse) ProtoMessage() {}
 
 func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[104]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10732,7 +12067,7 @@ func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListFilesResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{104}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *ListFilesResponse) GetDir() string {
@@ -10789,7 +12124,7 @@ type ReadFileRequest struct {
 
 func (x *ReadFileRequest) Reset() {
 	*x = ReadFileRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[105]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10801,7 +12136,7 @@ func (x *ReadFileRequest) String() string {
 func (*ReadFileRequest) ProtoMessage() {}
 
 func (x *ReadFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[105]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10814,7 +12149,7 @@ func (x *ReadFileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFileRequest.ProtoReflect.Descriptor instead.
 func (*ReadFileRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{105}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *ReadFileRequest) GetMachineId() string {
@@ -10870,7 +12205,7 @@ type ReadFileResponse struct {
 
 func (x *ReadFileResponse) Reset() {
 	*x = ReadFileResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[106]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10882,7 +12217,7 @@ func (x *ReadFileResponse) String() string {
 func (*ReadFileResponse) ProtoMessage() {}
 
 func (x *ReadFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[106]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10895,7 +12230,7 @@ func (x *ReadFileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFileResponse.ProtoReflect.Descriptor instead.
 func (*ReadFileResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{106}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *ReadFileResponse) GetPath() string {
@@ -10990,7 +12325,7 @@ type ReadFileBytesRequest struct {
 
 func (x *ReadFileBytesRequest) Reset() {
 	*x = ReadFileBytesRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[107]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11002,7 +12337,7 @@ func (x *ReadFileBytesRequest) String() string {
 func (*ReadFileBytesRequest) ProtoMessage() {}
 
 func (x *ReadFileBytesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[107]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11015,7 +12350,7 @@ func (x *ReadFileBytesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFileBytesRequest.ProtoReflect.Descriptor instead.
 func (*ReadFileBytesRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{107}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *ReadFileBytesRequest) GetMachineId() string {
@@ -11073,7 +12408,7 @@ type ReadFileBytesResponse struct {
 
 func (x *ReadFileBytesResponse) Reset() {
 	*x = ReadFileBytesResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[108]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11085,7 +12420,7 @@ func (x *ReadFileBytesResponse) String() string {
 func (*ReadFileBytesResponse) ProtoMessage() {}
 
 func (x *ReadFileBytesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[108]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11098,7 +12433,7 @@ func (x *ReadFileBytesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadFileBytesResponse.ProtoReflect.Descriptor instead.
 func (*ReadFileBytesResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{108}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ReadFileBytesResponse) GetData() []byte {
@@ -11140,7 +12475,7 @@ type RunCommandRequest struct {
 
 func (x *RunCommandRequest) Reset() {
 	*x = RunCommandRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[109]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11152,7 +12487,7 @@ func (x *RunCommandRequest) String() string {
 func (*RunCommandRequest) ProtoMessage() {}
 
 func (x *RunCommandRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[109]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11165,7 +12500,7 @@ func (x *RunCommandRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCommandRequest.ProtoReflect.Descriptor instead.
 func (*RunCommandRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{109}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *RunCommandRequest) GetMachineId() string {
@@ -11203,7 +12538,7 @@ type RunCommandEvent struct {
 
 func (x *RunCommandEvent) Reset() {
 	*x = RunCommandEvent{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[110]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11215,7 +12550,7 @@ func (x *RunCommandEvent) String() string {
 func (*RunCommandEvent) ProtoMessage() {}
 
 func (x *RunCommandEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[110]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11228,7 +12563,7 @@ func (x *RunCommandEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunCommandEvent.ProtoReflect.Descriptor instead.
 func (*RunCommandEvent) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{110}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *RunCommandEvent) GetOutputDelta() string {
@@ -11283,7 +12618,7 @@ type RefreshGitStatusRequest struct {
 
 func (x *RefreshGitStatusRequest) Reset() {
 	*x = RefreshGitStatusRequest{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[111]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11295,7 +12630,7 @@ func (x *RefreshGitStatusRequest) String() string {
 func (*RefreshGitStatusRequest) ProtoMessage() {}
 
 func (x *RefreshGitStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[111]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11308,7 +12643,7 @@ func (x *RefreshGitStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshGitStatusRequest.ProtoReflect.Descriptor instead.
 func (*RefreshGitStatusRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{111}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *RefreshGitStatusRequest) GetMachineId() string {
@@ -11334,7 +12669,7 @@ type RefreshGitStatusResponse struct {
 
 func (x *RefreshGitStatusResponse) Reset() {
 	*x = RefreshGitStatusResponse{}
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[112]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11346,7 +12681,7 @@ func (x *RefreshGitStatusResponse) String() string {
 func (*RefreshGitStatusResponse) ProtoMessage() {}
 
 func (x *RefreshGitStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_session_v1_session_proto_msgTypes[112]
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11359,7 +12694,7 @@ func (x *RefreshGitStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshGitStatusResponse.ProtoReflect.Descriptor instead.
 func (*RefreshGitStatusResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{112}
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *RefreshGitStatusResponse) GetSessions() []*Session {
@@ -11621,7 +12956,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x06pr_url\x18\b \x01(\tR\x05prUrl\x12\x1b\n" +
 	"\tpr_number\x18\t \x01(\rR\bprNumber\x12?\n" +
 	"\bpr_state\x18\n" +
-	" \x01(\x0e2$.hermesh.session.v1.PullRequestStateR\aprState\"\x97\x10\n" +
+	" \x01(\x0e2$.hermesh.session.v1.PullRequestStateR\aprState\"\xde\x10\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
@@ -11677,7 +13012,12 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"titleState\x12\x1b\n" +
 	"\ttitle_seq\x18+ \x01(\x04R\btitleSeq\x12<\n" +
 	"\n" +
-	"git_status\x18, \x01(\v2\x1d.hermesh.session.v1.GitStatusR\tgitStatusJ\x04\b\x05\x10\x06R\x06preset\"i\n" +
+	"git_status\x18, \x01(\v2\x1d.hermesh.session.v1.GitStatusR\tgitStatus\x12E\n" +
+	"\rimported_from\x18- \x01(\v2 .hermesh.session.v1.ImportedFromR\fimportedFromJ\x04\b\x05\x10\x06R\x06preset\"l\n" +
+	"\fImportedFrom\x12\x16\n" +
+	"\x06driver\x18\x01 \x01(\tR\x06driver\x12'\n" +
+	"\x0fearlier_omitted\x18\x02 \x01(\bR\x0eearlierOmitted\x12\x1b\n" +
+	"\tnative_id\x18\x03 \x01(\tR\bnativeId\"i\n" +
 	"\rSessionCursor\x129\n" +
 	"\n" +
 	"updated_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1d\n" +
@@ -11813,7 +13153,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\bTodoStep\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"\xfb\f\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\x8f\r\n" +
 	"\bTurnItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x1d\n" +
 	"\n" +
@@ -11865,7 +13205,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x11input_blob_sha256\x18( \x01(\tR\x0finputBlobSha256\x12\x1d\n" +
 	"\n" +
 	"input_size\x18) \x01(\x04R\tinputSize\x128\n" +
-	"\x06quotes\x18* \x03(\v2 .hermesh.session.v1.MessageQuoteR\x06quotes\"\xf0\x01\n" +
+	"\x06quotes\x18* \x03(\v2 .hermesh.session.v1.MessageQuoteR\x06quotes\x12\x12\n" +
+	"\x04code\x18+ \x01(\tR\x04code\"\xf0\x01\n" +
 	"\rWorkspaceStep\x122\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x1e.hermesh.identity.v1.WorkspaceR\x04mode\x12;\n" +
 	"\x06action\x18\x02 \x01(\x0e2#.hermesh.session.v1.WorkspaceActionR\x06action\x12\x16\n" +
@@ -12269,7 +13610,122 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x06locale\x18\b \x01(\tR\x06locale\x12,\n" +
 	"\x12before_run_ordinal\x18\t \x01(\rR\x10beforeRunOrdinal\"L\n" +
 	"\x13ForkSessionResponse\x125\n" +
-	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\"s\n" +
+	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\"\x94\x02\n" +
+	"\x1dListImportableSessionsRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x1f\n" +
+	"\vinstance_id\x18\x03 \x01(\tR\n" +
+	"instanceId\x128\n" +
+	"\x06window\x18\x04 \x01(\x0e2 .hermesh.session.v1.ImportWindowR\x06window\x12\x14\n" +
+	"\x05query\x18\x05 \x01(\tR\x05query\x12\x16\n" +
+	"\x06folder\x18\x06 \x01(\tR\x06folder\x12\x16\n" +
+	"\x06offset\x18\a \x01(\rR\x06offset\x12\x14\n" +
+	"\x05limit\x18\b \x01(\rR\x05limit\"\xd2\x01\n" +
+	"\x11ImportableSession\x12\x1b\n" +
+	"\tnative_id\x18\x01 \x01(\tR\bnativeId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
+	"\apreview\x18\x03 \x01(\tR\apreview\x129\n" +
+	"\n" +
+	"updated_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x05 \x01(\tR\tsessionId\x12\x16\n" +
+	"\x06folder\x18\x06 \x01(\tR\x06folder\"\xc1\x02\n" +
+	"\x10ImportableFolder\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x03 \x01(\tR\tprojectId\x12\x1c\n" +
+	"\ttemporary\x18\x04 \x01(\bR\ttemporary\x12\x14\n" +
+	"\x05count\x18\x05 \x01(\rR\x05count\x12\x1a\n" +
+	"\bimported\x18\x06 \x01(\rR\bimported\x129\n" +
+	"\n" +
+	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12A\n" +
+	"\bsessions\x18\b \x03(\v2%.hermesh.session.v1.ImportableSessionR\bsessions\x12\x18\n" +
+	"\amissing\x18\t \x01(\bR\amissing\"\xf2\x01\n" +
+	"\x1eListImportableSessionsResponse\x12A\n" +
+	"\bsessions\x18\x01 \x03(\v2%.hermesh.session.v1.ImportableSessionR\bsessions\x12>\n" +
+	"\afolders\x18\x02 \x03(\v2$.hermesh.session.v1.ImportableFolderR\afolders\x12\x14\n" +
+	"\x05total\x18\x03 \x01(\rR\x05total\x12\x16\n" +
+	"\x06capped\x18\x04 \x01(\bR\x06capped\x12\x1f\n" +
+	"\vauto_import\x18\x05 \x01(\bR\n" +
+	"autoImport\"\xb1\x01\n" +
+	"\n" +
+	"ImportItem\x12\x16\n" +
+	"\x06folder\x18\x01 \x01(\tR\x06folder\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tR\tprojectId\x12!\n" +
+	"\fwhole_folder\x18\x03 \x01(\bR\vwholeFolder\x12\x1d\n" +
+	"\n" +
+	"native_ids\x18\x04 \x03(\tR\tnativeIds\x12*\n" +
+	"\x11except_native_ids\x18\x05 \x03(\tR\x0fexceptNativeIds\"\xe6\x01\n" +
+	"\x15ImportSessionsRequest\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x02 \x01(\tR\tmachineId\x12\x1f\n" +
+	"\vinstance_id\x18\x03 \x01(\tR\n" +
+	"instanceId\x128\n" +
+	"\x06window\x18\x04 \x01(\x0e2 .hermesh.session.v1.ImportWindowR\x06window\x124\n" +
+	"\x05items\x18\x05 \x03(\v2\x1e.hermesh.session.v1.ImportItemR\x05items\"I\n" +
+	"\x16ImportSessionsResponse\x12/\n" +
+	"\x03job\x18\x01 \x01(\v2\x1d.hermesh.session.v1.ImportJobR\x03job\"\xe4\x01\n" +
+	"\fImportStatus\x12\x1b\n" +
+	"\tnative_id\x18\x01 \x01(\tR\bnativeId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x125\n" +
+	"\x05state\x18\x03 \x01(\x0e2\x1f.hermesh.session.v1.ImportStateR\x05state\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x04 \x01(\tR\tsessionId\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\x12\x12\n" +
+	"\x04code\x18\x06 \x01(\tR\x04code\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\a \x01(\tR\tprojectId\"\xac\x02\n" +
+	"\tImportJob\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1f\n" +
+	"\vinstance_id\x18\x02 \x01(\tR\n" +
+	"instanceId\x12\x14\n" +
+	"\x05total\x18\x03 \x01(\rR\x05total\x12\x12\n" +
+	"\x04done\x18\x04 \x01(\rR\x04done\x12\x16\n" +
+	"\x06failed\x18\x05 \x01(\rR\x06failed\x12\x18\n" +
+	"\arunning\x18\x06 \x01(\bR\arunning\x12\x18\n" +
+	"\astopped\x18\a \x01(\bR\astopped\x126\n" +
+	"\x05items\x18\b \x03(\v2 .hermesh.session.v1.ImportStatusR\x05items\x129\n" +
+	"\n" +
+	"started_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"K\n" +
+	"\x13GetImportJobRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\"k\n" +
+	"\x14StopImportJobRequest\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x02 \x01(\tR\tmachineId\x12\x15\n" +
+	"\x06job_id\x18\x03 \x01(\tR\x05jobId\"\x8f\x01\n" +
+	"\x14SetAutoImportRequest\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x02 \x01(\tR\tmachineId\x12\x1f\n" +
+	"\vinstance_id\x18\x03 \x01(\tR\n" +
+	"instanceId\x12\x18\n" +
+	"\aenabled\x18\x04 \x01(\bR\aenabled\"\x17\n" +
+	"\x15SetAutoImportResponse\"\xc9\x01\n" +
+	"\x14ImportSessionRequest\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x02 \x01(\tR\tmachineId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x03 \x01(\tR\tprojectId\x12\x1f\n" +
+	"\vinstance_id\x18\x04 \x01(\tR\n" +
+	"instanceId\x12\x1b\n" +
+	"\tnative_id\x18\x05 \x01(\tR\bnativeId\x12\x16\n" +
+	"\x06folder\x18\x06 \x01(\tR\x06folder\"y\n" +
+	"\x15ImportSessionResponse\x125\n" +
+	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\x12)\n" +
+	"\x10already_imported\x18\x02 \x01(\bR\x0falreadyImported\"s\n" +
 	"\x14DeleteSessionRequest\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
@@ -12587,7 +14043,19 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x17REWIND_MODE_UNSPECIFIED\x10\x00\x12%\n" +
 	"!REWIND_MODE_CONVERSATION_AND_CODE\x10\x01\x12!\n" +
 	"\x1dREWIND_MODE_CONVERSATION_ONLY\x10\x02\x12\x19\n" +
-	"\x15REWIND_MODE_CODE_ONLY\x10\x03*\x94\x01\n" +
+	"\x15REWIND_MODE_CODE_ONLY\x10\x03*z\n" +
+	"\fImportWindow\x12\x1d\n" +
+	"\x19IMPORT_WINDOW_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15IMPORT_WINDOW_30_DAYS\x10\x01\x12\x19\n" +
+	"\x15IMPORT_WINDOW_90_DAYS\x10\x02\x12\x15\n" +
+	"\x11IMPORT_WINDOW_ALL\x10\x03*\xa9\x01\n" +
+	"\vImportState\x12\x1c\n" +
+	"\x18IMPORT_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14IMPORT_STATE_WAITING\x10\x01\x12\x18\n" +
+	"\x14IMPORT_STATE_RUNNING\x10\x02\x12\x15\n" +
+	"\x11IMPORT_STATE_DONE\x10\x03\x12\x17\n" +
+	"\x13IMPORT_STATE_FAILED\x10\x04\x12\x18\n" +
+	"\x14IMPORT_STATE_STOPPED\x10\x05*\x94\x01\n" +
 	"\vFileRefKind\x12\x1d\n" +
 	"\x19FILE_REF_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12FILE_REF_KIND_FILE\x10\x01\x12\x18\n" +
@@ -12605,7 +14073,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\rFILE_NOW_SAME\x10\x01\x12\x14\n" +
 	"\x10FILE_NOW_CHANGED\x10\x02\x12\x11\n" +
 	"\rFILE_NOW_GONE\x10\x03\x12\x14\n" +
-	"\x10FILE_NOW_UNKNOWN\x10\x042\xe2\x19\n" +
+	"\x10FILE_NOW_UNKNOWN\x10\x042\xef\x1e\n" +
 	"\x0eSessionService\x12j\n" +
 	"\rListProviders\x12(.hermesh.session.v1.ListProvidersRequest\x1a).hermesh.session.v1.ListProvidersResponse\"\x04\x88\xb5\x18\x01\x12\x85\x01\n" +
 	"\x16UpsertProviderInstance\x121.hermesh.session.v1.UpsertProviderInstanceRequest\x1a2.hermesh.session.v1.UpsertProviderInstanceResponse\"\x04\x88\xb5\x18\x02\x12\x85\x01\n" +
@@ -12628,7 +14096,13 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x12RollbackCheckpoint\x12-.hermesh.session.v1.RollbackCheckpointRequest\x1a..hermesh.session.v1.RollbackCheckpointResponse\"\x04\x88\xb5\x18\x02\x12X\n" +
 	"\aGetDiff\x12\".hermesh.session.v1.GetDiffRequest\x1a#.hermesh.session.v1.GetDiffResponse\"\x04\x88\xb5\x18\x01\x12d\n" +
 	"\vForkSession\x12&.hermesh.session.v1.ForkSessionRequest\x1a'.hermesh.session.v1.ForkSessionResponse\"\x04\x88\xb5\x18\x02\x12j\n" +
-	"\rDeleteSession\x12(.hermesh.session.v1.DeleteSessionRequest\x1a).hermesh.session.v1.DeleteSessionResponse\"\x04\x88\xb5\x18\x02\x12a\n" +
+	"\rDeleteSession\x12(.hermesh.session.v1.DeleteSessionRequest\x1a).hermesh.session.v1.DeleteSessionResponse\"\x04\x88\xb5\x18\x02\x12\x85\x01\n" +
+	"\x16ListImportableSessions\x121.hermesh.session.v1.ListImportableSessionsRequest\x1a2.hermesh.session.v1.ListImportableSessionsResponse\"\x04\x88\xb5\x18\x01\x12j\n" +
+	"\rImportSession\x12(.hermesh.session.v1.ImportSessionRequest\x1a).hermesh.session.v1.ImportSessionResponse\"\x04\x88\xb5\x18\x02\x12m\n" +
+	"\x0eImportSessions\x12).hermesh.session.v1.ImportSessionsRequest\x1a*.hermesh.session.v1.ImportSessionsResponse\"\x04\x88\xb5\x18\x02\x12\\\n" +
+	"\fGetImportJob\x12'.hermesh.session.v1.GetImportJobRequest\x1a\x1d.hermesh.session.v1.ImportJob\"\x04\x88\xb5\x18\x01\x12^\n" +
+	"\rStopImportJob\x12(.hermesh.session.v1.StopImportJobRequest\x1a\x1d.hermesh.session.v1.ImportJob\"\x04\x88\xb5\x18\x02\x12j\n" +
+	"\rSetAutoImport\x12(.hermesh.session.v1.SetAutoImportRequest\x1a).hermesh.session.v1.SetAutoImportResponse\"\x04\x88\xb5\x18\x02\x12a\n" +
 	"\n" +
 	"UploadBlob\x12%.hermesh.session.v1.UploadBlobRequest\x1a&.hermesh.session.v1.UploadBlobResponse\"\x04\x88\xb5\x18\x02\x12g\n" +
 	"\fDownloadBlob\x12'.hermesh.session.v1.DownloadBlobRequest\x1a(.hermesh.session.v1.DownloadBlobResponse\"\x04\x88\xb5\x18\x01\x12a\n" +
@@ -12655,8 +14129,8 @@ func file_hermesh_session_v1_session_proto_rawDescGZIP() []byte {
 	return file_hermesh_session_v1_session_proto_rawDescData
 }
 
-var file_hermesh_session_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 27)
-var file_hermesh_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 118)
+var file_hermesh_session_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 29)
+var file_hermesh_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 134)
 var file_hermesh_session_v1_session_proto_goTypes = []any{
 	(SessionStatus)(0),                     // 0: hermesh.session.v1.SessionStatus
 	(FailureKind)(0),                       // 1: hermesh.session.v1.FailureKind
@@ -12682,394 +14156,438 @@ var file_hermesh_session_v1_session_proto_goTypes = []any{
 	(BackgroundTaskStopScope)(0),           // 21: hermesh.session.v1.BackgroundTaskStopScope
 	(QueueOperation)(0),                    // 22: hermesh.session.v1.QueueOperation
 	(RewindMode)(0),                        // 23: hermesh.session.v1.RewindMode
-	(FileRefKind)(0),                       // 24: hermesh.session.v1.FileRefKind
-	(FileContentKind)(0),                   // 25: hermesh.session.v1.FileContentKind
-	(FileNow)(0),                           // 26: hermesh.session.v1.FileNow
-	(*Failure)(nil),                        // 27: hermesh.session.v1.Failure
-	(*Actor)(nil),                          // 28: hermesh.session.v1.Actor
-	(*OptionValue)(nil),                    // 29: hermesh.session.v1.OptionValue
-	(*ModelSelection)(nil),                 // 30: hermesh.session.v1.ModelSelection
-	(*OptionChoice)(nil),                   // 31: hermesh.session.v1.OptionChoice
-	(*OptionDescriptor)(nil),               // 32: hermesh.session.v1.OptionDescriptor
-	(*ProviderCapabilities)(nil),           // 33: hermesh.session.v1.ProviderCapabilities
-	(*ModelCatalogEntry)(nil),              // 34: hermesh.session.v1.ModelCatalogEntry
-	(*SlashCommand)(nil),                   // 35: hermesh.session.v1.SlashCommand
-	(*SkillEntry)(nil),                     // 36: hermesh.session.v1.SkillEntry
-	(*ProviderInstance)(nil),               // 37: hermesh.session.v1.ProviderInstance
-	(*ProviderInstanceConfig)(nil),         // 38: hermesh.session.v1.ProviderInstanceConfig
-	(*WorkspaceStrategy)(nil),              // 39: hermesh.session.v1.WorkspaceStrategy
-	(*SessionLineage)(nil),                 // 40: hermesh.session.v1.SessionLineage
-	(*ContextWindowUsage)(nil),             // 41: hermesh.session.v1.ContextWindowUsage
-	(*DiffStat)(nil),                       // 42: hermesh.session.v1.DiffStat
-	(*Usage)(nil),                          // 43: hermesh.session.v1.Usage
-	(*Notice)(nil),                         // 44: hermesh.session.v1.Notice
-	(*Question)(nil),                       // 45: hermesh.session.v1.Question
-	(*QuestionItem)(nil),                   // 46: hermesh.session.v1.QuestionItem
-	(*QuestionOption)(nil),                 // 47: hermesh.session.v1.QuestionOption
-	(*Answer)(nil),                         // 48: hermesh.session.v1.Answer
-	(*QuestionResolved)(nil),               // 49: hermesh.session.v1.QuestionResolved
-	(*SessionProgress)(nil),                // 50: hermesh.session.v1.SessionProgress
-	(*GitStatus)(nil),                      // 51: hermesh.session.v1.GitStatus
-	(*Session)(nil),                        // 52: hermesh.session.v1.Session
-	(*SessionCursor)(nil),                  // 53: hermesh.session.v1.SessionCursor
-	(*ProviderSession)(nil),                // 54: hermesh.session.v1.ProviderSession
-	(*MessageQuote)(nil),                   // 55: hermesh.session.v1.MessageQuote
-	(*AttachmentRef)(nil),                  // 56: hermesh.session.v1.AttachmentRef
-	(*Run)(nil),                            // 57: hermesh.session.v1.Run
-	(*ToolApprovalPayload)(nil),            // 58: hermesh.session.v1.ToolApprovalPayload
-	(*UserInputPayload)(nil),               // 59: hermesh.session.v1.UserInputPayload
-	(*PlanReviewPayload)(nil),              // 60: hermesh.session.v1.PlanReviewPayload
-	(*SecretInputPayload)(nil),             // 61: hermesh.session.v1.SecretInputPayload
-	(*QuestionAnswer)(nil),                 // 62: hermesh.session.v1.QuestionAnswer
-	(*RuntimeRequest)(nil),                 // 63: hermesh.session.v1.RuntimeRequest
-	(*TodoStep)(nil),                       // 64: hermesh.session.v1.TodoStep
-	(*TurnItem)(nil),                       // 65: hermesh.session.v1.TurnItem
-	(*WorkspaceStep)(nil),                  // 66: hermesh.session.v1.WorkspaceStep
-	(*ToolCall)(nil),                       // 67: hermesh.session.v1.ToolCall
-	(*ToolResult)(nil),                     // 68: hermesh.session.v1.ToolResult
-	(*TurnCompleted)(nil),                  // 69: hermesh.session.v1.TurnCompleted
-	(*ErrorEvent)(nil),                     // 70: hermesh.session.v1.ErrorEvent
-	(*CheckpointFile)(nil),                 // 71: hermesh.session.v1.CheckpointFile
-	(*Checkpoint)(nil),                     // 72: hermesh.session.v1.Checkpoint
-	(*BackgroundTask)(nil),                 // 73: hermesh.session.v1.BackgroundTask
-	(*SessionEvent)(nil),                   // 74: hermesh.session.v1.SessionEvent
-	(*SessionProjection)(nil),              // 75: hermesh.session.v1.SessionProjection
-	(*ListProvidersRequest)(nil),           // 76: hermesh.session.v1.ListProvidersRequest
-	(*ListProvidersResponse)(nil),          // 77: hermesh.session.v1.ListProvidersResponse
-	(*UpsertProviderInstanceRequest)(nil),  // 78: hermesh.session.v1.UpsertProviderInstanceRequest
-	(*UpsertProviderInstanceResponse)(nil), // 79: hermesh.session.v1.UpsertProviderInstanceResponse
-	(*RemoveProviderInstanceRequest)(nil),  // 80: hermesh.session.v1.RemoveProviderInstanceRequest
-	(*RemoveProviderInstanceResponse)(nil), // 81: hermesh.session.v1.RemoveProviderInstanceResponse
-	(*StartSessionRequest)(nil),            // 82: hermesh.session.v1.StartSessionRequest
-	(*StartSessionResponse)(nil),           // 83: hermesh.session.v1.StartSessionResponse
-	(*GetSessionRequest)(nil),              // 84: hermesh.session.v1.GetSessionRequest
-	(*GetSessionResponse)(nil),             // 85: hermesh.session.v1.GetSessionResponse
-	(*ListSessionsRequest)(nil),            // 86: hermesh.session.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),           // 87: hermesh.session.v1.ListSessionsResponse
-	(*SessionSearchMatch)(nil),             // 88: hermesh.session.v1.SessionSearchMatch
-	(*SessionSearchHit)(nil),               // 89: hermesh.session.v1.SessionSearchHit
-	(*SearchSessionsRequest)(nil),          // 90: hermesh.session.v1.SearchSessionsRequest
-	(*SearchSessionsResponse)(nil),         // 91: hermesh.session.v1.SearchSessionsResponse
-	(*WatchSessionsRequest)(nil),           // 92: hermesh.session.v1.WatchSessionsRequest
-	(*WatchSessionsResponse)(nil),          // 93: hermesh.session.v1.WatchSessionsResponse
-	(*SubscribeSessionRequest)(nil),        // 94: hermesh.session.v1.SubscribeSessionRequest
-	(*DispatchMessageRequest)(nil),         // 95: hermesh.session.v1.DispatchMessageRequest
-	(*DispatchMessageResponse)(nil),        // 96: hermesh.session.v1.DispatchMessageResponse
-	(*DeliverMessageRequest)(nil),          // 97: hermesh.session.v1.DeliverMessageRequest
-	(*DeliverMessageResponse)(nil),         // 98: hermesh.session.v1.DeliverMessageResponse
-	(*InterruptSessionRequest)(nil),        // 99: hermesh.session.v1.InterruptSessionRequest
-	(*InterruptSessionResponse)(nil),       // 100: hermesh.session.v1.InterruptSessionResponse
-	(*StopBackgroundTaskRequest)(nil),      // 101: hermesh.session.v1.StopBackgroundTaskRequest
-	(*StopBackgroundTaskResponse)(nil),     // 102: hermesh.session.v1.StopBackgroundTaskResponse
-	(*ManageQueueRequest)(nil),             // 103: hermesh.session.v1.ManageQueueRequest
-	(*ManageQueueResponse)(nil),            // 104: hermesh.session.v1.ManageQueueResponse
-	(*UpdateSessionRequest)(nil),           // 105: hermesh.session.v1.UpdateSessionRequest
-	(*UpdateSessionResponse)(nil),          // 106: hermesh.session.v1.UpdateSessionResponse
-	(*RespondRuntimeRequestRequest)(nil),   // 107: hermesh.session.v1.RespondRuntimeRequestRequest
-	(*RespondRuntimeRequestResponse)(nil),  // 108: hermesh.session.v1.RespondRuntimeRequestResponse
-	(*ListCheckpointsRequest)(nil),         // 109: hermesh.session.v1.ListCheckpointsRequest
-	(*ListCheckpointsResponse)(nil),        // 110: hermesh.session.v1.ListCheckpointsResponse
-	(*RollbackCheckpointRequest)(nil),      // 111: hermesh.session.v1.RollbackCheckpointRequest
-	(*RollbackCheckpointResponse)(nil),     // 112: hermesh.session.v1.RollbackCheckpointResponse
-	(*GetDiffRequest)(nil),                 // 113: hermesh.session.v1.GetDiffRequest
-	(*GetDiffResponse)(nil),                // 114: hermesh.session.v1.GetDiffResponse
-	(*ForkSessionRequest)(nil),             // 115: hermesh.session.v1.ForkSessionRequest
-	(*ForkSessionResponse)(nil),            // 116: hermesh.session.v1.ForkSessionResponse
-	(*DeleteSessionRequest)(nil),           // 117: hermesh.session.v1.DeleteSessionRequest
-	(*DeleteSessionResponse)(nil),          // 118: hermesh.session.v1.DeleteSessionResponse
-	(*UploadBlobRequest)(nil),              // 119: hermesh.session.v1.UploadBlobRequest
-	(*UploadBlobResponse)(nil),             // 120: hermesh.session.v1.UploadBlobResponse
-	(*DownloadBlobRequest)(nil),            // 121: hermesh.session.v1.DownloadBlobRequest
-	(*DownloadBlobResponse)(nil),           // 122: hermesh.session.v1.DownloadBlobResponse
-	(*OutboxEntry)(nil),                    // 123: hermesh.session.v1.OutboxEntry
-	(*ListOutboxRequest)(nil),              // 124: hermesh.session.v1.ListOutboxRequest
-	(*ListOutboxResponse)(nil),             // 125: hermesh.session.v1.ListOutboxResponse
-	(*ResolveFilesRequest)(nil),            // 126: hermesh.session.v1.ResolveFilesRequest
-	(*ResolvedFile)(nil),                   // 127: hermesh.session.v1.ResolvedFile
-	(*ResolveFilesResponse)(nil),           // 128: hermesh.session.v1.ResolveFilesResponse
-	(*ListFilesRequest)(nil),               // 129: hermesh.session.v1.ListFilesRequest
-	(*FileEntry)(nil),                      // 130: hermesh.session.v1.FileEntry
-	(*ListFilesResponse)(nil),              // 131: hermesh.session.v1.ListFilesResponse
-	(*ReadFileRequest)(nil),                // 132: hermesh.session.v1.ReadFileRequest
-	(*ReadFileResponse)(nil),               // 133: hermesh.session.v1.ReadFileResponse
-	(*ReadFileBytesRequest)(nil),           // 134: hermesh.session.v1.ReadFileBytesRequest
-	(*ReadFileBytesResponse)(nil),          // 135: hermesh.session.v1.ReadFileBytesResponse
-	(*RunCommandRequest)(nil),              // 136: hermesh.session.v1.RunCommandRequest
-	(*RunCommandEvent)(nil),                // 137: hermesh.session.v1.RunCommandEvent
-	(*RefreshGitStatusRequest)(nil),        // 138: hermesh.session.v1.RefreshGitStatusRequest
-	(*RefreshGitStatusResponse)(nil),       // 139: hermesh.session.v1.RefreshGitStatusResponse
-	nil,                                    // 140: hermesh.session.v1.ModelSelection.OptionsEntry
-	nil,                                    // 141: hermesh.session.v1.ProviderInstance.RedactedEnvEntry
-	nil,                                    // 142: hermesh.session.v1.ProviderInstanceConfig.EnvEntry
-	nil,                                    // 143: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
-	nil,                                    // 144: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
-	(v1.RuntimeMode)(0),                    // 145: hermesh.identity.v1.RuntimeMode
-	(v1.Workspace)(0),                      // 146: hermesh.identity.v1.Workspace
-	(*timestamppb.Timestamp)(nil),          // 147: google.protobuf.Timestamp
-	(v1.PairingKind)(0),                    // 148: hermesh.identity.v1.PairingKind
-	(*v1.Signed)(nil),                      // 149: hermesh.identity.v1.Signed
+	(ImportWindow)(0),                      // 24: hermesh.session.v1.ImportWindow
+	(ImportState)(0),                       // 25: hermesh.session.v1.ImportState
+	(FileRefKind)(0),                       // 26: hermesh.session.v1.FileRefKind
+	(FileContentKind)(0),                   // 27: hermesh.session.v1.FileContentKind
+	(FileNow)(0),                           // 28: hermesh.session.v1.FileNow
+	(*Failure)(nil),                        // 29: hermesh.session.v1.Failure
+	(*Actor)(nil),                          // 30: hermesh.session.v1.Actor
+	(*OptionValue)(nil),                    // 31: hermesh.session.v1.OptionValue
+	(*ModelSelection)(nil),                 // 32: hermesh.session.v1.ModelSelection
+	(*OptionChoice)(nil),                   // 33: hermesh.session.v1.OptionChoice
+	(*OptionDescriptor)(nil),               // 34: hermesh.session.v1.OptionDescriptor
+	(*ProviderCapabilities)(nil),           // 35: hermesh.session.v1.ProviderCapabilities
+	(*ModelCatalogEntry)(nil),              // 36: hermesh.session.v1.ModelCatalogEntry
+	(*SlashCommand)(nil),                   // 37: hermesh.session.v1.SlashCommand
+	(*SkillEntry)(nil),                     // 38: hermesh.session.v1.SkillEntry
+	(*ProviderInstance)(nil),               // 39: hermesh.session.v1.ProviderInstance
+	(*ProviderInstanceConfig)(nil),         // 40: hermesh.session.v1.ProviderInstanceConfig
+	(*WorkspaceStrategy)(nil),              // 41: hermesh.session.v1.WorkspaceStrategy
+	(*SessionLineage)(nil),                 // 42: hermesh.session.v1.SessionLineage
+	(*ContextWindowUsage)(nil),             // 43: hermesh.session.v1.ContextWindowUsage
+	(*DiffStat)(nil),                       // 44: hermesh.session.v1.DiffStat
+	(*Usage)(nil),                          // 45: hermesh.session.v1.Usage
+	(*Notice)(nil),                         // 46: hermesh.session.v1.Notice
+	(*Question)(nil),                       // 47: hermesh.session.v1.Question
+	(*QuestionItem)(nil),                   // 48: hermesh.session.v1.QuestionItem
+	(*QuestionOption)(nil),                 // 49: hermesh.session.v1.QuestionOption
+	(*Answer)(nil),                         // 50: hermesh.session.v1.Answer
+	(*QuestionResolved)(nil),               // 51: hermesh.session.v1.QuestionResolved
+	(*SessionProgress)(nil),                // 52: hermesh.session.v1.SessionProgress
+	(*GitStatus)(nil),                      // 53: hermesh.session.v1.GitStatus
+	(*Session)(nil),                        // 54: hermesh.session.v1.Session
+	(*ImportedFrom)(nil),                   // 55: hermesh.session.v1.ImportedFrom
+	(*SessionCursor)(nil),                  // 56: hermesh.session.v1.SessionCursor
+	(*ProviderSession)(nil),                // 57: hermesh.session.v1.ProviderSession
+	(*MessageQuote)(nil),                   // 58: hermesh.session.v1.MessageQuote
+	(*AttachmentRef)(nil),                  // 59: hermesh.session.v1.AttachmentRef
+	(*Run)(nil),                            // 60: hermesh.session.v1.Run
+	(*ToolApprovalPayload)(nil),            // 61: hermesh.session.v1.ToolApprovalPayload
+	(*UserInputPayload)(nil),               // 62: hermesh.session.v1.UserInputPayload
+	(*PlanReviewPayload)(nil),              // 63: hermesh.session.v1.PlanReviewPayload
+	(*SecretInputPayload)(nil),             // 64: hermesh.session.v1.SecretInputPayload
+	(*QuestionAnswer)(nil),                 // 65: hermesh.session.v1.QuestionAnswer
+	(*RuntimeRequest)(nil),                 // 66: hermesh.session.v1.RuntimeRequest
+	(*TodoStep)(nil),                       // 67: hermesh.session.v1.TodoStep
+	(*TurnItem)(nil),                       // 68: hermesh.session.v1.TurnItem
+	(*WorkspaceStep)(nil),                  // 69: hermesh.session.v1.WorkspaceStep
+	(*ToolCall)(nil),                       // 70: hermesh.session.v1.ToolCall
+	(*ToolResult)(nil),                     // 71: hermesh.session.v1.ToolResult
+	(*TurnCompleted)(nil),                  // 72: hermesh.session.v1.TurnCompleted
+	(*ErrorEvent)(nil),                     // 73: hermesh.session.v1.ErrorEvent
+	(*CheckpointFile)(nil),                 // 74: hermesh.session.v1.CheckpointFile
+	(*Checkpoint)(nil),                     // 75: hermesh.session.v1.Checkpoint
+	(*BackgroundTask)(nil),                 // 76: hermesh.session.v1.BackgroundTask
+	(*SessionEvent)(nil),                   // 77: hermesh.session.v1.SessionEvent
+	(*SessionProjection)(nil),              // 78: hermesh.session.v1.SessionProjection
+	(*ListProvidersRequest)(nil),           // 79: hermesh.session.v1.ListProvidersRequest
+	(*ListProvidersResponse)(nil),          // 80: hermesh.session.v1.ListProvidersResponse
+	(*UpsertProviderInstanceRequest)(nil),  // 81: hermesh.session.v1.UpsertProviderInstanceRequest
+	(*UpsertProviderInstanceResponse)(nil), // 82: hermesh.session.v1.UpsertProviderInstanceResponse
+	(*RemoveProviderInstanceRequest)(nil),  // 83: hermesh.session.v1.RemoveProviderInstanceRequest
+	(*RemoveProviderInstanceResponse)(nil), // 84: hermesh.session.v1.RemoveProviderInstanceResponse
+	(*StartSessionRequest)(nil),            // 85: hermesh.session.v1.StartSessionRequest
+	(*StartSessionResponse)(nil),           // 86: hermesh.session.v1.StartSessionResponse
+	(*GetSessionRequest)(nil),              // 87: hermesh.session.v1.GetSessionRequest
+	(*GetSessionResponse)(nil),             // 88: hermesh.session.v1.GetSessionResponse
+	(*ListSessionsRequest)(nil),            // 89: hermesh.session.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),           // 90: hermesh.session.v1.ListSessionsResponse
+	(*SessionSearchMatch)(nil),             // 91: hermesh.session.v1.SessionSearchMatch
+	(*SessionSearchHit)(nil),               // 92: hermesh.session.v1.SessionSearchHit
+	(*SearchSessionsRequest)(nil),          // 93: hermesh.session.v1.SearchSessionsRequest
+	(*SearchSessionsResponse)(nil),         // 94: hermesh.session.v1.SearchSessionsResponse
+	(*WatchSessionsRequest)(nil),           // 95: hermesh.session.v1.WatchSessionsRequest
+	(*WatchSessionsResponse)(nil),          // 96: hermesh.session.v1.WatchSessionsResponse
+	(*SubscribeSessionRequest)(nil),        // 97: hermesh.session.v1.SubscribeSessionRequest
+	(*DispatchMessageRequest)(nil),         // 98: hermesh.session.v1.DispatchMessageRequest
+	(*DispatchMessageResponse)(nil),        // 99: hermesh.session.v1.DispatchMessageResponse
+	(*DeliverMessageRequest)(nil),          // 100: hermesh.session.v1.DeliverMessageRequest
+	(*DeliverMessageResponse)(nil),         // 101: hermesh.session.v1.DeliverMessageResponse
+	(*InterruptSessionRequest)(nil),        // 102: hermesh.session.v1.InterruptSessionRequest
+	(*InterruptSessionResponse)(nil),       // 103: hermesh.session.v1.InterruptSessionResponse
+	(*StopBackgroundTaskRequest)(nil),      // 104: hermesh.session.v1.StopBackgroundTaskRequest
+	(*StopBackgroundTaskResponse)(nil),     // 105: hermesh.session.v1.StopBackgroundTaskResponse
+	(*ManageQueueRequest)(nil),             // 106: hermesh.session.v1.ManageQueueRequest
+	(*ManageQueueResponse)(nil),            // 107: hermesh.session.v1.ManageQueueResponse
+	(*UpdateSessionRequest)(nil),           // 108: hermesh.session.v1.UpdateSessionRequest
+	(*UpdateSessionResponse)(nil),          // 109: hermesh.session.v1.UpdateSessionResponse
+	(*RespondRuntimeRequestRequest)(nil),   // 110: hermesh.session.v1.RespondRuntimeRequestRequest
+	(*RespondRuntimeRequestResponse)(nil),  // 111: hermesh.session.v1.RespondRuntimeRequestResponse
+	(*ListCheckpointsRequest)(nil),         // 112: hermesh.session.v1.ListCheckpointsRequest
+	(*ListCheckpointsResponse)(nil),        // 113: hermesh.session.v1.ListCheckpointsResponse
+	(*RollbackCheckpointRequest)(nil),      // 114: hermesh.session.v1.RollbackCheckpointRequest
+	(*RollbackCheckpointResponse)(nil),     // 115: hermesh.session.v1.RollbackCheckpointResponse
+	(*GetDiffRequest)(nil),                 // 116: hermesh.session.v1.GetDiffRequest
+	(*GetDiffResponse)(nil),                // 117: hermesh.session.v1.GetDiffResponse
+	(*ForkSessionRequest)(nil),             // 118: hermesh.session.v1.ForkSessionRequest
+	(*ForkSessionResponse)(nil),            // 119: hermesh.session.v1.ForkSessionResponse
+	(*ListImportableSessionsRequest)(nil),  // 120: hermesh.session.v1.ListImportableSessionsRequest
+	(*ImportableSession)(nil),              // 121: hermesh.session.v1.ImportableSession
+	(*ImportableFolder)(nil),               // 122: hermesh.session.v1.ImportableFolder
+	(*ListImportableSessionsResponse)(nil), // 123: hermesh.session.v1.ListImportableSessionsResponse
+	(*ImportItem)(nil),                     // 124: hermesh.session.v1.ImportItem
+	(*ImportSessionsRequest)(nil),          // 125: hermesh.session.v1.ImportSessionsRequest
+	(*ImportSessionsResponse)(nil),         // 126: hermesh.session.v1.ImportSessionsResponse
+	(*ImportStatus)(nil),                   // 127: hermesh.session.v1.ImportStatus
+	(*ImportJob)(nil),                      // 128: hermesh.session.v1.ImportJob
+	(*GetImportJobRequest)(nil),            // 129: hermesh.session.v1.GetImportJobRequest
+	(*StopImportJobRequest)(nil),           // 130: hermesh.session.v1.StopImportJobRequest
+	(*SetAutoImportRequest)(nil),           // 131: hermesh.session.v1.SetAutoImportRequest
+	(*SetAutoImportResponse)(nil),          // 132: hermesh.session.v1.SetAutoImportResponse
+	(*ImportSessionRequest)(nil),           // 133: hermesh.session.v1.ImportSessionRequest
+	(*ImportSessionResponse)(nil),          // 134: hermesh.session.v1.ImportSessionResponse
+	(*DeleteSessionRequest)(nil),           // 135: hermesh.session.v1.DeleteSessionRequest
+	(*DeleteSessionResponse)(nil),          // 136: hermesh.session.v1.DeleteSessionResponse
+	(*UploadBlobRequest)(nil),              // 137: hermesh.session.v1.UploadBlobRequest
+	(*UploadBlobResponse)(nil),             // 138: hermesh.session.v1.UploadBlobResponse
+	(*DownloadBlobRequest)(nil),            // 139: hermesh.session.v1.DownloadBlobRequest
+	(*DownloadBlobResponse)(nil),           // 140: hermesh.session.v1.DownloadBlobResponse
+	(*OutboxEntry)(nil),                    // 141: hermesh.session.v1.OutboxEntry
+	(*ListOutboxRequest)(nil),              // 142: hermesh.session.v1.ListOutboxRequest
+	(*ListOutboxResponse)(nil),             // 143: hermesh.session.v1.ListOutboxResponse
+	(*ResolveFilesRequest)(nil),            // 144: hermesh.session.v1.ResolveFilesRequest
+	(*ResolvedFile)(nil),                   // 145: hermesh.session.v1.ResolvedFile
+	(*ResolveFilesResponse)(nil),           // 146: hermesh.session.v1.ResolveFilesResponse
+	(*ListFilesRequest)(nil),               // 147: hermesh.session.v1.ListFilesRequest
+	(*FileEntry)(nil),                      // 148: hermesh.session.v1.FileEntry
+	(*ListFilesResponse)(nil),              // 149: hermesh.session.v1.ListFilesResponse
+	(*ReadFileRequest)(nil),                // 150: hermesh.session.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),               // 151: hermesh.session.v1.ReadFileResponse
+	(*ReadFileBytesRequest)(nil),           // 152: hermesh.session.v1.ReadFileBytesRequest
+	(*ReadFileBytesResponse)(nil),          // 153: hermesh.session.v1.ReadFileBytesResponse
+	(*RunCommandRequest)(nil),              // 154: hermesh.session.v1.RunCommandRequest
+	(*RunCommandEvent)(nil),                // 155: hermesh.session.v1.RunCommandEvent
+	(*RefreshGitStatusRequest)(nil),        // 156: hermesh.session.v1.RefreshGitStatusRequest
+	(*RefreshGitStatusResponse)(nil),       // 157: hermesh.session.v1.RefreshGitStatusResponse
+	nil,                                    // 158: hermesh.session.v1.ModelSelection.OptionsEntry
+	nil,                                    // 159: hermesh.session.v1.ProviderInstance.RedactedEnvEntry
+	nil,                                    // 160: hermesh.session.v1.ProviderInstanceConfig.EnvEntry
+	nil,                                    // 161: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
+	nil,                                    // 162: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
+	(v1.RuntimeMode)(0),                    // 163: hermesh.identity.v1.RuntimeMode
+	(v1.Workspace)(0),                      // 164: hermesh.identity.v1.Workspace
+	(*timestamppb.Timestamp)(nil),          // 165: google.protobuf.Timestamp
+	(v1.PairingKind)(0),                    // 166: hermesh.identity.v1.PairingKind
+	(*v1.Signed)(nil),                      // 167: hermesh.identity.v1.Signed
 }
 var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	1,   // 0: hermesh.session.v1.Failure.kind:type_name -> hermesh.session.v1.FailureKind
 	2,   // 1: hermesh.session.v1.Actor.kind:type_name -> hermesh.session.v1.ActorKind
-	140, // 2: hermesh.session.v1.ModelSelection.options:type_name -> hermesh.session.v1.ModelSelection.OptionsEntry
+	158, // 2: hermesh.session.v1.ModelSelection.options:type_name -> hermesh.session.v1.ModelSelection.OptionsEntry
 	4,   // 3: hermesh.session.v1.OptionDescriptor.type:type_name -> hermesh.session.v1.OptionDescriptorType
-	31,  // 4: hermesh.session.v1.OptionDescriptor.choices:type_name -> hermesh.session.v1.OptionChoice
-	29,  // 5: hermesh.session.v1.OptionDescriptor.current_value:type_name -> hermesh.session.v1.OptionValue
-	145, // 6: hermesh.session.v1.ProviderCapabilities.supported_runtime_modes:type_name -> hermesh.identity.v1.RuntimeMode
-	32,  // 7: hermesh.session.v1.ModelCatalogEntry.option_descriptors:type_name -> hermesh.session.v1.OptionDescriptor
+	33,  // 4: hermesh.session.v1.OptionDescriptor.choices:type_name -> hermesh.session.v1.OptionChoice
+	31,  // 5: hermesh.session.v1.OptionDescriptor.current_value:type_name -> hermesh.session.v1.OptionValue
+	163, // 6: hermesh.session.v1.ProviderCapabilities.supported_runtime_modes:type_name -> hermesh.identity.v1.RuntimeMode
+	34,  // 7: hermesh.session.v1.ModelCatalogEntry.option_descriptors:type_name -> hermesh.session.v1.OptionDescriptor
 	5,   // 8: hermesh.session.v1.ProviderInstance.compatibility:type_name -> hermesh.session.v1.CompatibilityStatus
-	33,  // 9: hermesh.session.v1.ProviderInstance.capabilities:type_name -> hermesh.session.v1.ProviderCapabilities
-	34,  // 10: hermesh.session.v1.ProviderInstance.models:type_name -> hermesh.session.v1.ModelCatalogEntry
-	32,  // 11: hermesh.session.v1.ProviderInstance.workspace_options:type_name -> hermesh.session.v1.OptionDescriptor
-	35,  // 12: hermesh.session.v1.ProviderInstance.slash_commands:type_name -> hermesh.session.v1.SlashCommand
-	36,  // 13: hermesh.session.v1.ProviderInstance.skills:type_name -> hermesh.session.v1.SkillEntry
-	141, // 14: hermesh.session.v1.ProviderInstance.redacted_env:type_name -> hermesh.session.v1.ProviderInstance.RedactedEnvEntry
-	142, // 15: hermesh.session.v1.ProviderInstanceConfig.env:type_name -> hermesh.session.v1.ProviderInstanceConfig.EnvEntry
-	146, // 16: hermesh.session.v1.WorkspaceStrategy.mode:type_name -> hermesh.identity.v1.Workspace
-	147, // 17: hermesh.session.v1.Notice.at:type_name -> google.protobuf.Timestamp
-	45,  // 18: hermesh.session.v1.Notice.question:type_name -> hermesh.session.v1.Question
+	35,  // 9: hermesh.session.v1.ProviderInstance.capabilities:type_name -> hermesh.session.v1.ProviderCapabilities
+	36,  // 10: hermesh.session.v1.ProviderInstance.models:type_name -> hermesh.session.v1.ModelCatalogEntry
+	34,  // 11: hermesh.session.v1.ProviderInstance.workspace_options:type_name -> hermesh.session.v1.OptionDescriptor
+	37,  // 12: hermesh.session.v1.ProviderInstance.slash_commands:type_name -> hermesh.session.v1.SlashCommand
+	38,  // 13: hermesh.session.v1.ProviderInstance.skills:type_name -> hermesh.session.v1.SkillEntry
+	159, // 14: hermesh.session.v1.ProviderInstance.redacted_env:type_name -> hermesh.session.v1.ProviderInstance.RedactedEnvEntry
+	160, // 15: hermesh.session.v1.ProviderInstanceConfig.env:type_name -> hermesh.session.v1.ProviderInstanceConfig.EnvEntry
+	164, // 16: hermesh.session.v1.WorkspaceStrategy.mode:type_name -> hermesh.identity.v1.Workspace
+	165, // 17: hermesh.session.v1.Notice.at:type_name -> google.protobuf.Timestamp
+	47,  // 18: hermesh.session.v1.Notice.question:type_name -> hermesh.session.v1.Question
 	1,   // 19: hermesh.session.v1.Notice.failure:type_name -> hermesh.session.v1.FailureKind
-	42,  // 20: hermesh.session.v1.Notice.diff_stat:type_name -> hermesh.session.v1.DiffStat
-	148, // 21: hermesh.session.v1.Notice.pairing_kind:type_name -> hermesh.identity.v1.PairingKind
-	46,  // 22: hermesh.session.v1.Question.items:type_name -> hermesh.session.v1.QuestionItem
-	147, // 23: hermesh.session.v1.Question.asked_at:type_name -> google.protobuf.Timestamp
-	147, // 24: hermesh.session.v1.Question.expires_at:type_name -> google.protobuf.Timestamp
-	47,  // 25: hermesh.session.v1.QuestionItem.options:type_name -> hermesh.session.v1.QuestionOption
+	44,  // 20: hermesh.session.v1.Notice.diff_stat:type_name -> hermesh.session.v1.DiffStat
+	166, // 21: hermesh.session.v1.Notice.pairing_kind:type_name -> hermesh.identity.v1.PairingKind
+	48,  // 22: hermesh.session.v1.Question.items:type_name -> hermesh.session.v1.QuestionItem
+	165, // 23: hermesh.session.v1.Question.asked_at:type_name -> google.protobuf.Timestamp
+	165, // 24: hermesh.session.v1.Question.expires_at:type_name -> google.protobuf.Timestamp
+	49,  // 25: hermesh.session.v1.QuestionItem.options:type_name -> hermesh.session.v1.QuestionOption
 	6,   // 26: hermesh.session.v1.QuestionResolved.resolution:type_name -> hermesh.session.v1.QuestionResolution
-	48,  // 27: hermesh.session.v1.QuestionResolved.answers:type_name -> hermesh.session.v1.Answer
-	42,  // 28: hermesh.session.v1.SessionProgress.diff_stat:type_name -> hermesh.session.v1.DiffStat
-	43,  // 29: hermesh.session.v1.SessionProgress.usage:type_name -> hermesh.session.v1.Usage
-	27,  // 30: hermesh.session.v1.SessionProgress.last_failure:type_name -> hermesh.session.v1.Failure
-	45,  // 31: hermesh.session.v1.SessionProgress.pending_question:type_name -> hermesh.session.v1.Question
-	147, // 32: hermesh.session.v1.SessionProgress.turn_started_at:type_name -> google.protobuf.Timestamp
-	147, // 33: hermesh.session.v1.SessionProgress.quiet_since:type_name -> google.protobuf.Timestamp
+	50,  // 27: hermesh.session.v1.QuestionResolved.answers:type_name -> hermesh.session.v1.Answer
+	44,  // 28: hermesh.session.v1.SessionProgress.diff_stat:type_name -> hermesh.session.v1.DiffStat
+	45,  // 29: hermesh.session.v1.SessionProgress.usage:type_name -> hermesh.session.v1.Usage
+	29,  // 30: hermesh.session.v1.SessionProgress.last_failure:type_name -> hermesh.session.v1.Failure
+	47,  // 31: hermesh.session.v1.SessionProgress.pending_question:type_name -> hermesh.session.v1.Question
+	165, // 32: hermesh.session.v1.SessionProgress.turn_started_at:type_name -> google.protobuf.Timestamp
+	165, // 33: hermesh.session.v1.SessionProgress.quiet_since:type_name -> google.protobuf.Timestamp
 	8,   // 34: hermesh.session.v1.GitStatus.state:type_name -> hermesh.session.v1.GitState
 	9,   // 35: hermesh.session.v1.GitStatus.pr_state:type_name -> hermesh.session.v1.PullRequestState
 	0,   // 36: hermesh.session.v1.Session.status:type_name -> hermesh.session.v1.SessionStatus
-	50,  // 37: hermesh.session.v1.Session.progress:type_name -> hermesh.session.v1.SessionProgress
-	147, // 38: hermesh.session.v1.Session.created_at:type_name -> google.protobuf.Timestamp
-	147, // 39: hermesh.session.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
-	146, // 40: hermesh.session.v1.Session.workspace:type_name -> hermesh.identity.v1.Workspace
-	30,  // 41: hermesh.session.v1.Session.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	145, // 42: hermesh.session.v1.Session.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	145, // 43: hermesh.session.v1.Session.effective_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	145, // 44: hermesh.session.v1.Session.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	52,  // 37: hermesh.session.v1.Session.progress:type_name -> hermesh.session.v1.SessionProgress
+	165, // 38: hermesh.session.v1.Session.created_at:type_name -> google.protobuf.Timestamp
+	165, // 39: hermesh.session.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
+	164, // 40: hermesh.session.v1.Session.workspace:type_name -> hermesh.identity.v1.Workspace
+	32,  // 41: hermesh.session.v1.Session.model_selection:type_name -> hermesh.session.v1.ModelSelection
+	163, // 42: hermesh.session.v1.Session.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	163, // 43: hermesh.session.v1.Session.effective_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	163, // 44: hermesh.session.v1.Session.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	3,   // 45: hermesh.session.v1.Session.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
-	39,  // 46: hermesh.session.v1.Session.workspace_strategy:type_name -> hermesh.session.v1.WorkspaceStrategy
-	28,  // 47: hermesh.session.v1.Session.actor:type_name -> hermesh.session.v1.Actor
-	40,  // 48: hermesh.session.v1.Session.lineage:type_name -> hermesh.session.v1.SessionLineage
-	41,  // 49: hermesh.session.v1.Session.context_usage:type_name -> hermesh.session.v1.ContextWindowUsage
-	147, // 50: hermesh.session.v1.Session.archived_at:type_name -> google.protobuf.Timestamp
+	41,  // 46: hermesh.session.v1.Session.workspace_strategy:type_name -> hermesh.session.v1.WorkspaceStrategy
+	30,  // 47: hermesh.session.v1.Session.actor:type_name -> hermesh.session.v1.Actor
+	42,  // 48: hermesh.session.v1.Session.lineage:type_name -> hermesh.session.v1.SessionLineage
+	43,  // 49: hermesh.session.v1.Session.context_usage:type_name -> hermesh.session.v1.ContextWindowUsage
+	165, // 50: hermesh.session.v1.Session.archived_at:type_name -> google.protobuf.Timestamp
 	7,   // 51: hermesh.session.v1.Session.title_state:type_name -> hermesh.session.v1.TitleState
-	51,  // 52: hermesh.session.v1.Session.git_status:type_name -> hermesh.session.v1.GitStatus
-	147, // 53: hermesh.session.v1.SessionCursor.updated_at:type_name -> google.protobuf.Timestamp
-	147, // 54: hermesh.session.v1.ProviderSession.created_at:type_name -> google.protobuf.Timestamp
-	147, // 55: hermesh.session.v1.ProviderSession.updated_at:type_name -> google.protobuf.Timestamp
-	12,  // 56: hermesh.session.v1.Run.status:type_name -> hermesh.session.v1.RunStatus
-	28,  // 57: hermesh.session.v1.Run.author:type_name -> hermesh.session.v1.Actor
-	56,  // 58: hermesh.session.v1.Run.attachments:type_name -> hermesh.session.v1.AttachmentRef
-	11,  // 59: hermesh.session.v1.Run.intent:type_name -> hermesh.session.v1.DispatchIntent
-	30,  // 60: hermesh.session.v1.Run.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	145, // 61: hermesh.session.v1.Run.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	3,   // 62: hermesh.session.v1.Run.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
-	41,  // 63: hermesh.session.v1.Run.usage:type_name -> hermesh.session.v1.ContextWindowUsage
-	27,  // 64: hermesh.session.v1.Run.failure:type_name -> hermesh.session.v1.Failure
-	147, // 65: hermesh.session.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	147, // 66: hermesh.session.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	147, // 67: hermesh.session.v1.Run.completed_at:type_name -> google.protobuf.Timestamp
-	55,  // 68: hermesh.session.v1.Run.quotes:type_name -> hermesh.session.v1.MessageQuote
-	46,  // 69: hermesh.session.v1.UserInputPayload.questions:type_name -> hermesh.session.v1.QuestionItem
-	56,  // 70: hermesh.session.v1.QuestionAnswer.attachments:type_name -> hermesh.session.v1.AttachmentRef
-	13,  // 71: hermesh.session.v1.RuntimeRequest.kind:type_name -> hermesh.session.v1.RuntimeRequestKind
-	14,  // 72: hermesh.session.v1.RuntimeRequest.status:type_name -> hermesh.session.v1.RuntimeRequestStatus
-	15,  // 73: hermesh.session.v1.RuntimeRequest.response_mode:type_name -> hermesh.session.v1.ResponseMode
-	58,  // 74: hermesh.session.v1.RuntimeRequest.approval:type_name -> hermesh.session.v1.ToolApprovalPayload
-	59,  // 75: hermesh.session.v1.RuntimeRequest.user_input:type_name -> hermesh.session.v1.UserInputPayload
-	60,  // 76: hermesh.session.v1.RuntimeRequest.plan_review:type_name -> hermesh.session.v1.PlanReviewPayload
-	61,  // 77: hermesh.session.v1.RuntimeRequest.secret_input:type_name -> hermesh.session.v1.SecretInputPayload
-	16,  // 78: hermesh.session.v1.RuntimeRequest.resolved_decision:type_name -> hermesh.session.v1.ApprovalDecision
-	143, // 79: hermesh.session.v1.RuntimeRequest.resolved_answers:type_name -> hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
-	6,   // 80: hermesh.session.v1.RuntimeRequest.question_resolution:type_name -> hermesh.session.v1.QuestionResolution
-	28,  // 81: hermesh.session.v1.RuntimeRequest.resolved_by:type_name -> hermesh.session.v1.Actor
-	147, // 82: hermesh.session.v1.RuntimeRequest.expires_at:type_name -> google.protobuf.Timestamp
-	147, // 83: hermesh.session.v1.RuntimeRequest.created_at:type_name -> google.protobuf.Timestamp
-	147, // 84: hermesh.session.v1.RuntimeRequest.resolved_at:type_name -> google.protobuf.Timestamp
-	17,  // 85: hermesh.session.v1.TurnItem.kind:type_name -> hermesh.session.v1.TurnItemKind
-	28,  // 86: hermesh.session.v1.TurnItem.actor:type_name -> hermesh.session.v1.Actor
-	56,  // 87: hermesh.session.v1.TurnItem.attachments:type_name -> hermesh.session.v1.AttachmentRef
-	64,  // 88: hermesh.session.v1.TurnItem.todo_steps:type_name -> hermesh.session.v1.TodoStep
-	30,  // 89: hermesh.session.v1.TurnItem.from_selection:type_name -> hermesh.session.v1.ModelSelection
-	30,  // 90: hermesh.session.v1.TurnItem.to_selection:type_name -> hermesh.session.v1.ModelSelection
-	27,  // 91: hermesh.session.v1.TurnItem.failure:type_name -> hermesh.session.v1.Failure
-	147, // 92: hermesh.session.v1.TurnItem.created_at:type_name -> google.protobuf.Timestamp
-	147, // 93: hermesh.session.v1.TurnItem.updated_at:type_name -> google.protobuf.Timestamp
-	66,  // 94: hermesh.session.v1.TurnItem.workspace:type_name -> hermesh.session.v1.WorkspaceStep
-	55,  // 95: hermesh.session.v1.TurnItem.quotes:type_name -> hermesh.session.v1.MessageQuote
-	146, // 96: hermesh.session.v1.WorkspaceStep.mode:type_name -> hermesh.identity.v1.Workspace
-	18,  // 97: hermesh.session.v1.WorkspaceStep.action:type_name -> hermesh.session.v1.WorkspaceAction
-	43,  // 98: hermesh.session.v1.TurnCompleted.usage:type_name -> hermesh.session.v1.Usage
-	42,  // 99: hermesh.session.v1.TurnCompleted.diff_stat:type_name -> hermesh.session.v1.DiffStat
-	27,  // 100: hermesh.session.v1.TurnCompleted.failure:type_name -> hermesh.session.v1.Failure
-	27,  // 101: hermesh.session.v1.ErrorEvent.failure:type_name -> hermesh.session.v1.Failure
-	71,  // 102: hermesh.session.v1.Checkpoint.files:type_name -> hermesh.session.v1.CheckpointFile
-	147, // 103: hermesh.session.v1.Checkpoint.created_at:type_name -> google.protobuf.Timestamp
-	19,  // 104: hermesh.session.v1.BackgroundTask.kind:type_name -> hermesh.session.v1.BackgroundTaskKind
-	20,  // 105: hermesh.session.v1.BackgroundTask.status:type_name -> hermesh.session.v1.BackgroundTaskStatus
-	21,  // 106: hermesh.session.v1.BackgroundTask.stop_scope:type_name -> hermesh.session.v1.BackgroundTaskStopScope
-	147, // 107: hermesh.session.v1.BackgroundTask.started_at:type_name -> google.protobuf.Timestamp
-	147, // 108: hermesh.session.v1.BackgroundTask.updated_at:type_name -> google.protobuf.Timestamp
-	147, // 109: hermesh.session.v1.BackgroundTask.completed_at:type_name -> google.protobuf.Timestamp
-	52,  // 110: hermesh.session.v1.SessionEvent.session:type_name -> hermesh.session.v1.Session
-	57,  // 111: hermesh.session.v1.SessionEvent.run:type_name -> hermesh.session.v1.Run
-	65,  // 112: hermesh.session.v1.SessionEvent.item:type_name -> hermesh.session.v1.TurnItem
-	63,  // 113: hermesh.session.v1.SessionEvent.request:type_name -> hermesh.session.v1.RuntimeRequest
-	72,  // 114: hermesh.session.v1.SessionEvent.checkpoint:type_name -> hermesh.session.v1.Checkpoint
-	147, // 115: hermesh.session.v1.SessionEvent.occurred_at:type_name -> google.protobuf.Timestamp
-	73,  // 116: hermesh.session.v1.SessionEvent.background_task:type_name -> hermesh.session.v1.BackgroundTask
-	52,  // 117: hermesh.session.v1.SessionProjection.session:type_name -> hermesh.session.v1.Session
-	57,  // 118: hermesh.session.v1.SessionProjection.runs:type_name -> hermesh.session.v1.Run
-	65,  // 119: hermesh.session.v1.SessionProjection.items:type_name -> hermesh.session.v1.TurnItem
-	63,  // 120: hermesh.session.v1.SessionProjection.requests:type_name -> hermesh.session.v1.RuntimeRequest
-	72,  // 121: hermesh.session.v1.SessionProjection.checkpoints:type_name -> hermesh.session.v1.Checkpoint
-	54,  // 122: hermesh.session.v1.SessionProjection.provider_sessions:type_name -> hermesh.session.v1.ProviderSession
-	73,  // 123: hermesh.session.v1.SessionProjection.background_tasks:type_name -> hermesh.session.v1.BackgroundTask
-	37,  // 124: hermesh.session.v1.ListProvidersResponse.providers:type_name -> hermesh.session.v1.ProviderInstance
-	145, // 125: hermesh.session.v1.ListProvidersResponse.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	38,  // 126: hermesh.session.v1.UpsertProviderInstanceRequest.config:type_name -> hermesh.session.v1.ProviderInstanceConfig
-	37,  // 127: hermesh.session.v1.UpsertProviderInstanceResponse.provider:type_name -> hermesh.session.v1.ProviderInstance
-	30,  // 128: hermesh.session.v1.StartSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	145, // 129: hermesh.session.v1.StartSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	3,   // 130: hermesh.session.v1.StartSessionRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
-	39,  // 131: hermesh.session.v1.StartSessionRequest.workspace:type_name -> hermesh.session.v1.WorkspaceStrategy
-	56,  // 132: hermesh.session.v1.StartSessionRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
-	52,  // 133: hermesh.session.v1.StartSessionResponse.session:type_name -> hermesh.session.v1.Session
-	57,  // 134: hermesh.session.v1.StartSessionResponse.initial_run:type_name -> hermesh.session.v1.Run
-	75,  // 135: hermesh.session.v1.GetSessionResponse.projection:type_name -> hermesh.session.v1.SessionProjection
-	0,   // 136: hermesh.session.v1.ListSessionsRequest.status:type_name -> hermesh.session.v1.SessionStatus
-	147, // 137: hermesh.session.v1.ListSessionsRequest.since:type_name -> google.protobuf.Timestamp
-	53,  // 138: hermesh.session.v1.ListSessionsRequest.before:type_name -> hermesh.session.v1.SessionCursor
-	10,  // 139: hermesh.session.v1.ListSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
-	52,  // 140: hermesh.session.v1.ListSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
-	53,  // 141: hermesh.session.v1.ListSessionsResponse.next:type_name -> hermesh.session.v1.SessionCursor
-	52,  // 142: hermesh.session.v1.SessionSearchHit.session:type_name -> hermesh.session.v1.Session
-	88,  // 143: hermesh.session.v1.SessionSearchHit.matches:type_name -> hermesh.session.v1.SessionSearchMatch
-	147, // 144: hermesh.session.v1.SearchSessionsRequest.since:type_name -> google.protobuf.Timestamp
-	89,  // 145: hermesh.session.v1.SearchSessionsResponse.hits:type_name -> hermesh.session.v1.SessionSearchHit
-	10,  // 146: hermesh.session.v1.WatchSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
-	52,  // 147: hermesh.session.v1.WatchSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
-	56,  // 148: hermesh.session.v1.DispatchMessageRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
-	11,  // 149: hermesh.session.v1.DispatchMessageRequest.intent:type_name -> hermesh.session.v1.DispatchIntent
-	30,  // 150: hermesh.session.v1.DispatchMessageRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	145, // 151: hermesh.session.v1.DispatchMessageRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	3,   // 152: hermesh.session.v1.DispatchMessageRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
-	55,  // 153: hermesh.session.v1.DispatchMessageRequest.quotes:type_name -> hermesh.session.v1.MessageQuote
-	52,  // 154: hermesh.session.v1.DispatchMessageResponse.session:type_name -> hermesh.session.v1.Session
-	57,  // 155: hermesh.session.v1.DispatchMessageResponse.run:type_name -> hermesh.session.v1.Run
-	149, // 156: hermesh.session.v1.DeliverMessageRequest.message:type_name -> hermesh.identity.v1.Signed
-	56,  // 157: hermesh.session.v1.DeliverMessageRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
-	52,  // 158: hermesh.session.v1.DeliverMessageResponse.session:type_name -> hermesh.session.v1.Session
-	52,  // 159: hermesh.session.v1.InterruptSessionResponse.session:type_name -> hermesh.session.v1.Session
-	52,  // 160: hermesh.session.v1.StopBackgroundTaskResponse.session:type_name -> hermesh.session.v1.Session
-	73,  // 161: hermesh.session.v1.StopBackgroundTaskResponse.stopped_tasks:type_name -> hermesh.session.v1.BackgroundTask
-	22,  // 162: hermesh.session.v1.ManageQueueRequest.operation:type_name -> hermesh.session.v1.QueueOperation
-	56,  // 163: hermesh.session.v1.ManageQueueRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
-	52,  // 164: hermesh.session.v1.ManageQueueResponse.session:type_name -> hermesh.session.v1.Session
-	57,  // 165: hermesh.session.v1.ManageQueueResponse.queued_runs:type_name -> hermesh.session.v1.Run
-	30,  // 166: hermesh.session.v1.UpdateSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	145, // 167: hermesh.session.v1.UpdateSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	3,   // 168: hermesh.session.v1.UpdateSessionRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
-	52,  // 169: hermesh.session.v1.UpdateSessionResponse.session:type_name -> hermesh.session.v1.Session
-	16,  // 170: hermesh.session.v1.RespondRuntimeRequestRequest.decision:type_name -> hermesh.session.v1.ApprovalDecision
-	144, // 171: hermesh.session.v1.RespondRuntimeRequestRequest.answers:type_name -> hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
-	52,  // 172: hermesh.session.v1.RespondRuntimeRequestResponse.session:type_name -> hermesh.session.v1.Session
-	63,  // 173: hermesh.session.v1.RespondRuntimeRequestResponse.request:type_name -> hermesh.session.v1.RuntimeRequest
-	72,  // 174: hermesh.session.v1.ListCheckpointsResponse.checkpoints:type_name -> hermesh.session.v1.Checkpoint
-	23,  // 175: hermesh.session.v1.RollbackCheckpointRequest.mode:type_name -> hermesh.session.v1.RewindMode
-	52,  // 176: hermesh.session.v1.RollbackCheckpointResponse.session:type_name -> hermesh.session.v1.Session
-	72,  // 177: hermesh.session.v1.RollbackCheckpointResponse.checkpoint:type_name -> hermesh.session.v1.Checkpoint
-	42,  // 178: hermesh.session.v1.GetDiffResponse.stat:type_name -> hermesh.session.v1.DiffStat
-	71,  // 179: hermesh.session.v1.GetDiffResponse.files:type_name -> hermesh.session.v1.CheckpointFile
-	39,  // 180: hermesh.session.v1.ForkSessionRequest.workspace:type_name -> hermesh.session.v1.WorkspaceStrategy
-	30,  // 181: hermesh.session.v1.ForkSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	52,  // 182: hermesh.session.v1.ForkSessionResponse.session:type_name -> hermesh.session.v1.Session
-	56,  // 183: hermesh.session.v1.UploadBlobResponse.attachment:type_name -> hermesh.session.v1.AttachmentRef
-	147, // 184: hermesh.session.v1.OutboxEntry.created_at:type_name -> google.protobuf.Timestamp
-	123, // 185: hermesh.session.v1.ListOutboxResponse.entries:type_name -> hermesh.session.v1.OutboxEntry
-	24,  // 186: hermesh.session.v1.ResolvedFile.kind:type_name -> hermesh.session.v1.FileRefKind
-	127, // 187: hermesh.session.v1.ResolveFilesResponse.files:type_name -> hermesh.session.v1.ResolvedFile
-	130, // 188: hermesh.session.v1.ListFilesResponse.entries:type_name -> hermesh.session.v1.FileEntry
-	25,  // 189: hermesh.session.v1.ReadFileResponse.kind:type_name -> hermesh.session.v1.FileContentKind
-	26,  // 190: hermesh.session.v1.ReadFileResponse.now:type_name -> hermesh.session.v1.FileNow
-	52,  // 191: hermesh.session.v1.RefreshGitStatusResponse.sessions:type_name -> hermesh.session.v1.Session
-	29,  // 192: hermesh.session.v1.ModelSelection.OptionsEntry.value:type_name -> hermesh.session.v1.OptionValue
-	62,  // 193: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
-	62,  // 194: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
-	76,  // 195: hermesh.session.v1.SessionService.ListProviders:input_type -> hermesh.session.v1.ListProvidersRequest
-	78,  // 196: hermesh.session.v1.SessionService.UpsertProviderInstance:input_type -> hermesh.session.v1.UpsertProviderInstanceRequest
-	80,  // 197: hermesh.session.v1.SessionService.RemoveProviderInstance:input_type -> hermesh.session.v1.RemoveProviderInstanceRequest
-	82,  // 198: hermesh.session.v1.SessionService.StartSession:input_type -> hermesh.session.v1.StartSessionRequest
-	84,  // 199: hermesh.session.v1.SessionService.GetSession:input_type -> hermesh.session.v1.GetSessionRequest
-	86,  // 200: hermesh.session.v1.SessionService.ListSessions:input_type -> hermesh.session.v1.ListSessionsRequest
-	90,  // 201: hermesh.session.v1.SessionService.SearchSessions:input_type -> hermesh.session.v1.SearchSessionsRequest
-	92,  // 202: hermesh.session.v1.SessionService.WatchSessions:input_type -> hermesh.session.v1.WatchSessionsRequest
-	94,  // 203: hermesh.session.v1.SessionService.SubscribeSession:input_type -> hermesh.session.v1.SubscribeSessionRequest
-	95,  // 204: hermesh.session.v1.SessionService.DispatchMessage:input_type -> hermesh.session.v1.DispatchMessageRequest
-	97,  // 205: hermesh.session.v1.SessionService.DeliverMessage:input_type -> hermesh.session.v1.DeliverMessageRequest
-	99,  // 206: hermesh.session.v1.SessionService.InterruptSession:input_type -> hermesh.session.v1.InterruptSessionRequest
-	101, // 207: hermesh.session.v1.SessionService.StopBackgroundTask:input_type -> hermesh.session.v1.StopBackgroundTaskRequest
-	103, // 208: hermesh.session.v1.SessionService.ManageQueue:input_type -> hermesh.session.v1.ManageQueueRequest
-	105, // 209: hermesh.session.v1.SessionService.UpdateSession:input_type -> hermesh.session.v1.UpdateSessionRequest
-	107, // 210: hermesh.session.v1.SessionService.RespondRuntimeRequest:input_type -> hermesh.session.v1.RespondRuntimeRequestRequest
-	109, // 211: hermesh.session.v1.SessionService.ListCheckpoints:input_type -> hermesh.session.v1.ListCheckpointsRequest
-	111, // 212: hermesh.session.v1.SessionService.RollbackCheckpoint:input_type -> hermesh.session.v1.RollbackCheckpointRequest
-	113, // 213: hermesh.session.v1.SessionService.GetDiff:input_type -> hermesh.session.v1.GetDiffRequest
-	115, // 214: hermesh.session.v1.SessionService.ForkSession:input_type -> hermesh.session.v1.ForkSessionRequest
-	117, // 215: hermesh.session.v1.SessionService.DeleteSession:input_type -> hermesh.session.v1.DeleteSessionRequest
-	119, // 216: hermesh.session.v1.SessionService.UploadBlob:input_type -> hermesh.session.v1.UploadBlobRequest
-	121, // 217: hermesh.session.v1.SessionService.DownloadBlob:input_type -> hermesh.session.v1.DownloadBlobRequest
-	124, // 218: hermesh.session.v1.SessionService.ListOutbox:input_type -> hermesh.session.v1.ListOutboxRequest
-	126, // 219: hermesh.session.v1.SessionService.ResolveFiles:input_type -> hermesh.session.v1.ResolveFilesRequest
-	129, // 220: hermesh.session.v1.SessionService.ListFiles:input_type -> hermesh.session.v1.ListFilesRequest
-	132, // 221: hermesh.session.v1.SessionService.ReadFile:input_type -> hermesh.session.v1.ReadFileRequest
-	134, // 222: hermesh.session.v1.SessionService.ReadFileBytes:input_type -> hermesh.session.v1.ReadFileBytesRequest
-	136, // 223: hermesh.session.v1.SessionService.RunCommand:input_type -> hermesh.session.v1.RunCommandRequest
-	138, // 224: hermesh.session.v1.SessionService.RefreshGitStatus:input_type -> hermesh.session.v1.RefreshGitStatusRequest
-	77,  // 225: hermesh.session.v1.SessionService.ListProviders:output_type -> hermesh.session.v1.ListProvidersResponse
-	79,  // 226: hermesh.session.v1.SessionService.UpsertProviderInstance:output_type -> hermesh.session.v1.UpsertProviderInstanceResponse
-	81,  // 227: hermesh.session.v1.SessionService.RemoveProviderInstance:output_type -> hermesh.session.v1.RemoveProviderInstanceResponse
-	83,  // 228: hermesh.session.v1.SessionService.StartSession:output_type -> hermesh.session.v1.StartSessionResponse
-	85,  // 229: hermesh.session.v1.SessionService.GetSession:output_type -> hermesh.session.v1.GetSessionResponse
-	87,  // 230: hermesh.session.v1.SessionService.ListSessions:output_type -> hermesh.session.v1.ListSessionsResponse
-	91,  // 231: hermesh.session.v1.SessionService.SearchSessions:output_type -> hermesh.session.v1.SearchSessionsResponse
-	93,  // 232: hermesh.session.v1.SessionService.WatchSessions:output_type -> hermesh.session.v1.WatchSessionsResponse
-	74,  // 233: hermesh.session.v1.SessionService.SubscribeSession:output_type -> hermesh.session.v1.SessionEvent
-	96,  // 234: hermesh.session.v1.SessionService.DispatchMessage:output_type -> hermesh.session.v1.DispatchMessageResponse
-	98,  // 235: hermesh.session.v1.SessionService.DeliverMessage:output_type -> hermesh.session.v1.DeliverMessageResponse
-	100, // 236: hermesh.session.v1.SessionService.InterruptSession:output_type -> hermesh.session.v1.InterruptSessionResponse
-	102, // 237: hermesh.session.v1.SessionService.StopBackgroundTask:output_type -> hermesh.session.v1.StopBackgroundTaskResponse
-	104, // 238: hermesh.session.v1.SessionService.ManageQueue:output_type -> hermesh.session.v1.ManageQueueResponse
-	106, // 239: hermesh.session.v1.SessionService.UpdateSession:output_type -> hermesh.session.v1.UpdateSessionResponse
-	108, // 240: hermesh.session.v1.SessionService.RespondRuntimeRequest:output_type -> hermesh.session.v1.RespondRuntimeRequestResponse
-	110, // 241: hermesh.session.v1.SessionService.ListCheckpoints:output_type -> hermesh.session.v1.ListCheckpointsResponse
-	112, // 242: hermesh.session.v1.SessionService.RollbackCheckpoint:output_type -> hermesh.session.v1.RollbackCheckpointResponse
-	114, // 243: hermesh.session.v1.SessionService.GetDiff:output_type -> hermesh.session.v1.GetDiffResponse
-	116, // 244: hermesh.session.v1.SessionService.ForkSession:output_type -> hermesh.session.v1.ForkSessionResponse
-	118, // 245: hermesh.session.v1.SessionService.DeleteSession:output_type -> hermesh.session.v1.DeleteSessionResponse
-	120, // 246: hermesh.session.v1.SessionService.UploadBlob:output_type -> hermesh.session.v1.UploadBlobResponse
-	122, // 247: hermesh.session.v1.SessionService.DownloadBlob:output_type -> hermesh.session.v1.DownloadBlobResponse
-	125, // 248: hermesh.session.v1.SessionService.ListOutbox:output_type -> hermesh.session.v1.ListOutboxResponse
-	128, // 249: hermesh.session.v1.SessionService.ResolveFiles:output_type -> hermesh.session.v1.ResolveFilesResponse
-	131, // 250: hermesh.session.v1.SessionService.ListFiles:output_type -> hermesh.session.v1.ListFilesResponse
-	133, // 251: hermesh.session.v1.SessionService.ReadFile:output_type -> hermesh.session.v1.ReadFileResponse
-	135, // 252: hermesh.session.v1.SessionService.ReadFileBytes:output_type -> hermesh.session.v1.ReadFileBytesResponse
-	137, // 253: hermesh.session.v1.SessionService.RunCommand:output_type -> hermesh.session.v1.RunCommandEvent
-	139, // 254: hermesh.session.v1.SessionService.RefreshGitStatus:output_type -> hermesh.session.v1.RefreshGitStatusResponse
-	225, // [225:255] is the sub-list for method output_type
-	195, // [195:225] is the sub-list for method input_type
-	195, // [195:195] is the sub-list for extension type_name
-	195, // [195:195] is the sub-list for extension extendee
-	0,   // [0:195] is the sub-list for field type_name
+	53,  // 52: hermesh.session.v1.Session.git_status:type_name -> hermesh.session.v1.GitStatus
+	55,  // 53: hermesh.session.v1.Session.imported_from:type_name -> hermesh.session.v1.ImportedFrom
+	165, // 54: hermesh.session.v1.SessionCursor.updated_at:type_name -> google.protobuf.Timestamp
+	165, // 55: hermesh.session.v1.ProviderSession.created_at:type_name -> google.protobuf.Timestamp
+	165, // 56: hermesh.session.v1.ProviderSession.updated_at:type_name -> google.protobuf.Timestamp
+	12,  // 57: hermesh.session.v1.Run.status:type_name -> hermesh.session.v1.RunStatus
+	30,  // 58: hermesh.session.v1.Run.author:type_name -> hermesh.session.v1.Actor
+	59,  // 59: hermesh.session.v1.Run.attachments:type_name -> hermesh.session.v1.AttachmentRef
+	11,  // 60: hermesh.session.v1.Run.intent:type_name -> hermesh.session.v1.DispatchIntent
+	32,  // 61: hermesh.session.v1.Run.model_selection:type_name -> hermesh.session.v1.ModelSelection
+	163, // 62: hermesh.session.v1.Run.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	3,   // 63: hermesh.session.v1.Run.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
+	43,  // 64: hermesh.session.v1.Run.usage:type_name -> hermesh.session.v1.ContextWindowUsage
+	29,  // 65: hermesh.session.v1.Run.failure:type_name -> hermesh.session.v1.Failure
+	165, // 66: hermesh.session.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	165, // 67: hermesh.session.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	165, // 68: hermesh.session.v1.Run.completed_at:type_name -> google.protobuf.Timestamp
+	58,  // 69: hermesh.session.v1.Run.quotes:type_name -> hermesh.session.v1.MessageQuote
+	48,  // 70: hermesh.session.v1.UserInputPayload.questions:type_name -> hermesh.session.v1.QuestionItem
+	59,  // 71: hermesh.session.v1.QuestionAnswer.attachments:type_name -> hermesh.session.v1.AttachmentRef
+	13,  // 72: hermesh.session.v1.RuntimeRequest.kind:type_name -> hermesh.session.v1.RuntimeRequestKind
+	14,  // 73: hermesh.session.v1.RuntimeRequest.status:type_name -> hermesh.session.v1.RuntimeRequestStatus
+	15,  // 74: hermesh.session.v1.RuntimeRequest.response_mode:type_name -> hermesh.session.v1.ResponseMode
+	61,  // 75: hermesh.session.v1.RuntimeRequest.approval:type_name -> hermesh.session.v1.ToolApprovalPayload
+	62,  // 76: hermesh.session.v1.RuntimeRequest.user_input:type_name -> hermesh.session.v1.UserInputPayload
+	63,  // 77: hermesh.session.v1.RuntimeRequest.plan_review:type_name -> hermesh.session.v1.PlanReviewPayload
+	64,  // 78: hermesh.session.v1.RuntimeRequest.secret_input:type_name -> hermesh.session.v1.SecretInputPayload
+	16,  // 79: hermesh.session.v1.RuntimeRequest.resolved_decision:type_name -> hermesh.session.v1.ApprovalDecision
+	161, // 80: hermesh.session.v1.RuntimeRequest.resolved_answers:type_name -> hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
+	6,   // 81: hermesh.session.v1.RuntimeRequest.question_resolution:type_name -> hermesh.session.v1.QuestionResolution
+	30,  // 82: hermesh.session.v1.RuntimeRequest.resolved_by:type_name -> hermesh.session.v1.Actor
+	165, // 83: hermesh.session.v1.RuntimeRequest.expires_at:type_name -> google.protobuf.Timestamp
+	165, // 84: hermesh.session.v1.RuntimeRequest.created_at:type_name -> google.protobuf.Timestamp
+	165, // 85: hermesh.session.v1.RuntimeRequest.resolved_at:type_name -> google.protobuf.Timestamp
+	17,  // 86: hermesh.session.v1.TurnItem.kind:type_name -> hermesh.session.v1.TurnItemKind
+	30,  // 87: hermesh.session.v1.TurnItem.actor:type_name -> hermesh.session.v1.Actor
+	59,  // 88: hermesh.session.v1.TurnItem.attachments:type_name -> hermesh.session.v1.AttachmentRef
+	67,  // 89: hermesh.session.v1.TurnItem.todo_steps:type_name -> hermesh.session.v1.TodoStep
+	32,  // 90: hermesh.session.v1.TurnItem.from_selection:type_name -> hermesh.session.v1.ModelSelection
+	32,  // 91: hermesh.session.v1.TurnItem.to_selection:type_name -> hermesh.session.v1.ModelSelection
+	29,  // 92: hermesh.session.v1.TurnItem.failure:type_name -> hermesh.session.v1.Failure
+	165, // 93: hermesh.session.v1.TurnItem.created_at:type_name -> google.protobuf.Timestamp
+	165, // 94: hermesh.session.v1.TurnItem.updated_at:type_name -> google.protobuf.Timestamp
+	69,  // 95: hermesh.session.v1.TurnItem.workspace:type_name -> hermesh.session.v1.WorkspaceStep
+	58,  // 96: hermesh.session.v1.TurnItem.quotes:type_name -> hermesh.session.v1.MessageQuote
+	164, // 97: hermesh.session.v1.WorkspaceStep.mode:type_name -> hermesh.identity.v1.Workspace
+	18,  // 98: hermesh.session.v1.WorkspaceStep.action:type_name -> hermesh.session.v1.WorkspaceAction
+	45,  // 99: hermesh.session.v1.TurnCompleted.usage:type_name -> hermesh.session.v1.Usage
+	44,  // 100: hermesh.session.v1.TurnCompleted.diff_stat:type_name -> hermesh.session.v1.DiffStat
+	29,  // 101: hermesh.session.v1.TurnCompleted.failure:type_name -> hermesh.session.v1.Failure
+	29,  // 102: hermesh.session.v1.ErrorEvent.failure:type_name -> hermesh.session.v1.Failure
+	74,  // 103: hermesh.session.v1.Checkpoint.files:type_name -> hermesh.session.v1.CheckpointFile
+	165, // 104: hermesh.session.v1.Checkpoint.created_at:type_name -> google.protobuf.Timestamp
+	19,  // 105: hermesh.session.v1.BackgroundTask.kind:type_name -> hermesh.session.v1.BackgroundTaskKind
+	20,  // 106: hermesh.session.v1.BackgroundTask.status:type_name -> hermesh.session.v1.BackgroundTaskStatus
+	21,  // 107: hermesh.session.v1.BackgroundTask.stop_scope:type_name -> hermesh.session.v1.BackgroundTaskStopScope
+	165, // 108: hermesh.session.v1.BackgroundTask.started_at:type_name -> google.protobuf.Timestamp
+	165, // 109: hermesh.session.v1.BackgroundTask.updated_at:type_name -> google.protobuf.Timestamp
+	165, // 110: hermesh.session.v1.BackgroundTask.completed_at:type_name -> google.protobuf.Timestamp
+	54,  // 111: hermesh.session.v1.SessionEvent.session:type_name -> hermesh.session.v1.Session
+	60,  // 112: hermesh.session.v1.SessionEvent.run:type_name -> hermesh.session.v1.Run
+	68,  // 113: hermesh.session.v1.SessionEvent.item:type_name -> hermesh.session.v1.TurnItem
+	66,  // 114: hermesh.session.v1.SessionEvent.request:type_name -> hermesh.session.v1.RuntimeRequest
+	75,  // 115: hermesh.session.v1.SessionEvent.checkpoint:type_name -> hermesh.session.v1.Checkpoint
+	165, // 116: hermesh.session.v1.SessionEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	76,  // 117: hermesh.session.v1.SessionEvent.background_task:type_name -> hermesh.session.v1.BackgroundTask
+	54,  // 118: hermesh.session.v1.SessionProjection.session:type_name -> hermesh.session.v1.Session
+	60,  // 119: hermesh.session.v1.SessionProjection.runs:type_name -> hermesh.session.v1.Run
+	68,  // 120: hermesh.session.v1.SessionProjection.items:type_name -> hermesh.session.v1.TurnItem
+	66,  // 121: hermesh.session.v1.SessionProjection.requests:type_name -> hermesh.session.v1.RuntimeRequest
+	75,  // 122: hermesh.session.v1.SessionProjection.checkpoints:type_name -> hermesh.session.v1.Checkpoint
+	57,  // 123: hermesh.session.v1.SessionProjection.provider_sessions:type_name -> hermesh.session.v1.ProviderSession
+	76,  // 124: hermesh.session.v1.SessionProjection.background_tasks:type_name -> hermesh.session.v1.BackgroundTask
+	39,  // 125: hermesh.session.v1.ListProvidersResponse.providers:type_name -> hermesh.session.v1.ProviderInstance
+	163, // 126: hermesh.session.v1.ListProvidersResponse.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	40,  // 127: hermesh.session.v1.UpsertProviderInstanceRequest.config:type_name -> hermesh.session.v1.ProviderInstanceConfig
+	39,  // 128: hermesh.session.v1.UpsertProviderInstanceResponse.provider:type_name -> hermesh.session.v1.ProviderInstance
+	32,  // 129: hermesh.session.v1.StartSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
+	163, // 130: hermesh.session.v1.StartSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	3,   // 131: hermesh.session.v1.StartSessionRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
+	41,  // 132: hermesh.session.v1.StartSessionRequest.workspace:type_name -> hermesh.session.v1.WorkspaceStrategy
+	59,  // 133: hermesh.session.v1.StartSessionRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
+	54,  // 134: hermesh.session.v1.StartSessionResponse.session:type_name -> hermesh.session.v1.Session
+	60,  // 135: hermesh.session.v1.StartSessionResponse.initial_run:type_name -> hermesh.session.v1.Run
+	78,  // 136: hermesh.session.v1.GetSessionResponse.projection:type_name -> hermesh.session.v1.SessionProjection
+	0,   // 137: hermesh.session.v1.ListSessionsRequest.status:type_name -> hermesh.session.v1.SessionStatus
+	165, // 138: hermesh.session.v1.ListSessionsRequest.since:type_name -> google.protobuf.Timestamp
+	56,  // 139: hermesh.session.v1.ListSessionsRequest.before:type_name -> hermesh.session.v1.SessionCursor
+	10,  // 140: hermesh.session.v1.ListSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
+	54,  // 141: hermesh.session.v1.ListSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
+	56,  // 142: hermesh.session.v1.ListSessionsResponse.next:type_name -> hermesh.session.v1.SessionCursor
+	54,  // 143: hermesh.session.v1.SessionSearchHit.session:type_name -> hermesh.session.v1.Session
+	91,  // 144: hermesh.session.v1.SessionSearchHit.matches:type_name -> hermesh.session.v1.SessionSearchMatch
+	165, // 145: hermesh.session.v1.SearchSessionsRequest.since:type_name -> google.protobuf.Timestamp
+	92,  // 146: hermesh.session.v1.SearchSessionsResponse.hits:type_name -> hermesh.session.v1.SessionSearchHit
+	10,  // 147: hermesh.session.v1.WatchSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
+	54,  // 148: hermesh.session.v1.WatchSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
+	59,  // 149: hermesh.session.v1.DispatchMessageRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
+	11,  // 150: hermesh.session.v1.DispatchMessageRequest.intent:type_name -> hermesh.session.v1.DispatchIntent
+	32,  // 151: hermesh.session.v1.DispatchMessageRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
+	163, // 152: hermesh.session.v1.DispatchMessageRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	3,   // 153: hermesh.session.v1.DispatchMessageRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
+	58,  // 154: hermesh.session.v1.DispatchMessageRequest.quotes:type_name -> hermesh.session.v1.MessageQuote
+	54,  // 155: hermesh.session.v1.DispatchMessageResponse.session:type_name -> hermesh.session.v1.Session
+	60,  // 156: hermesh.session.v1.DispatchMessageResponse.run:type_name -> hermesh.session.v1.Run
+	167, // 157: hermesh.session.v1.DeliverMessageRequest.message:type_name -> hermesh.identity.v1.Signed
+	59,  // 158: hermesh.session.v1.DeliverMessageRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
+	54,  // 159: hermesh.session.v1.DeliverMessageResponse.session:type_name -> hermesh.session.v1.Session
+	54,  // 160: hermesh.session.v1.InterruptSessionResponse.session:type_name -> hermesh.session.v1.Session
+	54,  // 161: hermesh.session.v1.StopBackgroundTaskResponse.session:type_name -> hermesh.session.v1.Session
+	76,  // 162: hermesh.session.v1.StopBackgroundTaskResponse.stopped_tasks:type_name -> hermesh.session.v1.BackgroundTask
+	22,  // 163: hermesh.session.v1.ManageQueueRequest.operation:type_name -> hermesh.session.v1.QueueOperation
+	59,  // 164: hermesh.session.v1.ManageQueueRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
+	54,  // 165: hermesh.session.v1.ManageQueueResponse.session:type_name -> hermesh.session.v1.Session
+	60,  // 166: hermesh.session.v1.ManageQueueResponse.queued_runs:type_name -> hermesh.session.v1.Run
+	32,  // 167: hermesh.session.v1.UpdateSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
+	163, // 168: hermesh.session.v1.UpdateSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	3,   // 169: hermesh.session.v1.UpdateSessionRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
+	54,  // 170: hermesh.session.v1.UpdateSessionResponse.session:type_name -> hermesh.session.v1.Session
+	16,  // 171: hermesh.session.v1.RespondRuntimeRequestRequest.decision:type_name -> hermesh.session.v1.ApprovalDecision
+	162, // 172: hermesh.session.v1.RespondRuntimeRequestRequest.answers:type_name -> hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
+	54,  // 173: hermesh.session.v1.RespondRuntimeRequestResponse.session:type_name -> hermesh.session.v1.Session
+	66,  // 174: hermesh.session.v1.RespondRuntimeRequestResponse.request:type_name -> hermesh.session.v1.RuntimeRequest
+	75,  // 175: hermesh.session.v1.ListCheckpointsResponse.checkpoints:type_name -> hermesh.session.v1.Checkpoint
+	23,  // 176: hermesh.session.v1.RollbackCheckpointRequest.mode:type_name -> hermesh.session.v1.RewindMode
+	54,  // 177: hermesh.session.v1.RollbackCheckpointResponse.session:type_name -> hermesh.session.v1.Session
+	75,  // 178: hermesh.session.v1.RollbackCheckpointResponse.checkpoint:type_name -> hermesh.session.v1.Checkpoint
+	44,  // 179: hermesh.session.v1.GetDiffResponse.stat:type_name -> hermesh.session.v1.DiffStat
+	74,  // 180: hermesh.session.v1.GetDiffResponse.files:type_name -> hermesh.session.v1.CheckpointFile
+	41,  // 181: hermesh.session.v1.ForkSessionRequest.workspace:type_name -> hermesh.session.v1.WorkspaceStrategy
+	32,  // 182: hermesh.session.v1.ForkSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
+	54,  // 183: hermesh.session.v1.ForkSessionResponse.session:type_name -> hermesh.session.v1.Session
+	24,  // 184: hermesh.session.v1.ListImportableSessionsRequest.window:type_name -> hermesh.session.v1.ImportWindow
+	165, // 185: hermesh.session.v1.ImportableSession.updated_at:type_name -> google.protobuf.Timestamp
+	165, // 186: hermesh.session.v1.ImportableFolder.updated_at:type_name -> google.protobuf.Timestamp
+	121, // 187: hermesh.session.v1.ImportableFolder.sessions:type_name -> hermesh.session.v1.ImportableSession
+	121, // 188: hermesh.session.v1.ListImportableSessionsResponse.sessions:type_name -> hermesh.session.v1.ImportableSession
+	122, // 189: hermesh.session.v1.ListImportableSessionsResponse.folders:type_name -> hermesh.session.v1.ImportableFolder
+	24,  // 190: hermesh.session.v1.ImportSessionsRequest.window:type_name -> hermesh.session.v1.ImportWindow
+	124, // 191: hermesh.session.v1.ImportSessionsRequest.items:type_name -> hermesh.session.v1.ImportItem
+	128, // 192: hermesh.session.v1.ImportSessionsResponse.job:type_name -> hermesh.session.v1.ImportJob
+	25,  // 193: hermesh.session.v1.ImportStatus.state:type_name -> hermesh.session.v1.ImportState
+	127, // 194: hermesh.session.v1.ImportJob.items:type_name -> hermesh.session.v1.ImportStatus
+	165, // 195: hermesh.session.v1.ImportJob.started_at:type_name -> google.protobuf.Timestamp
+	54,  // 196: hermesh.session.v1.ImportSessionResponse.session:type_name -> hermesh.session.v1.Session
+	59,  // 197: hermesh.session.v1.UploadBlobResponse.attachment:type_name -> hermesh.session.v1.AttachmentRef
+	165, // 198: hermesh.session.v1.OutboxEntry.created_at:type_name -> google.protobuf.Timestamp
+	141, // 199: hermesh.session.v1.ListOutboxResponse.entries:type_name -> hermesh.session.v1.OutboxEntry
+	26,  // 200: hermesh.session.v1.ResolvedFile.kind:type_name -> hermesh.session.v1.FileRefKind
+	145, // 201: hermesh.session.v1.ResolveFilesResponse.files:type_name -> hermesh.session.v1.ResolvedFile
+	148, // 202: hermesh.session.v1.ListFilesResponse.entries:type_name -> hermesh.session.v1.FileEntry
+	27,  // 203: hermesh.session.v1.ReadFileResponse.kind:type_name -> hermesh.session.v1.FileContentKind
+	28,  // 204: hermesh.session.v1.ReadFileResponse.now:type_name -> hermesh.session.v1.FileNow
+	54,  // 205: hermesh.session.v1.RefreshGitStatusResponse.sessions:type_name -> hermesh.session.v1.Session
+	31,  // 206: hermesh.session.v1.ModelSelection.OptionsEntry.value:type_name -> hermesh.session.v1.OptionValue
+	65,  // 207: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
+	65,  // 208: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
+	79,  // 209: hermesh.session.v1.SessionService.ListProviders:input_type -> hermesh.session.v1.ListProvidersRequest
+	81,  // 210: hermesh.session.v1.SessionService.UpsertProviderInstance:input_type -> hermesh.session.v1.UpsertProviderInstanceRequest
+	83,  // 211: hermesh.session.v1.SessionService.RemoveProviderInstance:input_type -> hermesh.session.v1.RemoveProviderInstanceRequest
+	85,  // 212: hermesh.session.v1.SessionService.StartSession:input_type -> hermesh.session.v1.StartSessionRequest
+	87,  // 213: hermesh.session.v1.SessionService.GetSession:input_type -> hermesh.session.v1.GetSessionRequest
+	89,  // 214: hermesh.session.v1.SessionService.ListSessions:input_type -> hermesh.session.v1.ListSessionsRequest
+	93,  // 215: hermesh.session.v1.SessionService.SearchSessions:input_type -> hermesh.session.v1.SearchSessionsRequest
+	95,  // 216: hermesh.session.v1.SessionService.WatchSessions:input_type -> hermesh.session.v1.WatchSessionsRequest
+	97,  // 217: hermesh.session.v1.SessionService.SubscribeSession:input_type -> hermesh.session.v1.SubscribeSessionRequest
+	98,  // 218: hermesh.session.v1.SessionService.DispatchMessage:input_type -> hermesh.session.v1.DispatchMessageRequest
+	100, // 219: hermesh.session.v1.SessionService.DeliverMessage:input_type -> hermesh.session.v1.DeliverMessageRequest
+	102, // 220: hermesh.session.v1.SessionService.InterruptSession:input_type -> hermesh.session.v1.InterruptSessionRequest
+	104, // 221: hermesh.session.v1.SessionService.StopBackgroundTask:input_type -> hermesh.session.v1.StopBackgroundTaskRequest
+	106, // 222: hermesh.session.v1.SessionService.ManageQueue:input_type -> hermesh.session.v1.ManageQueueRequest
+	108, // 223: hermesh.session.v1.SessionService.UpdateSession:input_type -> hermesh.session.v1.UpdateSessionRequest
+	110, // 224: hermesh.session.v1.SessionService.RespondRuntimeRequest:input_type -> hermesh.session.v1.RespondRuntimeRequestRequest
+	112, // 225: hermesh.session.v1.SessionService.ListCheckpoints:input_type -> hermesh.session.v1.ListCheckpointsRequest
+	114, // 226: hermesh.session.v1.SessionService.RollbackCheckpoint:input_type -> hermesh.session.v1.RollbackCheckpointRequest
+	116, // 227: hermesh.session.v1.SessionService.GetDiff:input_type -> hermesh.session.v1.GetDiffRequest
+	118, // 228: hermesh.session.v1.SessionService.ForkSession:input_type -> hermesh.session.v1.ForkSessionRequest
+	135, // 229: hermesh.session.v1.SessionService.DeleteSession:input_type -> hermesh.session.v1.DeleteSessionRequest
+	120, // 230: hermesh.session.v1.SessionService.ListImportableSessions:input_type -> hermesh.session.v1.ListImportableSessionsRequest
+	133, // 231: hermesh.session.v1.SessionService.ImportSession:input_type -> hermesh.session.v1.ImportSessionRequest
+	125, // 232: hermesh.session.v1.SessionService.ImportSessions:input_type -> hermesh.session.v1.ImportSessionsRequest
+	129, // 233: hermesh.session.v1.SessionService.GetImportJob:input_type -> hermesh.session.v1.GetImportJobRequest
+	130, // 234: hermesh.session.v1.SessionService.StopImportJob:input_type -> hermesh.session.v1.StopImportJobRequest
+	131, // 235: hermesh.session.v1.SessionService.SetAutoImport:input_type -> hermesh.session.v1.SetAutoImportRequest
+	137, // 236: hermesh.session.v1.SessionService.UploadBlob:input_type -> hermesh.session.v1.UploadBlobRequest
+	139, // 237: hermesh.session.v1.SessionService.DownloadBlob:input_type -> hermesh.session.v1.DownloadBlobRequest
+	142, // 238: hermesh.session.v1.SessionService.ListOutbox:input_type -> hermesh.session.v1.ListOutboxRequest
+	144, // 239: hermesh.session.v1.SessionService.ResolveFiles:input_type -> hermesh.session.v1.ResolveFilesRequest
+	147, // 240: hermesh.session.v1.SessionService.ListFiles:input_type -> hermesh.session.v1.ListFilesRequest
+	150, // 241: hermesh.session.v1.SessionService.ReadFile:input_type -> hermesh.session.v1.ReadFileRequest
+	152, // 242: hermesh.session.v1.SessionService.ReadFileBytes:input_type -> hermesh.session.v1.ReadFileBytesRequest
+	154, // 243: hermesh.session.v1.SessionService.RunCommand:input_type -> hermesh.session.v1.RunCommandRequest
+	156, // 244: hermesh.session.v1.SessionService.RefreshGitStatus:input_type -> hermesh.session.v1.RefreshGitStatusRequest
+	80,  // 245: hermesh.session.v1.SessionService.ListProviders:output_type -> hermesh.session.v1.ListProvidersResponse
+	82,  // 246: hermesh.session.v1.SessionService.UpsertProviderInstance:output_type -> hermesh.session.v1.UpsertProviderInstanceResponse
+	84,  // 247: hermesh.session.v1.SessionService.RemoveProviderInstance:output_type -> hermesh.session.v1.RemoveProviderInstanceResponse
+	86,  // 248: hermesh.session.v1.SessionService.StartSession:output_type -> hermesh.session.v1.StartSessionResponse
+	88,  // 249: hermesh.session.v1.SessionService.GetSession:output_type -> hermesh.session.v1.GetSessionResponse
+	90,  // 250: hermesh.session.v1.SessionService.ListSessions:output_type -> hermesh.session.v1.ListSessionsResponse
+	94,  // 251: hermesh.session.v1.SessionService.SearchSessions:output_type -> hermesh.session.v1.SearchSessionsResponse
+	96,  // 252: hermesh.session.v1.SessionService.WatchSessions:output_type -> hermesh.session.v1.WatchSessionsResponse
+	77,  // 253: hermesh.session.v1.SessionService.SubscribeSession:output_type -> hermesh.session.v1.SessionEvent
+	99,  // 254: hermesh.session.v1.SessionService.DispatchMessage:output_type -> hermesh.session.v1.DispatchMessageResponse
+	101, // 255: hermesh.session.v1.SessionService.DeliverMessage:output_type -> hermesh.session.v1.DeliverMessageResponse
+	103, // 256: hermesh.session.v1.SessionService.InterruptSession:output_type -> hermesh.session.v1.InterruptSessionResponse
+	105, // 257: hermesh.session.v1.SessionService.StopBackgroundTask:output_type -> hermesh.session.v1.StopBackgroundTaskResponse
+	107, // 258: hermesh.session.v1.SessionService.ManageQueue:output_type -> hermesh.session.v1.ManageQueueResponse
+	109, // 259: hermesh.session.v1.SessionService.UpdateSession:output_type -> hermesh.session.v1.UpdateSessionResponse
+	111, // 260: hermesh.session.v1.SessionService.RespondRuntimeRequest:output_type -> hermesh.session.v1.RespondRuntimeRequestResponse
+	113, // 261: hermesh.session.v1.SessionService.ListCheckpoints:output_type -> hermesh.session.v1.ListCheckpointsResponse
+	115, // 262: hermesh.session.v1.SessionService.RollbackCheckpoint:output_type -> hermesh.session.v1.RollbackCheckpointResponse
+	117, // 263: hermesh.session.v1.SessionService.GetDiff:output_type -> hermesh.session.v1.GetDiffResponse
+	119, // 264: hermesh.session.v1.SessionService.ForkSession:output_type -> hermesh.session.v1.ForkSessionResponse
+	136, // 265: hermesh.session.v1.SessionService.DeleteSession:output_type -> hermesh.session.v1.DeleteSessionResponse
+	123, // 266: hermesh.session.v1.SessionService.ListImportableSessions:output_type -> hermesh.session.v1.ListImportableSessionsResponse
+	134, // 267: hermesh.session.v1.SessionService.ImportSession:output_type -> hermesh.session.v1.ImportSessionResponse
+	126, // 268: hermesh.session.v1.SessionService.ImportSessions:output_type -> hermesh.session.v1.ImportSessionsResponse
+	128, // 269: hermesh.session.v1.SessionService.GetImportJob:output_type -> hermesh.session.v1.ImportJob
+	128, // 270: hermesh.session.v1.SessionService.StopImportJob:output_type -> hermesh.session.v1.ImportJob
+	132, // 271: hermesh.session.v1.SessionService.SetAutoImport:output_type -> hermesh.session.v1.SetAutoImportResponse
+	138, // 272: hermesh.session.v1.SessionService.UploadBlob:output_type -> hermesh.session.v1.UploadBlobResponse
+	140, // 273: hermesh.session.v1.SessionService.DownloadBlob:output_type -> hermesh.session.v1.DownloadBlobResponse
+	143, // 274: hermesh.session.v1.SessionService.ListOutbox:output_type -> hermesh.session.v1.ListOutboxResponse
+	146, // 275: hermesh.session.v1.SessionService.ResolveFiles:output_type -> hermesh.session.v1.ResolveFilesResponse
+	149, // 276: hermesh.session.v1.SessionService.ListFiles:output_type -> hermesh.session.v1.ListFilesResponse
+	151, // 277: hermesh.session.v1.SessionService.ReadFile:output_type -> hermesh.session.v1.ReadFileResponse
+	153, // 278: hermesh.session.v1.SessionService.ReadFileBytes:output_type -> hermesh.session.v1.ReadFileBytesResponse
+	155, // 279: hermesh.session.v1.SessionService.RunCommand:output_type -> hermesh.session.v1.RunCommandEvent
+	157, // 280: hermesh.session.v1.SessionService.RefreshGitStatus:output_type -> hermesh.session.v1.RefreshGitStatusResponse
+	245, // [245:281] is the sub-list for method output_type
+	209, // [209:245] is the sub-list for method input_type
+	209, // [209:209] is the sub-list for extension type_name
+	209, // [209:209] is the sub-list for extension extendee
+	0,   // [0:209] is the sub-list for field type_name
 }
 
 func init() { file_hermesh_session_v1_session_proto_init() }
@@ -13081,17 +14599,17 @@ func file_hermesh_session_v1_session_proto_init() {
 		(*OptionValue_StringValue)(nil),
 		(*OptionValue_BoolValue)(nil),
 	}
-	file_hermesh_session_v1_session_proto_msgTypes[30].OneofWrappers = []any{}
-	file_hermesh_session_v1_session_proto_msgTypes[46].OneofWrappers = []any{}
-	file_hermesh_session_v1_session_proto_msgTypes[55].OneofWrappers = []any{}
-	file_hermesh_session_v1_session_proto_msgTypes[68].OneofWrappers = []any{}
+	file_hermesh_session_v1_session_proto_msgTypes[31].OneofWrappers = []any{}
+	file_hermesh_session_v1_session_proto_msgTypes[47].OneofWrappers = []any{}
+	file_hermesh_session_v1_session_proto_msgTypes[56].OneofWrappers = []any{}
+	file_hermesh_session_v1_session_proto_msgTypes[69].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hermesh_session_v1_session_proto_rawDesc), len(file_hermesh_session_v1_session_proto_rawDesc)),
-			NumEnums:      27,
-			NumMessages:   118,
+			NumEnums:      29,
+			NumMessages:   134,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

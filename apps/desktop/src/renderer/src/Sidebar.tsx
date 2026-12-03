@@ -10,6 +10,7 @@ import {
 import { AgentLogo } from "@hermesh/ui";
 import { i18n } from "../../shared/i18n";
 import { UpdateReminder } from "./update";
+import { ImportReminder } from "./importReminder";
 import { sessions as sessionApi } from "./api";
 import { AppMenuButton } from "./MainWindow";
 import { DeviceIcon, Icon } from "./icons";
@@ -263,7 +264,7 @@ export function Sidebar() {
         <ListViewMenu />
       </div>
       <Sessions now={now} />
-      <UpdateReminder />
+      <UpdateReminder other={<ImportReminder />} />
       <AccountMenu />
     </aside>
   );
