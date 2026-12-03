@@ -146,7 +146,9 @@ export async function installer(
     app.isInApplicationsFolder = () => config.inApplications;
     dialog.showMessageBox = (options) => {
       state.dialogs.push(options);
-      return new Promise((resolve) => { state.respond = (response) => resolve({ response, checkboxChecked: false }); });
+      return new Promise((resolve) => {
+        state.respond = (response) => setImmediate(() => resolve({ response, checkboxChecked: false }));
+      });
     };
     app.moveToApplicationsFolder = () => {
       state.moved++;

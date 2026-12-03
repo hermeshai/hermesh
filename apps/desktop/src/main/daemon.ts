@@ -36,6 +36,13 @@ function emit() {
   }
 }
 
+function finishQuit(flow: "proceed-keep" | "proceed-stop") {
+  quitFlow = flow;
+  // Defer out of the prevented before-quit / dialog turn so Electron's macOS
+  // termination state finishes unwinding before starting the real quit.
+  setTimeout(() => app.quit(), 0);
+}
+
 /** Watches connectivity changes so daemonState stays current. */
 export function initDaemonControl(isStarted: () => boolean) {
   if (guardInstalled) return;
@@ -66,6 +73,14 @@ export function initDaemonControl(isStarted: () => boolean) {
     if (preferences().stayOnline) return;
     e.preventDefault();
     void handleQuitWithStop(false);
+  });
+
+  // On macOS, re-entering app.quit() after a prevented before-quit can close all
+  // windows while losing Electron's internal quitting flag; complete quit if so.
+  app.on("window-all-closed", () => {
+    if (quitFlow === "proceed-keep" || quitFlow === "proceed-stop") {
+      setTimeout(() => app.quit(), 0);
+    }
   });
 }
 
@@ -171,8 +186,7 @@ async function handleQuitWithStop(forceConfirm: boolean): Promise<void> {
       return;
     }
     if (response === 1) {
-      quitFlow = "proceed-keep";
-      app.quit();
+      finishQuit("proceed-keep");
       return;
     }
   }
@@ -187,21 +201,18 @@ async function handleQuitWithStop(forceConfirm: boolean): Promise<void> {
     transition = null;
     emit();
   }
-  quitFlow = "proceed-stop";
-  app.quit();
+  finishQuit("proceed-stop");
 }
 
 /** Quits the UI while keeping hermeshd running in the background. */
 export function quitKeepingDaemon() {
-  quitFlow = "proceed-keep";
-  app.quit();
+  finishQuit("proceed-keep");
 }
 
 /** Quits the app and explicitly stops the background service (even when staying online). */
 export function quitStoppingDaemon() {
   if (!daemonControlAvailable() || daemonState() === "stopped" || world.status === null) {
-    quitFlow = "proceed-stop";
-    app.quit();
+    finishQuit("proceed-stop");
     return;
   }
   if (quitFlow === "handling") return;
@@ -210,9 +221,8 @@ export function quitStoppingDaemon() {
 
 /** Relaunches the app (e.g. after changing language) without stopping hermeshd. */
 export function quitForRelaunch() {
-  quitFlow = "proceed-keep";
   app.relaunch();
-  app.quit();
+  finishQuit("proceed-keep");
 }
 
 /** Marks an upcoming quitAndInstall so before-quit leaves hermeshd running across the update. */
