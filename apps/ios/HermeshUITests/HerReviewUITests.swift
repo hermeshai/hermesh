@@ -118,7 +118,7 @@ final class HerReviewUITests: XCTestCase {
         running.name = "Her demo: running session card"; running.lifetime = .keepAlways; add(running)
         let corner = CGRect(x: card.frame.maxX - 40, y: card.frame.minY + 10, width: 28, height: 24)
         XCTAssertLessThan(luminanceRange(shot.image, corner), 0.08, "a spinner at the running card's corner")
-        XCTAssertTrue(words("1 working").exists, "Her's header says what runs in words, not with a ring")
+        XCTAssertTrue(app.buttons["her-cap-go"].label.contains("1 in progress"), "Her's capsule says what runs in words, not with a ring")
         tap("her-session-Her sample task")
         // Her sent the task in: its prompt has her face on the corner, and no name over it.
         let sender = app.descendants(matching: .any)["prompt-sender"].firstMatch
