@@ -215,7 +215,8 @@ struct HerEnvPlace: View {
                     }
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 10).frame(height: 32)
-                    .background(Palette.fill2, in: Capsule())
+                    // Solid: the conversation scrolls under this row unblurred, and must not read through it.
+                    .background(Color(.secondarySystemBackground), in: Capsule())
                 }
                 .tint(.primary)
                 .accessibilityLabel(Text(verbatim: machine.machineName))
@@ -229,7 +230,7 @@ struct HerEnvPlace: View {
                         }
                         .font(.footnote).foregroundStyle(.secondary)
                         .padding(.horizontal, 10).frame(height: 30)
-                        .background(Palette.fill, in: Capsule())
+                        .background(Color(.secondarySystemBackground), in: Capsule())
                     }
                     .tint(.primary)
                     .accessibilityIdentifier("her-elsewhere")
@@ -237,6 +238,7 @@ struct HerEnvPlace: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 18)
+            .padding(.bottom, 8)
             .sheet(isPresented: $adding) { HerAddSheet().environment(model) }
         }
     }

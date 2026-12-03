@@ -141,6 +141,12 @@ struct HerConversation: View {
                                  notice: notice, openDiagnostics: openDiagnostics)
                     }
                 }
+                // The machines over the box (docs/her-team.md §17): an inset of its own, not part of the bar, so the
+                // bar's soft edge stays on the box alone and what scrolls under this row is not blurred; and "to the
+                // end", laid out past it, keeps its place over the box.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if !archived && asking == nil && elsewhere { HerEnvPlace(machine: machine) }
+                }
                 .overlay(alignment: .bottom) {
                     if !archived {
                         HerToEnd(far: far) {
@@ -156,10 +162,7 @@ struct HerConversation: View {
                         if let asking {
                             HerApprovalPanel(chat: chat, approval: asking.approval, agent: asking.agent, waiting: asking.waiting).id(asking.approval.callID)
                         } else {
-                            VStack(spacing: 8) {
-                                if elsewhere { HerEnvPlace(machine: machine) }
-                                HerComposer(chat: chat, machine: machine, state: state, noModel: noModel)
-                            }
+                            HerComposer(chat: chat, machine: machine, state: state, noModel: noModel)
                         }
                     }
                 }
