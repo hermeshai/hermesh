@@ -3944,6 +3944,7 @@ type GitStatus struct {
 	PrNumber      uint32                 `protobuf:"varint,9,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
 	PrState       PullRequestState       `protobuf:"varint,10,opt,name=pr_state,json=prState,proto3,enum=hermesh.session.v1.PullRequestState" json:"pr_state,omitempty"`
 	RepoUrl       string                 `protobuf:"bytes,11,opt,name=repo_url,json=repoUrl,proto3" json:"repo_url,omitempty"`
+	PrTitle       string                 `protobuf:"bytes,12,opt,name=pr_title,json=prTitle,proto3" json:"pr_title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4051,6 +4052,13 @@ func (x *GitStatus) GetPrState() PullRequestState {
 func (x *GitStatus) GetRepoUrl() string {
 	if x != nil {
 		return x.RepoUrl
+	}
+	return ""
+}
+
+func (x *GitStatus) GetPrTitle() string {
+	if x != nil {
+		return x.PrTitle
 	}
 	return ""
 }
@@ -12712,6 +12720,302 @@ func (x *RefreshGitStatusResponse) GetSessions() []*Session {
 	return nil
 }
 
+type PullRequestRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Owner         string                 `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	Repo          string                 `protobuf:"bytes,3,opt,name=repo,proto3" json:"repo,omitempty"`
+	Number        uint32                 `protobuf:"varint,4,opt,name=number,proto3" json:"number,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullRequestRef) Reset() {
+	*x = PullRequestRef{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[129]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullRequestRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullRequestRef) ProtoMessage() {}
+
+func (x *PullRequestRef) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[129]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullRequestRef.ProtoReflect.Descriptor instead.
+func (*PullRequestRef) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{129}
+}
+
+func (x *PullRequestRef) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *PullRequestRef) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *PullRequestRef) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *PullRequestRef) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+type ResolvedPullRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Owner         string                 `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+	Repo          string                 `protobuf:"bytes,3,opt,name=repo,proto3" json:"repo,omitempty"`
+	Number        uint32                 `protobuf:"varint,4,opt,name=number,proto3" json:"number,omitempty"`
+	Url           string                 `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	State         PullRequestState       `protobuf:"varint,6,opt,name=state,proto3,enum=hermesh.session.v1.PullRequestState" json:"state,omitempty"`
+	Title         string                 `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
+	BaseRef       string                 `protobuf:"bytes,8,opt,name=base_ref,json=baseRef,proto3" json:"base_ref,omitempty"`
+	HeadRef       string                 `protobuf:"bytes,9,opt,name=head_ref,json=headRef,proto3" json:"head_ref,omitempty"`
+	Found         bool                   `protobuf:"varint,10,opt,name=found,proto3" json:"found,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolvedPullRequest) Reset() {
+	*x = ResolvedPullRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[130]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolvedPullRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolvedPullRequest) ProtoMessage() {}
+
+func (x *ResolvedPullRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[130]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolvedPullRequest.ProtoReflect.Descriptor instead.
+func (*ResolvedPullRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{130}
+}
+
+func (x *ResolvedPullRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ResolvedPullRequest) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *ResolvedPullRequest) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *ResolvedPullRequest) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *ResolvedPullRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ResolvedPullRequest) GetState() PullRequestState {
+	if x != nil {
+		return x.State
+	}
+	return PullRequestState_PULL_REQUEST_STATE_UNSPECIFIED
+}
+
+func (x *ResolvedPullRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ResolvedPullRequest) GetBaseRef() string {
+	if x != nil {
+		return x.BaseRef
+	}
+	return ""
+}
+
+func (x *ResolvedPullRequest) GetHeadRef() string {
+	if x != nil {
+		return x.HeadRef
+	}
+	return ""
+}
+
+func (x *ResolvedPullRequest) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
+}
+
+type ResolvePullRequestsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Refs          []*PullRequestRef      `protobuf:"bytes,3,rep,name=refs,proto3" json:"refs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolvePullRequestsRequest) Reset() {
+	*x = ResolvePullRequestsRequest{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[131]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolvePullRequestsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolvePullRequestsRequest) ProtoMessage() {}
+
+func (x *ResolvePullRequestsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[131]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolvePullRequestsRequest.ProtoReflect.Descriptor instead.
+func (*ResolvePullRequestsRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{131}
+}
+
+func (x *ResolvePullRequestsRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *ResolvePullRequestsRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ResolvePullRequestsRequest) GetRefs() []*PullRequestRef {
+	if x != nil {
+		return x.Refs
+	}
+	return nil
+}
+
+type ResolvePullRequestsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PullRequests  []*ResolvedPullRequest `protobuf:"bytes,1,rep,name=pull_requests,json=pullRequests,proto3" json:"pull_requests,omitempty"`
+	KnownHosts    []string               `protobuf:"bytes,2,rep,name=known_hosts,json=knownHosts,proto3" json:"known_hosts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolvePullRequestsResponse) Reset() {
+	*x = ResolvePullRequestsResponse{}
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[132]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolvePullRequestsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolvePullRequestsResponse) ProtoMessage() {}
+
+func (x *ResolvePullRequestsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_session_v1_session_proto_msgTypes[132]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolvePullRequestsResponse.ProtoReflect.Descriptor instead.
+func (*ResolvePullRequestsResponse) Descriptor() ([]byte, []int) {
+	return file_hermesh_session_v1_session_proto_rawDescGZIP(), []int{132}
+}
+
+func (x *ResolvePullRequestsResponse) GetPullRequests() []*ResolvedPullRequest {
+	if x != nil {
+		return x.PullRequests
+	}
+	return nil
+}
+
+func (x *ResolvePullRequestsResponse) GetKnownHosts() []string {
+	if x != nil {
+		return x.KnownHosts
+	}
+	return nil
+}
+
 var File_hermesh_session_v1_session_proto protoreflect.FileDescriptor
 
 const file_hermesh_session_v1_session_proto_rawDesc = "" +
@@ -12949,7 +13253,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x0fturn_started_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\rturnStartedAt\x12;\n" +
 	"\vquiet_since\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"quietSince\"\x90\x03\n" +
+	"quietSince\"\xab\x03\n" +
 	"\tGitStatus\x122\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1c.hermesh.session.v1.GitStateR\x05state\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x1d\n" +
@@ -12965,7 +13269,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\tpr_number\x18\t \x01(\rR\bprNumber\x12?\n" +
 	"\bpr_state\x18\n" +
 	" \x01(\x0e2$.hermesh.session.v1.PullRequestStateR\aprState\x12\x19\n" +
-	"\brepo_url\x18\v \x01(\tR\arepoUrl\"\xde\x10\n" +
+	"\brepo_url\x18\v \x01(\tR\arepoUrl\x12\x19\n" +
+	"\bpr_title\x18\f \x01(\tR\aprTitle\"\xde\x10\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
@@ -13876,7 +14181,34 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\vsession_ids\x18\x02 \x03(\tR\n" +
 	"sessionIds\"S\n" +
 	"\x18RefreshGitStatusResponse\x127\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1b.hermesh.session.v1.SessionR\bsessions*\x84\x02\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1b.hermesh.session.v1.SessionR\bsessions\"f\n" +
+	"\x0ePullRequestRef\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x12\n" +
+	"\x04repo\x18\x03 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06number\x18\x04 \x01(\rR\x06number\"\x9b\x02\n" +
+	"\x13ResolvedPullRequest\x12\x12\n" +
+	"\x04host\x18\x01 \x01(\tR\x04host\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x12\n" +
+	"\x04repo\x18\x03 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06number\x18\x04 \x01(\rR\x06number\x12\x10\n" +
+	"\x03url\x18\x05 \x01(\tR\x03url\x12:\n" +
+	"\x05state\x18\x06 \x01(\x0e2$.hermesh.session.v1.PullRequestStateR\x05state\x12\x14\n" +
+	"\x05title\x18\a \x01(\tR\x05title\x12\x19\n" +
+	"\bbase_ref\x18\b \x01(\tR\abaseRef\x12\x19\n" +
+	"\bhead_ref\x18\t \x01(\tR\aheadRef\x12\x14\n" +
+	"\x05found\x18\n" +
+	" \x01(\bR\x05found\"\x92\x01\n" +
+	"\x1aResolvePullRequestsRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x126\n" +
+	"\x04refs\x18\x03 \x03(\v2\".hermesh.session.v1.PullRequestRefR\x04refs\"\x8c\x01\n" +
+	"\x1bResolvePullRequestsResponse\x12L\n" +
+	"\rpull_requests\x18\x01 \x03(\v2'.hermesh.session.v1.ResolvedPullRequestR\fpullRequests\x12\x1f\n" +
+	"\vknown_hosts\x18\x02 \x03(\tR\n" +
+	"knownHosts*\x84\x02\n" +
 	"\rSessionStatus\x12\x1e\n" +
 	"\x1aSESSION_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SESSION_STATUS_QUEUED\x10\x01\x12\x1c\n" +
@@ -14082,7 +14414,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\rFILE_NOW_SAME\x10\x01\x12\x14\n" +
 	"\x10FILE_NOW_CHANGED\x10\x02\x12\x11\n" +
 	"\rFILE_NOW_GONE\x10\x03\x12\x14\n" +
-	"\x10FILE_NOW_UNKNOWN\x10\x042\xef\x1e\n" +
+	"\x10FILE_NOW_UNKNOWN\x10\x042\xed\x1f\n" +
 	"\x0eSessionService\x12j\n" +
 	"\rListProviders\x12(.hermesh.session.v1.ListProvidersRequest\x1a).hermesh.session.v1.ListProvidersResponse\"\x04\x88\xb5\x18\x01\x12\x85\x01\n" +
 	"\x16UpsertProviderInstance\x121.hermesh.session.v1.UpsertProviderInstanceRequest\x1a2.hermesh.session.v1.UpsertProviderInstanceResponse\"\x04\x88\xb5\x18\x02\x12\x85\x01\n" +
@@ -14123,7 +14455,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\rReadFileBytes\x12(.hermesh.session.v1.ReadFileBytesRequest\x1a).hermesh.session.v1.ReadFileBytesResponse\"\x04\x88\xb5\x18\x01\x12`\n" +
 	"\n" +
 	"RunCommand\x12%.hermesh.session.v1.RunCommandRequest\x1a#.hermesh.session.v1.RunCommandEvent\"\x04\x88\xb5\x18\x020\x01\x12s\n" +
-	"\x10RefreshGitStatus\x12+.hermesh.session.v1.RefreshGitStatusRequest\x1a,.hermesh.session.v1.RefreshGitStatusResponse\"\x04\x88\xb5\x18\x01B\xd2\x01\n" +
+	"\x10RefreshGitStatus\x12+.hermesh.session.v1.RefreshGitStatusRequest\x1a,.hermesh.session.v1.RefreshGitStatusResponse\"\x04\x88\xb5\x18\x01\x12|\n" +
+	"\x13ResolvePullRequests\x12..hermesh.session.v1.ResolvePullRequestsRequest\x1a/.hermesh.session.v1.ResolvePullRequestsResponse\"\x04\x88\xb5\x18\x01B\xd2\x01\n" +
 	"\x16com.hermesh.session.v1B\fSessionProtoP\x01Z@github.com/hermeshai/hermesh/gen/go/hermesh/session/v1;sessionv1\xa2\x02\x03HSX\xaa\x02\x12Hermesh.Session.V1\xca\x02\x12Hermesh\\Session\\V1\xe2\x02\x1eHermesh\\Session\\V1\\GPBMetadata\xea\x02\x14Hermesh::Session::V1b\x06proto3"
 
 var (
@@ -14139,7 +14472,7 @@ func file_hermesh_session_v1_session_proto_rawDescGZIP() []byte {
 }
 
 var file_hermesh_session_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 29)
-var file_hermesh_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 134)
+var file_hermesh_session_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 138)
 var file_hermesh_session_v1_session_proto_goTypes = []any{
 	(SessionStatus)(0),                     // 0: hermesh.session.v1.SessionStatus
 	(FailureKind)(0),                       // 1: hermesh.session.v1.FailureKind
@@ -14299,25 +14632,29 @@ var file_hermesh_session_v1_session_proto_goTypes = []any{
 	(*RunCommandEvent)(nil),                // 155: hermesh.session.v1.RunCommandEvent
 	(*RefreshGitStatusRequest)(nil),        // 156: hermesh.session.v1.RefreshGitStatusRequest
 	(*RefreshGitStatusResponse)(nil),       // 157: hermesh.session.v1.RefreshGitStatusResponse
-	nil,                                    // 158: hermesh.session.v1.ModelSelection.OptionsEntry
-	nil,                                    // 159: hermesh.session.v1.ProviderInstance.RedactedEnvEntry
-	nil,                                    // 160: hermesh.session.v1.ProviderInstanceConfig.EnvEntry
-	nil,                                    // 161: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
-	nil,                                    // 162: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
-	(v1.RuntimeMode)(0),                    // 163: hermesh.identity.v1.RuntimeMode
-	(v1.Workspace)(0),                      // 164: hermesh.identity.v1.Workspace
-	(*timestamppb.Timestamp)(nil),          // 165: google.protobuf.Timestamp
-	(v1.PairingKind)(0),                    // 166: hermesh.identity.v1.PairingKind
-	(*v1.Signed)(nil),                      // 167: hermesh.identity.v1.Signed
+	(*PullRequestRef)(nil),                 // 158: hermesh.session.v1.PullRequestRef
+	(*ResolvedPullRequest)(nil),            // 159: hermesh.session.v1.ResolvedPullRequest
+	(*ResolvePullRequestsRequest)(nil),     // 160: hermesh.session.v1.ResolvePullRequestsRequest
+	(*ResolvePullRequestsResponse)(nil),    // 161: hermesh.session.v1.ResolvePullRequestsResponse
+	nil,                                    // 162: hermesh.session.v1.ModelSelection.OptionsEntry
+	nil,                                    // 163: hermesh.session.v1.ProviderInstance.RedactedEnvEntry
+	nil,                                    // 164: hermesh.session.v1.ProviderInstanceConfig.EnvEntry
+	nil,                                    // 165: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
+	nil,                                    // 166: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
+	(v1.RuntimeMode)(0),                    // 167: hermesh.identity.v1.RuntimeMode
+	(v1.Workspace)(0),                      // 168: hermesh.identity.v1.Workspace
+	(*timestamppb.Timestamp)(nil),          // 169: google.protobuf.Timestamp
+	(v1.PairingKind)(0),                    // 170: hermesh.identity.v1.PairingKind
+	(*v1.Signed)(nil),                      // 171: hermesh.identity.v1.Signed
 }
 var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	1,   // 0: hermesh.session.v1.Failure.kind:type_name -> hermesh.session.v1.FailureKind
 	2,   // 1: hermesh.session.v1.Actor.kind:type_name -> hermesh.session.v1.ActorKind
-	158, // 2: hermesh.session.v1.ModelSelection.options:type_name -> hermesh.session.v1.ModelSelection.OptionsEntry
+	162, // 2: hermesh.session.v1.ModelSelection.options:type_name -> hermesh.session.v1.ModelSelection.OptionsEntry
 	4,   // 3: hermesh.session.v1.OptionDescriptor.type:type_name -> hermesh.session.v1.OptionDescriptorType
 	33,  // 4: hermesh.session.v1.OptionDescriptor.choices:type_name -> hermesh.session.v1.OptionChoice
 	31,  // 5: hermesh.session.v1.OptionDescriptor.current_value:type_name -> hermesh.session.v1.OptionValue
-	163, // 6: hermesh.session.v1.ProviderCapabilities.supported_runtime_modes:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 6: hermesh.session.v1.ProviderCapabilities.supported_runtime_modes:type_name -> hermesh.identity.v1.RuntimeMode
 	34,  // 7: hermesh.session.v1.ModelCatalogEntry.option_descriptors:type_name -> hermesh.session.v1.OptionDescriptor
 	5,   // 8: hermesh.session.v1.ProviderInstance.compatibility:type_name -> hermesh.session.v1.CompatibilityStatus
 	35,  // 9: hermesh.session.v1.ProviderInstance.capabilities:type_name -> hermesh.session.v1.ProviderCapabilities
@@ -14325,17 +14662,17 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	34,  // 11: hermesh.session.v1.ProviderInstance.workspace_options:type_name -> hermesh.session.v1.OptionDescriptor
 	37,  // 12: hermesh.session.v1.ProviderInstance.slash_commands:type_name -> hermesh.session.v1.SlashCommand
 	38,  // 13: hermesh.session.v1.ProviderInstance.skills:type_name -> hermesh.session.v1.SkillEntry
-	159, // 14: hermesh.session.v1.ProviderInstance.redacted_env:type_name -> hermesh.session.v1.ProviderInstance.RedactedEnvEntry
-	160, // 15: hermesh.session.v1.ProviderInstanceConfig.env:type_name -> hermesh.session.v1.ProviderInstanceConfig.EnvEntry
-	164, // 16: hermesh.session.v1.WorkspaceStrategy.mode:type_name -> hermesh.identity.v1.Workspace
-	165, // 17: hermesh.session.v1.Notice.at:type_name -> google.protobuf.Timestamp
+	163, // 14: hermesh.session.v1.ProviderInstance.redacted_env:type_name -> hermesh.session.v1.ProviderInstance.RedactedEnvEntry
+	164, // 15: hermesh.session.v1.ProviderInstanceConfig.env:type_name -> hermesh.session.v1.ProviderInstanceConfig.EnvEntry
+	168, // 16: hermesh.session.v1.WorkspaceStrategy.mode:type_name -> hermesh.identity.v1.Workspace
+	169, // 17: hermesh.session.v1.Notice.at:type_name -> google.protobuf.Timestamp
 	47,  // 18: hermesh.session.v1.Notice.question:type_name -> hermesh.session.v1.Question
 	1,   // 19: hermesh.session.v1.Notice.failure:type_name -> hermesh.session.v1.FailureKind
 	44,  // 20: hermesh.session.v1.Notice.diff_stat:type_name -> hermesh.session.v1.DiffStat
-	166, // 21: hermesh.session.v1.Notice.pairing_kind:type_name -> hermesh.identity.v1.PairingKind
+	170, // 21: hermesh.session.v1.Notice.pairing_kind:type_name -> hermesh.identity.v1.PairingKind
 	48,  // 22: hermesh.session.v1.Question.items:type_name -> hermesh.session.v1.QuestionItem
-	165, // 23: hermesh.session.v1.Question.asked_at:type_name -> google.protobuf.Timestamp
-	165, // 24: hermesh.session.v1.Question.expires_at:type_name -> google.protobuf.Timestamp
+	169, // 23: hermesh.session.v1.Question.asked_at:type_name -> google.protobuf.Timestamp
+	169, // 24: hermesh.session.v1.Question.expires_at:type_name -> google.protobuf.Timestamp
 	49,  // 25: hermesh.session.v1.QuestionItem.options:type_name -> hermesh.session.v1.QuestionOption
 	6,   // 26: hermesh.session.v1.QuestionResolved.resolution:type_name -> hermesh.session.v1.QuestionResolution
 	50,  // 27: hermesh.session.v1.QuestionResolved.answers:type_name -> hermesh.session.v1.Answer
@@ -14343,43 +14680,43 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	45,  // 29: hermesh.session.v1.SessionProgress.usage:type_name -> hermesh.session.v1.Usage
 	29,  // 30: hermesh.session.v1.SessionProgress.last_failure:type_name -> hermesh.session.v1.Failure
 	47,  // 31: hermesh.session.v1.SessionProgress.pending_question:type_name -> hermesh.session.v1.Question
-	165, // 32: hermesh.session.v1.SessionProgress.turn_started_at:type_name -> google.protobuf.Timestamp
-	165, // 33: hermesh.session.v1.SessionProgress.quiet_since:type_name -> google.protobuf.Timestamp
+	169, // 32: hermesh.session.v1.SessionProgress.turn_started_at:type_name -> google.protobuf.Timestamp
+	169, // 33: hermesh.session.v1.SessionProgress.quiet_since:type_name -> google.protobuf.Timestamp
 	8,   // 34: hermesh.session.v1.GitStatus.state:type_name -> hermesh.session.v1.GitState
 	9,   // 35: hermesh.session.v1.GitStatus.pr_state:type_name -> hermesh.session.v1.PullRequestState
 	0,   // 36: hermesh.session.v1.Session.status:type_name -> hermesh.session.v1.SessionStatus
 	52,  // 37: hermesh.session.v1.Session.progress:type_name -> hermesh.session.v1.SessionProgress
-	165, // 38: hermesh.session.v1.Session.created_at:type_name -> google.protobuf.Timestamp
-	165, // 39: hermesh.session.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
-	164, // 40: hermesh.session.v1.Session.workspace:type_name -> hermesh.identity.v1.Workspace
+	169, // 38: hermesh.session.v1.Session.created_at:type_name -> google.protobuf.Timestamp
+	169, // 39: hermesh.session.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
+	168, // 40: hermesh.session.v1.Session.workspace:type_name -> hermesh.identity.v1.Workspace
 	32,  // 41: hermesh.session.v1.Session.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	163, // 42: hermesh.session.v1.Session.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	163, // 43: hermesh.session.v1.Session.effective_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	163, // 44: hermesh.session.v1.Session.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 42: hermesh.session.v1.Session.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 43: hermesh.session.v1.Session.effective_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 44: hermesh.session.v1.Session.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	3,   // 45: hermesh.session.v1.Session.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
 	41,  // 46: hermesh.session.v1.Session.workspace_strategy:type_name -> hermesh.session.v1.WorkspaceStrategy
 	30,  // 47: hermesh.session.v1.Session.actor:type_name -> hermesh.session.v1.Actor
 	42,  // 48: hermesh.session.v1.Session.lineage:type_name -> hermesh.session.v1.SessionLineage
 	43,  // 49: hermesh.session.v1.Session.context_usage:type_name -> hermesh.session.v1.ContextWindowUsage
-	165, // 50: hermesh.session.v1.Session.archived_at:type_name -> google.protobuf.Timestamp
+	169, // 50: hermesh.session.v1.Session.archived_at:type_name -> google.protobuf.Timestamp
 	7,   // 51: hermesh.session.v1.Session.title_state:type_name -> hermesh.session.v1.TitleState
 	53,  // 52: hermesh.session.v1.Session.git_status:type_name -> hermesh.session.v1.GitStatus
 	55,  // 53: hermesh.session.v1.Session.imported_from:type_name -> hermesh.session.v1.ImportedFrom
-	165, // 54: hermesh.session.v1.SessionCursor.updated_at:type_name -> google.protobuf.Timestamp
-	165, // 55: hermesh.session.v1.ProviderSession.created_at:type_name -> google.protobuf.Timestamp
-	165, // 56: hermesh.session.v1.ProviderSession.updated_at:type_name -> google.protobuf.Timestamp
+	169, // 54: hermesh.session.v1.SessionCursor.updated_at:type_name -> google.protobuf.Timestamp
+	169, // 55: hermesh.session.v1.ProviderSession.created_at:type_name -> google.protobuf.Timestamp
+	169, // 56: hermesh.session.v1.ProviderSession.updated_at:type_name -> google.protobuf.Timestamp
 	12,  // 57: hermesh.session.v1.Run.status:type_name -> hermesh.session.v1.RunStatus
 	30,  // 58: hermesh.session.v1.Run.author:type_name -> hermesh.session.v1.Actor
 	59,  // 59: hermesh.session.v1.Run.attachments:type_name -> hermesh.session.v1.AttachmentRef
 	11,  // 60: hermesh.session.v1.Run.intent:type_name -> hermesh.session.v1.DispatchIntent
 	32,  // 61: hermesh.session.v1.Run.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	163, // 62: hermesh.session.v1.Run.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 62: hermesh.session.v1.Run.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	3,   // 63: hermesh.session.v1.Run.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
 	43,  // 64: hermesh.session.v1.Run.usage:type_name -> hermesh.session.v1.ContextWindowUsage
 	29,  // 65: hermesh.session.v1.Run.failure:type_name -> hermesh.session.v1.Failure
-	165, // 66: hermesh.session.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	165, // 67: hermesh.session.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	165, // 68: hermesh.session.v1.Run.completed_at:type_name -> google.protobuf.Timestamp
+	169, // 66: hermesh.session.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	169, // 67: hermesh.session.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	169, // 68: hermesh.session.v1.Run.completed_at:type_name -> google.protobuf.Timestamp
 	58,  // 69: hermesh.session.v1.Run.quotes:type_name -> hermesh.session.v1.MessageQuote
 	48,  // 70: hermesh.session.v1.UserInputPayload.questions:type_name -> hermesh.session.v1.QuestionItem
 	59,  // 71: hermesh.session.v1.QuestionAnswer.attachments:type_name -> hermesh.session.v1.AttachmentRef
@@ -14391,12 +14728,12 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	63,  // 77: hermesh.session.v1.RuntimeRequest.plan_review:type_name -> hermesh.session.v1.PlanReviewPayload
 	64,  // 78: hermesh.session.v1.RuntimeRequest.secret_input:type_name -> hermesh.session.v1.SecretInputPayload
 	16,  // 79: hermesh.session.v1.RuntimeRequest.resolved_decision:type_name -> hermesh.session.v1.ApprovalDecision
-	161, // 80: hermesh.session.v1.RuntimeRequest.resolved_answers:type_name -> hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
+	165, // 80: hermesh.session.v1.RuntimeRequest.resolved_answers:type_name -> hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry
 	6,   // 81: hermesh.session.v1.RuntimeRequest.question_resolution:type_name -> hermesh.session.v1.QuestionResolution
 	30,  // 82: hermesh.session.v1.RuntimeRequest.resolved_by:type_name -> hermesh.session.v1.Actor
-	165, // 83: hermesh.session.v1.RuntimeRequest.expires_at:type_name -> google.protobuf.Timestamp
-	165, // 84: hermesh.session.v1.RuntimeRequest.created_at:type_name -> google.protobuf.Timestamp
-	165, // 85: hermesh.session.v1.RuntimeRequest.resolved_at:type_name -> google.protobuf.Timestamp
+	169, // 83: hermesh.session.v1.RuntimeRequest.expires_at:type_name -> google.protobuf.Timestamp
+	169, // 84: hermesh.session.v1.RuntimeRequest.created_at:type_name -> google.protobuf.Timestamp
+	169, // 85: hermesh.session.v1.RuntimeRequest.resolved_at:type_name -> google.protobuf.Timestamp
 	17,  // 86: hermesh.session.v1.TurnItem.kind:type_name -> hermesh.session.v1.TurnItemKind
 	30,  // 87: hermesh.session.v1.TurnItem.actor:type_name -> hermesh.session.v1.Actor
 	59,  // 88: hermesh.session.v1.TurnItem.attachments:type_name -> hermesh.session.v1.AttachmentRef
@@ -14404,30 +14741,30 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	32,  // 90: hermesh.session.v1.TurnItem.from_selection:type_name -> hermesh.session.v1.ModelSelection
 	32,  // 91: hermesh.session.v1.TurnItem.to_selection:type_name -> hermesh.session.v1.ModelSelection
 	29,  // 92: hermesh.session.v1.TurnItem.failure:type_name -> hermesh.session.v1.Failure
-	165, // 93: hermesh.session.v1.TurnItem.created_at:type_name -> google.protobuf.Timestamp
-	165, // 94: hermesh.session.v1.TurnItem.updated_at:type_name -> google.protobuf.Timestamp
+	169, // 93: hermesh.session.v1.TurnItem.created_at:type_name -> google.protobuf.Timestamp
+	169, // 94: hermesh.session.v1.TurnItem.updated_at:type_name -> google.protobuf.Timestamp
 	69,  // 95: hermesh.session.v1.TurnItem.workspace:type_name -> hermesh.session.v1.WorkspaceStep
 	58,  // 96: hermesh.session.v1.TurnItem.quotes:type_name -> hermesh.session.v1.MessageQuote
-	164, // 97: hermesh.session.v1.WorkspaceStep.mode:type_name -> hermesh.identity.v1.Workspace
+	168, // 97: hermesh.session.v1.WorkspaceStep.mode:type_name -> hermesh.identity.v1.Workspace
 	18,  // 98: hermesh.session.v1.WorkspaceStep.action:type_name -> hermesh.session.v1.WorkspaceAction
 	45,  // 99: hermesh.session.v1.TurnCompleted.usage:type_name -> hermesh.session.v1.Usage
 	44,  // 100: hermesh.session.v1.TurnCompleted.diff_stat:type_name -> hermesh.session.v1.DiffStat
 	29,  // 101: hermesh.session.v1.TurnCompleted.failure:type_name -> hermesh.session.v1.Failure
 	29,  // 102: hermesh.session.v1.ErrorEvent.failure:type_name -> hermesh.session.v1.Failure
 	74,  // 103: hermesh.session.v1.Checkpoint.files:type_name -> hermesh.session.v1.CheckpointFile
-	165, // 104: hermesh.session.v1.Checkpoint.created_at:type_name -> google.protobuf.Timestamp
+	169, // 104: hermesh.session.v1.Checkpoint.created_at:type_name -> google.protobuf.Timestamp
 	19,  // 105: hermesh.session.v1.BackgroundTask.kind:type_name -> hermesh.session.v1.BackgroundTaskKind
 	20,  // 106: hermesh.session.v1.BackgroundTask.status:type_name -> hermesh.session.v1.BackgroundTaskStatus
 	21,  // 107: hermesh.session.v1.BackgroundTask.stop_scope:type_name -> hermesh.session.v1.BackgroundTaskStopScope
-	165, // 108: hermesh.session.v1.BackgroundTask.started_at:type_name -> google.protobuf.Timestamp
-	165, // 109: hermesh.session.v1.BackgroundTask.updated_at:type_name -> google.protobuf.Timestamp
-	165, // 110: hermesh.session.v1.BackgroundTask.completed_at:type_name -> google.protobuf.Timestamp
+	169, // 108: hermesh.session.v1.BackgroundTask.started_at:type_name -> google.protobuf.Timestamp
+	169, // 109: hermesh.session.v1.BackgroundTask.updated_at:type_name -> google.protobuf.Timestamp
+	169, // 110: hermesh.session.v1.BackgroundTask.completed_at:type_name -> google.protobuf.Timestamp
 	54,  // 111: hermesh.session.v1.SessionEvent.session:type_name -> hermesh.session.v1.Session
 	60,  // 112: hermesh.session.v1.SessionEvent.run:type_name -> hermesh.session.v1.Run
 	68,  // 113: hermesh.session.v1.SessionEvent.item:type_name -> hermesh.session.v1.TurnItem
 	66,  // 114: hermesh.session.v1.SessionEvent.request:type_name -> hermesh.session.v1.RuntimeRequest
 	75,  // 115: hermesh.session.v1.SessionEvent.checkpoint:type_name -> hermesh.session.v1.Checkpoint
-	165, // 116: hermesh.session.v1.SessionEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	169, // 116: hermesh.session.v1.SessionEvent.occurred_at:type_name -> google.protobuf.Timestamp
 	76,  // 117: hermesh.session.v1.SessionEvent.background_task:type_name -> hermesh.session.v1.BackgroundTask
 	54,  // 118: hermesh.session.v1.SessionProjection.session:type_name -> hermesh.session.v1.Session
 	60,  // 119: hermesh.session.v1.SessionProjection.runs:type_name -> hermesh.session.v1.Run
@@ -14437,11 +14774,11 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	57,  // 123: hermesh.session.v1.SessionProjection.provider_sessions:type_name -> hermesh.session.v1.ProviderSession
 	76,  // 124: hermesh.session.v1.SessionProjection.background_tasks:type_name -> hermesh.session.v1.BackgroundTask
 	39,  // 125: hermesh.session.v1.ListProvidersResponse.providers:type_name -> hermesh.session.v1.ProviderInstance
-	163, // 126: hermesh.session.v1.ListProvidersResponse.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 126: hermesh.session.v1.ListProvidersResponse.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	40,  // 127: hermesh.session.v1.UpsertProviderInstanceRequest.config:type_name -> hermesh.session.v1.ProviderInstanceConfig
 	39,  // 128: hermesh.session.v1.UpsertProviderInstanceResponse.provider:type_name -> hermesh.session.v1.ProviderInstance
 	32,  // 129: hermesh.session.v1.StartSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	163, // 130: hermesh.session.v1.StartSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 130: hermesh.session.v1.StartSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	3,   // 131: hermesh.session.v1.StartSessionRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
 	41,  // 132: hermesh.session.v1.StartSessionRequest.workspace:type_name -> hermesh.session.v1.WorkspaceStrategy
 	59,  // 133: hermesh.session.v1.StartSessionRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
@@ -14449,26 +14786,26 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	60,  // 135: hermesh.session.v1.StartSessionResponse.initial_run:type_name -> hermesh.session.v1.Run
 	78,  // 136: hermesh.session.v1.GetSessionResponse.projection:type_name -> hermesh.session.v1.SessionProjection
 	0,   // 137: hermesh.session.v1.ListSessionsRequest.status:type_name -> hermesh.session.v1.SessionStatus
-	165, // 138: hermesh.session.v1.ListSessionsRequest.since:type_name -> google.protobuf.Timestamp
+	169, // 138: hermesh.session.v1.ListSessionsRequest.since:type_name -> google.protobuf.Timestamp
 	56,  // 139: hermesh.session.v1.ListSessionsRequest.before:type_name -> hermesh.session.v1.SessionCursor
 	10,  // 140: hermesh.session.v1.ListSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
 	54,  // 141: hermesh.session.v1.ListSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
 	56,  // 142: hermesh.session.v1.ListSessionsResponse.next:type_name -> hermesh.session.v1.SessionCursor
 	54,  // 143: hermesh.session.v1.SessionSearchHit.session:type_name -> hermesh.session.v1.Session
 	91,  // 144: hermesh.session.v1.SessionSearchHit.matches:type_name -> hermesh.session.v1.SessionSearchMatch
-	165, // 145: hermesh.session.v1.SearchSessionsRequest.since:type_name -> google.protobuf.Timestamp
+	169, // 145: hermesh.session.v1.SearchSessionsRequest.since:type_name -> google.protobuf.Timestamp
 	92,  // 146: hermesh.session.v1.SearchSessionsResponse.hits:type_name -> hermesh.session.v1.SessionSearchHit
 	10,  // 147: hermesh.session.v1.WatchSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
 	54,  // 148: hermesh.session.v1.WatchSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
 	59,  // 149: hermesh.session.v1.DispatchMessageRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
 	11,  // 150: hermesh.session.v1.DispatchMessageRequest.intent:type_name -> hermesh.session.v1.DispatchIntent
 	32,  // 151: hermesh.session.v1.DispatchMessageRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	163, // 152: hermesh.session.v1.DispatchMessageRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 152: hermesh.session.v1.DispatchMessageRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	3,   // 153: hermesh.session.v1.DispatchMessageRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
 	58,  // 154: hermesh.session.v1.DispatchMessageRequest.quotes:type_name -> hermesh.session.v1.MessageQuote
 	54,  // 155: hermesh.session.v1.DispatchMessageResponse.session:type_name -> hermesh.session.v1.Session
 	60,  // 156: hermesh.session.v1.DispatchMessageResponse.run:type_name -> hermesh.session.v1.Run
-	167, // 157: hermesh.session.v1.DeliverMessageRequest.message:type_name -> hermesh.identity.v1.Signed
+	171, // 157: hermesh.session.v1.DeliverMessageRequest.message:type_name -> hermesh.identity.v1.Signed
 	59,  // 158: hermesh.session.v1.DeliverMessageRequest.attachments:type_name -> hermesh.session.v1.AttachmentRef
 	54,  // 159: hermesh.session.v1.DeliverMessageResponse.session:type_name -> hermesh.session.v1.Session
 	54,  // 160: hermesh.session.v1.InterruptSessionResponse.session:type_name -> hermesh.session.v1.Session
@@ -14479,11 +14816,11 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	54,  // 165: hermesh.session.v1.ManageQueueResponse.session:type_name -> hermesh.session.v1.Session
 	60,  // 166: hermesh.session.v1.ManageQueueResponse.queued_runs:type_name -> hermesh.session.v1.Run
 	32,  // 167: hermesh.session.v1.UpdateSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	163, // 168: hermesh.session.v1.UpdateSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	167, // 168: hermesh.session.v1.UpdateSessionRequest.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	3,   // 169: hermesh.session.v1.UpdateSessionRequest.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
 	54,  // 170: hermesh.session.v1.UpdateSessionResponse.session:type_name -> hermesh.session.v1.Session
 	16,  // 171: hermesh.session.v1.RespondRuntimeRequestRequest.decision:type_name -> hermesh.session.v1.ApprovalDecision
-	162, // 172: hermesh.session.v1.RespondRuntimeRequestRequest.answers:type_name -> hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
+	166, // 172: hermesh.session.v1.RespondRuntimeRequestRequest.answers:type_name -> hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry
 	54,  // 173: hermesh.session.v1.RespondRuntimeRequestResponse.session:type_name -> hermesh.session.v1.Session
 	66,  // 174: hermesh.session.v1.RespondRuntimeRequestResponse.request:type_name -> hermesh.session.v1.RuntimeRequest
 	75,  // 175: hermesh.session.v1.ListCheckpointsResponse.checkpoints:type_name -> hermesh.session.v1.Checkpoint
@@ -14496,8 +14833,8 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	32,  // 182: hermesh.session.v1.ForkSessionRequest.model_selection:type_name -> hermesh.session.v1.ModelSelection
 	54,  // 183: hermesh.session.v1.ForkSessionResponse.session:type_name -> hermesh.session.v1.Session
 	24,  // 184: hermesh.session.v1.ListImportableSessionsRequest.window:type_name -> hermesh.session.v1.ImportWindow
-	165, // 185: hermesh.session.v1.ImportableSession.updated_at:type_name -> google.protobuf.Timestamp
-	165, // 186: hermesh.session.v1.ImportableFolder.updated_at:type_name -> google.protobuf.Timestamp
+	169, // 185: hermesh.session.v1.ImportableSession.updated_at:type_name -> google.protobuf.Timestamp
+	169, // 186: hermesh.session.v1.ImportableFolder.updated_at:type_name -> google.protobuf.Timestamp
 	121, // 187: hermesh.session.v1.ImportableFolder.sessions:type_name -> hermesh.session.v1.ImportableSession
 	121, // 188: hermesh.session.v1.ListImportableSessionsResponse.sessions:type_name -> hermesh.session.v1.ImportableSession
 	122, // 189: hermesh.session.v1.ListImportableSessionsResponse.folders:type_name -> hermesh.session.v1.ImportableFolder
@@ -14506,10 +14843,10 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	128, // 192: hermesh.session.v1.ImportSessionsResponse.job:type_name -> hermesh.session.v1.ImportJob
 	25,  // 193: hermesh.session.v1.ImportStatus.state:type_name -> hermesh.session.v1.ImportState
 	127, // 194: hermesh.session.v1.ImportJob.items:type_name -> hermesh.session.v1.ImportStatus
-	165, // 195: hermesh.session.v1.ImportJob.started_at:type_name -> google.protobuf.Timestamp
+	169, // 195: hermesh.session.v1.ImportJob.started_at:type_name -> google.protobuf.Timestamp
 	54,  // 196: hermesh.session.v1.ImportSessionResponse.session:type_name -> hermesh.session.v1.Session
 	59,  // 197: hermesh.session.v1.UploadBlobResponse.attachment:type_name -> hermesh.session.v1.AttachmentRef
-	165, // 198: hermesh.session.v1.OutboxEntry.created_at:type_name -> google.protobuf.Timestamp
+	169, // 198: hermesh.session.v1.OutboxEntry.created_at:type_name -> google.protobuf.Timestamp
 	141, // 199: hermesh.session.v1.ListOutboxResponse.entries:type_name -> hermesh.session.v1.OutboxEntry
 	26,  // 200: hermesh.session.v1.ResolvedFile.kind:type_name -> hermesh.session.v1.FileRefKind
 	145, // 201: hermesh.session.v1.ResolveFilesResponse.files:type_name -> hermesh.session.v1.ResolvedFile
@@ -14517,86 +14854,91 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	27,  // 203: hermesh.session.v1.ReadFileResponse.kind:type_name -> hermesh.session.v1.FileContentKind
 	28,  // 204: hermesh.session.v1.ReadFileResponse.now:type_name -> hermesh.session.v1.FileNow
 	54,  // 205: hermesh.session.v1.RefreshGitStatusResponse.sessions:type_name -> hermesh.session.v1.Session
-	31,  // 206: hermesh.session.v1.ModelSelection.OptionsEntry.value:type_name -> hermesh.session.v1.OptionValue
-	65,  // 207: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
-	65,  // 208: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
-	79,  // 209: hermesh.session.v1.SessionService.ListProviders:input_type -> hermesh.session.v1.ListProvidersRequest
-	81,  // 210: hermesh.session.v1.SessionService.UpsertProviderInstance:input_type -> hermesh.session.v1.UpsertProviderInstanceRequest
-	83,  // 211: hermesh.session.v1.SessionService.RemoveProviderInstance:input_type -> hermesh.session.v1.RemoveProviderInstanceRequest
-	85,  // 212: hermesh.session.v1.SessionService.StartSession:input_type -> hermesh.session.v1.StartSessionRequest
-	87,  // 213: hermesh.session.v1.SessionService.GetSession:input_type -> hermesh.session.v1.GetSessionRequest
-	89,  // 214: hermesh.session.v1.SessionService.ListSessions:input_type -> hermesh.session.v1.ListSessionsRequest
-	93,  // 215: hermesh.session.v1.SessionService.SearchSessions:input_type -> hermesh.session.v1.SearchSessionsRequest
-	95,  // 216: hermesh.session.v1.SessionService.WatchSessions:input_type -> hermesh.session.v1.WatchSessionsRequest
-	97,  // 217: hermesh.session.v1.SessionService.SubscribeSession:input_type -> hermesh.session.v1.SubscribeSessionRequest
-	98,  // 218: hermesh.session.v1.SessionService.DispatchMessage:input_type -> hermesh.session.v1.DispatchMessageRequest
-	100, // 219: hermesh.session.v1.SessionService.DeliverMessage:input_type -> hermesh.session.v1.DeliverMessageRequest
-	102, // 220: hermesh.session.v1.SessionService.InterruptSession:input_type -> hermesh.session.v1.InterruptSessionRequest
-	104, // 221: hermesh.session.v1.SessionService.StopBackgroundTask:input_type -> hermesh.session.v1.StopBackgroundTaskRequest
-	106, // 222: hermesh.session.v1.SessionService.ManageQueue:input_type -> hermesh.session.v1.ManageQueueRequest
-	108, // 223: hermesh.session.v1.SessionService.UpdateSession:input_type -> hermesh.session.v1.UpdateSessionRequest
-	110, // 224: hermesh.session.v1.SessionService.RespondRuntimeRequest:input_type -> hermesh.session.v1.RespondRuntimeRequestRequest
-	112, // 225: hermesh.session.v1.SessionService.ListCheckpoints:input_type -> hermesh.session.v1.ListCheckpointsRequest
-	114, // 226: hermesh.session.v1.SessionService.RollbackCheckpoint:input_type -> hermesh.session.v1.RollbackCheckpointRequest
-	116, // 227: hermesh.session.v1.SessionService.GetDiff:input_type -> hermesh.session.v1.GetDiffRequest
-	118, // 228: hermesh.session.v1.SessionService.ForkSession:input_type -> hermesh.session.v1.ForkSessionRequest
-	135, // 229: hermesh.session.v1.SessionService.DeleteSession:input_type -> hermesh.session.v1.DeleteSessionRequest
-	120, // 230: hermesh.session.v1.SessionService.ListImportableSessions:input_type -> hermesh.session.v1.ListImportableSessionsRequest
-	133, // 231: hermesh.session.v1.SessionService.ImportSession:input_type -> hermesh.session.v1.ImportSessionRequest
-	125, // 232: hermesh.session.v1.SessionService.ImportSessions:input_type -> hermesh.session.v1.ImportSessionsRequest
-	129, // 233: hermesh.session.v1.SessionService.GetImportJob:input_type -> hermesh.session.v1.GetImportJobRequest
-	130, // 234: hermesh.session.v1.SessionService.StopImportJob:input_type -> hermesh.session.v1.StopImportJobRequest
-	131, // 235: hermesh.session.v1.SessionService.SetAutoImport:input_type -> hermesh.session.v1.SetAutoImportRequest
-	137, // 236: hermesh.session.v1.SessionService.UploadBlob:input_type -> hermesh.session.v1.UploadBlobRequest
-	139, // 237: hermesh.session.v1.SessionService.DownloadBlob:input_type -> hermesh.session.v1.DownloadBlobRequest
-	142, // 238: hermesh.session.v1.SessionService.ListOutbox:input_type -> hermesh.session.v1.ListOutboxRequest
-	144, // 239: hermesh.session.v1.SessionService.ResolveFiles:input_type -> hermesh.session.v1.ResolveFilesRequest
-	147, // 240: hermesh.session.v1.SessionService.ListFiles:input_type -> hermesh.session.v1.ListFilesRequest
-	150, // 241: hermesh.session.v1.SessionService.ReadFile:input_type -> hermesh.session.v1.ReadFileRequest
-	152, // 242: hermesh.session.v1.SessionService.ReadFileBytes:input_type -> hermesh.session.v1.ReadFileBytesRequest
-	154, // 243: hermesh.session.v1.SessionService.RunCommand:input_type -> hermesh.session.v1.RunCommandRequest
-	156, // 244: hermesh.session.v1.SessionService.RefreshGitStatus:input_type -> hermesh.session.v1.RefreshGitStatusRequest
-	80,  // 245: hermesh.session.v1.SessionService.ListProviders:output_type -> hermesh.session.v1.ListProvidersResponse
-	82,  // 246: hermesh.session.v1.SessionService.UpsertProviderInstance:output_type -> hermesh.session.v1.UpsertProviderInstanceResponse
-	84,  // 247: hermesh.session.v1.SessionService.RemoveProviderInstance:output_type -> hermesh.session.v1.RemoveProviderInstanceResponse
-	86,  // 248: hermesh.session.v1.SessionService.StartSession:output_type -> hermesh.session.v1.StartSessionResponse
-	88,  // 249: hermesh.session.v1.SessionService.GetSession:output_type -> hermesh.session.v1.GetSessionResponse
-	90,  // 250: hermesh.session.v1.SessionService.ListSessions:output_type -> hermesh.session.v1.ListSessionsResponse
-	94,  // 251: hermesh.session.v1.SessionService.SearchSessions:output_type -> hermesh.session.v1.SearchSessionsResponse
-	96,  // 252: hermesh.session.v1.SessionService.WatchSessions:output_type -> hermesh.session.v1.WatchSessionsResponse
-	77,  // 253: hermesh.session.v1.SessionService.SubscribeSession:output_type -> hermesh.session.v1.SessionEvent
-	99,  // 254: hermesh.session.v1.SessionService.DispatchMessage:output_type -> hermesh.session.v1.DispatchMessageResponse
-	101, // 255: hermesh.session.v1.SessionService.DeliverMessage:output_type -> hermesh.session.v1.DeliverMessageResponse
-	103, // 256: hermesh.session.v1.SessionService.InterruptSession:output_type -> hermesh.session.v1.InterruptSessionResponse
-	105, // 257: hermesh.session.v1.SessionService.StopBackgroundTask:output_type -> hermesh.session.v1.StopBackgroundTaskResponse
-	107, // 258: hermesh.session.v1.SessionService.ManageQueue:output_type -> hermesh.session.v1.ManageQueueResponse
-	109, // 259: hermesh.session.v1.SessionService.UpdateSession:output_type -> hermesh.session.v1.UpdateSessionResponse
-	111, // 260: hermesh.session.v1.SessionService.RespondRuntimeRequest:output_type -> hermesh.session.v1.RespondRuntimeRequestResponse
-	113, // 261: hermesh.session.v1.SessionService.ListCheckpoints:output_type -> hermesh.session.v1.ListCheckpointsResponse
-	115, // 262: hermesh.session.v1.SessionService.RollbackCheckpoint:output_type -> hermesh.session.v1.RollbackCheckpointResponse
-	117, // 263: hermesh.session.v1.SessionService.GetDiff:output_type -> hermesh.session.v1.GetDiffResponse
-	119, // 264: hermesh.session.v1.SessionService.ForkSession:output_type -> hermesh.session.v1.ForkSessionResponse
-	136, // 265: hermesh.session.v1.SessionService.DeleteSession:output_type -> hermesh.session.v1.DeleteSessionResponse
-	123, // 266: hermesh.session.v1.SessionService.ListImportableSessions:output_type -> hermesh.session.v1.ListImportableSessionsResponse
-	134, // 267: hermesh.session.v1.SessionService.ImportSession:output_type -> hermesh.session.v1.ImportSessionResponse
-	126, // 268: hermesh.session.v1.SessionService.ImportSessions:output_type -> hermesh.session.v1.ImportSessionsResponse
-	128, // 269: hermesh.session.v1.SessionService.GetImportJob:output_type -> hermesh.session.v1.ImportJob
-	128, // 270: hermesh.session.v1.SessionService.StopImportJob:output_type -> hermesh.session.v1.ImportJob
-	132, // 271: hermesh.session.v1.SessionService.SetAutoImport:output_type -> hermesh.session.v1.SetAutoImportResponse
-	138, // 272: hermesh.session.v1.SessionService.UploadBlob:output_type -> hermesh.session.v1.UploadBlobResponse
-	140, // 273: hermesh.session.v1.SessionService.DownloadBlob:output_type -> hermesh.session.v1.DownloadBlobResponse
-	143, // 274: hermesh.session.v1.SessionService.ListOutbox:output_type -> hermesh.session.v1.ListOutboxResponse
-	146, // 275: hermesh.session.v1.SessionService.ResolveFiles:output_type -> hermesh.session.v1.ResolveFilesResponse
-	149, // 276: hermesh.session.v1.SessionService.ListFiles:output_type -> hermesh.session.v1.ListFilesResponse
-	151, // 277: hermesh.session.v1.SessionService.ReadFile:output_type -> hermesh.session.v1.ReadFileResponse
-	153, // 278: hermesh.session.v1.SessionService.ReadFileBytes:output_type -> hermesh.session.v1.ReadFileBytesResponse
-	155, // 279: hermesh.session.v1.SessionService.RunCommand:output_type -> hermesh.session.v1.RunCommandEvent
-	157, // 280: hermesh.session.v1.SessionService.RefreshGitStatus:output_type -> hermesh.session.v1.RefreshGitStatusResponse
-	245, // [245:281] is the sub-list for method output_type
-	209, // [209:245] is the sub-list for method input_type
-	209, // [209:209] is the sub-list for extension type_name
-	209, // [209:209] is the sub-list for extension extendee
-	0,   // [0:209] is the sub-list for field type_name
+	9,   // 206: hermesh.session.v1.ResolvedPullRequest.state:type_name -> hermesh.session.v1.PullRequestState
+	158, // 207: hermesh.session.v1.ResolvePullRequestsRequest.refs:type_name -> hermesh.session.v1.PullRequestRef
+	159, // 208: hermesh.session.v1.ResolvePullRequestsResponse.pull_requests:type_name -> hermesh.session.v1.ResolvedPullRequest
+	31,  // 209: hermesh.session.v1.ModelSelection.OptionsEntry.value:type_name -> hermesh.session.v1.OptionValue
+	65,  // 210: hermesh.session.v1.RuntimeRequest.ResolvedAnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
+	65,  // 211: hermesh.session.v1.RespondRuntimeRequestRequest.AnswersEntry.value:type_name -> hermesh.session.v1.QuestionAnswer
+	79,  // 212: hermesh.session.v1.SessionService.ListProviders:input_type -> hermesh.session.v1.ListProvidersRequest
+	81,  // 213: hermesh.session.v1.SessionService.UpsertProviderInstance:input_type -> hermesh.session.v1.UpsertProviderInstanceRequest
+	83,  // 214: hermesh.session.v1.SessionService.RemoveProviderInstance:input_type -> hermesh.session.v1.RemoveProviderInstanceRequest
+	85,  // 215: hermesh.session.v1.SessionService.StartSession:input_type -> hermesh.session.v1.StartSessionRequest
+	87,  // 216: hermesh.session.v1.SessionService.GetSession:input_type -> hermesh.session.v1.GetSessionRequest
+	89,  // 217: hermesh.session.v1.SessionService.ListSessions:input_type -> hermesh.session.v1.ListSessionsRequest
+	93,  // 218: hermesh.session.v1.SessionService.SearchSessions:input_type -> hermesh.session.v1.SearchSessionsRequest
+	95,  // 219: hermesh.session.v1.SessionService.WatchSessions:input_type -> hermesh.session.v1.WatchSessionsRequest
+	97,  // 220: hermesh.session.v1.SessionService.SubscribeSession:input_type -> hermesh.session.v1.SubscribeSessionRequest
+	98,  // 221: hermesh.session.v1.SessionService.DispatchMessage:input_type -> hermesh.session.v1.DispatchMessageRequest
+	100, // 222: hermesh.session.v1.SessionService.DeliverMessage:input_type -> hermesh.session.v1.DeliverMessageRequest
+	102, // 223: hermesh.session.v1.SessionService.InterruptSession:input_type -> hermesh.session.v1.InterruptSessionRequest
+	104, // 224: hermesh.session.v1.SessionService.StopBackgroundTask:input_type -> hermesh.session.v1.StopBackgroundTaskRequest
+	106, // 225: hermesh.session.v1.SessionService.ManageQueue:input_type -> hermesh.session.v1.ManageQueueRequest
+	108, // 226: hermesh.session.v1.SessionService.UpdateSession:input_type -> hermesh.session.v1.UpdateSessionRequest
+	110, // 227: hermesh.session.v1.SessionService.RespondRuntimeRequest:input_type -> hermesh.session.v1.RespondRuntimeRequestRequest
+	112, // 228: hermesh.session.v1.SessionService.ListCheckpoints:input_type -> hermesh.session.v1.ListCheckpointsRequest
+	114, // 229: hermesh.session.v1.SessionService.RollbackCheckpoint:input_type -> hermesh.session.v1.RollbackCheckpointRequest
+	116, // 230: hermesh.session.v1.SessionService.GetDiff:input_type -> hermesh.session.v1.GetDiffRequest
+	118, // 231: hermesh.session.v1.SessionService.ForkSession:input_type -> hermesh.session.v1.ForkSessionRequest
+	135, // 232: hermesh.session.v1.SessionService.DeleteSession:input_type -> hermesh.session.v1.DeleteSessionRequest
+	120, // 233: hermesh.session.v1.SessionService.ListImportableSessions:input_type -> hermesh.session.v1.ListImportableSessionsRequest
+	133, // 234: hermesh.session.v1.SessionService.ImportSession:input_type -> hermesh.session.v1.ImportSessionRequest
+	125, // 235: hermesh.session.v1.SessionService.ImportSessions:input_type -> hermesh.session.v1.ImportSessionsRequest
+	129, // 236: hermesh.session.v1.SessionService.GetImportJob:input_type -> hermesh.session.v1.GetImportJobRequest
+	130, // 237: hermesh.session.v1.SessionService.StopImportJob:input_type -> hermesh.session.v1.StopImportJobRequest
+	131, // 238: hermesh.session.v1.SessionService.SetAutoImport:input_type -> hermesh.session.v1.SetAutoImportRequest
+	137, // 239: hermesh.session.v1.SessionService.UploadBlob:input_type -> hermesh.session.v1.UploadBlobRequest
+	139, // 240: hermesh.session.v1.SessionService.DownloadBlob:input_type -> hermesh.session.v1.DownloadBlobRequest
+	142, // 241: hermesh.session.v1.SessionService.ListOutbox:input_type -> hermesh.session.v1.ListOutboxRequest
+	144, // 242: hermesh.session.v1.SessionService.ResolveFiles:input_type -> hermesh.session.v1.ResolveFilesRequest
+	147, // 243: hermesh.session.v1.SessionService.ListFiles:input_type -> hermesh.session.v1.ListFilesRequest
+	150, // 244: hermesh.session.v1.SessionService.ReadFile:input_type -> hermesh.session.v1.ReadFileRequest
+	152, // 245: hermesh.session.v1.SessionService.ReadFileBytes:input_type -> hermesh.session.v1.ReadFileBytesRequest
+	154, // 246: hermesh.session.v1.SessionService.RunCommand:input_type -> hermesh.session.v1.RunCommandRequest
+	156, // 247: hermesh.session.v1.SessionService.RefreshGitStatus:input_type -> hermesh.session.v1.RefreshGitStatusRequest
+	160, // 248: hermesh.session.v1.SessionService.ResolvePullRequests:input_type -> hermesh.session.v1.ResolvePullRequestsRequest
+	80,  // 249: hermesh.session.v1.SessionService.ListProviders:output_type -> hermesh.session.v1.ListProvidersResponse
+	82,  // 250: hermesh.session.v1.SessionService.UpsertProviderInstance:output_type -> hermesh.session.v1.UpsertProviderInstanceResponse
+	84,  // 251: hermesh.session.v1.SessionService.RemoveProviderInstance:output_type -> hermesh.session.v1.RemoveProviderInstanceResponse
+	86,  // 252: hermesh.session.v1.SessionService.StartSession:output_type -> hermesh.session.v1.StartSessionResponse
+	88,  // 253: hermesh.session.v1.SessionService.GetSession:output_type -> hermesh.session.v1.GetSessionResponse
+	90,  // 254: hermesh.session.v1.SessionService.ListSessions:output_type -> hermesh.session.v1.ListSessionsResponse
+	94,  // 255: hermesh.session.v1.SessionService.SearchSessions:output_type -> hermesh.session.v1.SearchSessionsResponse
+	96,  // 256: hermesh.session.v1.SessionService.WatchSessions:output_type -> hermesh.session.v1.WatchSessionsResponse
+	77,  // 257: hermesh.session.v1.SessionService.SubscribeSession:output_type -> hermesh.session.v1.SessionEvent
+	99,  // 258: hermesh.session.v1.SessionService.DispatchMessage:output_type -> hermesh.session.v1.DispatchMessageResponse
+	101, // 259: hermesh.session.v1.SessionService.DeliverMessage:output_type -> hermesh.session.v1.DeliverMessageResponse
+	103, // 260: hermesh.session.v1.SessionService.InterruptSession:output_type -> hermesh.session.v1.InterruptSessionResponse
+	105, // 261: hermesh.session.v1.SessionService.StopBackgroundTask:output_type -> hermesh.session.v1.StopBackgroundTaskResponse
+	107, // 262: hermesh.session.v1.SessionService.ManageQueue:output_type -> hermesh.session.v1.ManageQueueResponse
+	109, // 263: hermesh.session.v1.SessionService.UpdateSession:output_type -> hermesh.session.v1.UpdateSessionResponse
+	111, // 264: hermesh.session.v1.SessionService.RespondRuntimeRequest:output_type -> hermesh.session.v1.RespondRuntimeRequestResponse
+	113, // 265: hermesh.session.v1.SessionService.ListCheckpoints:output_type -> hermesh.session.v1.ListCheckpointsResponse
+	115, // 266: hermesh.session.v1.SessionService.RollbackCheckpoint:output_type -> hermesh.session.v1.RollbackCheckpointResponse
+	117, // 267: hermesh.session.v1.SessionService.GetDiff:output_type -> hermesh.session.v1.GetDiffResponse
+	119, // 268: hermesh.session.v1.SessionService.ForkSession:output_type -> hermesh.session.v1.ForkSessionResponse
+	136, // 269: hermesh.session.v1.SessionService.DeleteSession:output_type -> hermesh.session.v1.DeleteSessionResponse
+	123, // 270: hermesh.session.v1.SessionService.ListImportableSessions:output_type -> hermesh.session.v1.ListImportableSessionsResponse
+	134, // 271: hermesh.session.v1.SessionService.ImportSession:output_type -> hermesh.session.v1.ImportSessionResponse
+	126, // 272: hermesh.session.v1.SessionService.ImportSessions:output_type -> hermesh.session.v1.ImportSessionsResponse
+	128, // 273: hermesh.session.v1.SessionService.GetImportJob:output_type -> hermesh.session.v1.ImportJob
+	128, // 274: hermesh.session.v1.SessionService.StopImportJob:output_type -> hermesh.session.v1.ImportJob
+	132, // 275: hermesh.session.v1.SessionService.SetAutoImport:output_type -> hermesh.session.v1.SetAutoImportResponse
+	138, // 276: hermesh.session.v1.SessionService.UploadBlob:output_type -> hermesh.session.v1.UploadBlobResponse
+	140, // 277: hermesh.session.v1.SessionService.DownloadBlob:output_type -> hermesh.session.v1.DownloadBlobResponse
+	143, // 278: hermesh.session.v1.SessionService.ListOutbox:output_type -> hermesh.session.v1.ListOutboxResponse
+	146, // 279: hermesh.session.v1.SessionService.ResolveFiles:output_type -> hermesh.session.v1.ResolveFilesResponse
+	149, // 280: hermesh.session.v1.SessionService.ListFiles:output_type -> hermesh.session.v1.ListFilesResponse
+	151, // 281: hermesh.session.v1.SessionService.ReadFile:output_type -> hermesh.session.v1.ReadFileResponse
+	153, // 282: hermesh.session.v1.SessionService.ReadFileBytes:output_type -> hermesh.session.v1.ReadFileBytesResponse
+	155, // 283: hermesh.session.v1.SessionService.RunCommand:output_type -> hermesh.session.v1.RunCommandEvent
+	157, // 284: hermesh.session.v1.SessionService.RefreshGitStatus:output_type -> hermesh.session.v1.RefreshGitStatusResponse
+	161, // 285: hermesh.session.v1.SessionService.ResolvePullRequests:output_type -> hermesh.session.v1.ResolvePullRequestsResponse
+	249, // [249:286] is the sub-list for method output_type
+	212, // [212:249] is the sub-list for method input_type
+	212, // [212:212] is the sub-list for extension type_name
+	212, // [212:212] is the sub-list for extension extendee
+	0,   // [0:212] is the sub-list for field type_name
 }
 
 func init() { file_hermesh_session_v1_session_proto_init() }
@@ -14618,7 +14960,7 @@ func file_hermesh_session_v1_session_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hermesh_session_v1_session_proto_rawDesc), len(file_hermesh_session_v1_session_proto_rawDesc)),
 			NumEnums:      29,
-			NumMessages:   134,
+			NumMessages:   138,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

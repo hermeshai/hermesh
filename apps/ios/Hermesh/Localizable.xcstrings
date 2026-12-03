@@ -1149,6 +1149,16 @@
         }
       }
     },
+    "%lld in progress": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个进行中"
+          }
+        }
+      }
+    },
     "%lld local commits unpushed": {
       "localizations": {
         "zh-Hans": {
@@ -4774,6 +4784,16 @@
         }
       }
     },
+    "Closes the task list": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起任务列表"
+          }
+        }
+      }
+    },
     "Closes the team panel": {
       "localizations": {
         "zh-Hans": {
@@ -5590,6 +5610,26 @@
         }
       }
     },
+    "Go to Card": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到卡片"
+          }
+        }
+      }
+    },
+    "Goes to the most urgent task": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳到最急的任务卡片"
+          }
+        }
+      }
+    },
     "Local Changes (%lld)": {
       "localizations": {
         "zh-Hans": {
@@ -5646,6 +5686,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新登录前，这台 iPhone 将停止连接与接收通知。管理密钥仍保留在本机，重新登录时无需其他设备批准。"
+          }
+        }
+      }
+    },
+    "Open Task": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开任务"
+          }
+        }
+      }
+    },
+    "Open to Answer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开任务回答"
           }
         }
       }
@@ -5770,6 +5830,16 @@
         }
       }
     },
+    "Runs on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行在"
+          }
+        }
+      }
+    },
     "Shows Her’s environments": {
       "localizations": {
         "zh-Hans": {
@@ -5816,6 +5886,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "向左轻扫空闲的工作目录即可释放。"
+          }
+        }
+      }
+    },
+    "Tasks from This Conversation": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本对话的任务"
           }
         }
       }
@@ -8386,6 +8466,16 @@
         }
       }
     },
+    "Go to Her Chat": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往 Her 对话"
+          }
+        }
+      }
+    },
     "Good, I’ll get you to merge it.": {
       "localizations": {
         "zh-Hans": {
@@ -8984,6 +9074,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Her 的助手、对话和设置都保存在这个环境里。"
+          }
+        }
+      }
+    },
+    "Her’s assistants, conversations and settings are kept in this environment. Turning Her off asks whether to keep them for next time or erase them. Turning Her on or off requires Face ID.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her 的助手、对话和设置都保存在这个环境里。关闭时会问你是保留到下次，还是清空。开启或关闭需要 Face ID。"
+          }
+        }
+      }
+    },
+    "Her’s assistants, conversations and settings will be kept in this environment. Her can use all your computers: start coding agents in any project, read their sessions and answer them. This doesn’t expire. Turn Her off to end it. Turning Her on requires Face ID.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her 的助手、对话和设置会保存在这个环境里。Her 可以使用你所有的电脑：在任意项目里启动 Agent、查看并回复它们的会话。这项授权不会过期，关闭 Her 后即终止。开启需要 Face ID。"
           }
         }
       }
@@ -15072,6 +15182,16 @@
         }
       }
     },
+    "Run Her in This Environment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这个环境运行 Her"
+          }
+        }
+      }
+    },
     "Run Now": {
       "localizations": {
         "zh-Hans": {
@@ -20218,6 +20338,16 @@
         }
       }
     },
+    "Waiting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在等你"
+          }
+        }
+      }
+    },
     "Waiting for %@ to connect…": {
       "localizations": {
         "zh-Hans": {
@@ -23663,6 +23793,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "可由 Her 按官方文档安装"
+          }
+        }
+      }
+    },
+    "Dismiss tip": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭提示"
+          }
+        }
+      }
+    },
+    "Got it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
+          }
+        }
+      }
+    },
+    "Tap Her’s avatar or swipe left to start a separate Her conversation without cluttering her main chat.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击右侧头像或左右轻滑，新开一条独立的 Her 对话，不打乱主会话。"
+          }
+        }
+      }
+    },
+    "Try Her": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试试交给 Her"
+          }
+        }
+      }
+    },
+    "You can start with Her too": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也能发起 Her 对话"
           }
         }
       }

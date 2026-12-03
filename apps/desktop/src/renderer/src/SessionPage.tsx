@@ -112,13 +112,17 @@ import { ComposerPlace, LaunchAsk, MachinePicker, ModelButtons, ThreadComposer, 
 import { Inspector } from "./session/Inspector";
 import { SessionRequest } from "./session/Request";
 import { forgetHer, keepProjects, keepProviders, lastProjects, lastProviders, remembered, rememberedHer, rememberedWorktree, remember, rememberHer, rememberWorktree } from "./session/choices";
-import { ContentScope, SessionRunContext, type SessionCodeActions } from "./session/scope";
+import { parseGitRepoUrl } from "./gitLinks";
+import { knownGitHubHosts, seedSessionGitStatus } from "./session/githubRefs";
+import type { GitAutolinkContext } from "./session/markdown/entities";
+import { ContentScope, GitMarkdownContext, SessionRunContext, type SessionCodeActions } from "./session/scope";
 import { stripTerminalEscapes } from "./session/terminalText";
 import { FilesHomeContext, type FilesHome } from "./session/files/files";
 import { preloadCodeView } from "./session/files/FileView";
 import { SidePanel } from "./session/files/SidePanel";
 import { panelOf, setOpen as setPanelOpen, usePanelOpen } from "./session/files/panel";
 import { AgentEmptyAsk, Aurora, BothEmptyAsk, HerAsk, herMachine, nextWhoForKey, Presence, rememberedWho, rememberWho, type Who } from "./session/Presence";
+import { markHerSwitchHintSeen, recordHerSwitchHintIgnoredSend, recordHerSwitchHintShown, shouldShowHerSwitchHint } from "./session/herSwitchHint";
 import "./session/composer.css";
 
 /**
@@ -314,6 +318,12 @@ export function SessionPage() {
   // Tracks whether the owner manually chose role/environment/model on this new-session visit so auto-Her fallback or initial agent lock does not fight them.
   const userPickedWhoRef = useRef(false);
   const pendingAgentRef = useRef<string | undefined>(undefined);
+  const [herTipVisible, setHerTipVisible] = useState(false);
+  const herTipShownVisitRef = useRef(false);
+  useEffect(() => {
+    herTipShownVisitRef.current = false;
+    setHerTipVisible(false);
+  }, [sel.kind, askedMachine, askedProject, askedAgent]);
   useEffect(() => {
     if (sel.kind !== "newSession" || !machinesKnown) return;
     userPickedWhoRef.current = false;
@@ -386,6 +396,8 @@ export function SessionPage() {
     rememberWho(next);
     setRise(true);
     if (next === "her") {
+      markHerSwitchHintSeen();
+      setHerTipVisible(false);
       setMachineId(herAt!.machineId);
       pickProject(herAt!.machineId, SCRATCH_PROJECT);
       setModelSel(herSelection(herAt!.machineId === effectiveMachineId ? providers : [], herAt!.machineId));
@@ -819,10 +831,14 @@ export function SessionPage() {
     if (patch.sel) {
       if (!activeSessionId) pendingAgentRef.current = patch.sel.instanceId !== HER ? patch.sel.instanceId : undefined;
       setModelSel(patch.sel);
-      if (!activeSessionId && patch.sel.instanceId === HER && effectiveMachineId) {
-        const her = providers.find((p) => p.instanceId === HER);
-        if (her && isDefaultHerSelection(her, patch.sel)) forgetHer(effectiveMachineId);
-        else rememberHer(effectiveMachineId, patch.sel);
+      if (!activeSessionId && patch.sel.instanceId === HER) {
+        markHerSwitchHintSeen();
+        setHerTipVisible(false);
+        if (effectiveMachineId) {
+          const her = providers.find((p) => p.instanceId === HER);
+          if (her && isDefaultHerSelection(her, patch.sel)) forgetHer(effectiveMachineId);
+          else rememberHer(effectiveMachineId, patch.sel);
+        }
       }
     }
     if (patch.rm) setRuntimeMode(patch.rm);
@@ -931,7 +947,9 @@ export function SessionPage() {
       // An agent's choices are kept for the next session; Her's stay hers (rememberWho).
       if (start.req.modelSelection?.instanceId === HER) {
         rememberWho("her");
+        markHerSwitchHintSeen();
       } else {
+        if (herTipShownVisitRef.current) recordHerSwitchHintIgnoredSend();
         const mid = start.req.machineId ?? "";
         const pid = start.req.projectId ?? "";
         const pr = findProject(mid, pid);
@@ -1115,6 +1133,38 @@ export function SessionPage() {
   const signedOutAgentId = agentEmpty ? agentPresence.signedOut[0] : undefined;
   const newSessionMood = bothEmpty ? "empty" : who === "her" && herAt ? "her" : agentEmpty ? (signedOutAgentId ? "signedOut" : "empty") : "agent";
 
+  // First-time Scheme B tip introducing Her switching on New Session (shows once per eligible visit, up to 3 visits or 2 ignored sends).
+  useEffect(() => {
+    if (activeSessionId || starting || bothEmpty || !herAt || who !== "agent" || agentEmpty) {
+      setHerTipVisible(false);
+      return;
+    }
+    if (!agentPresence.known || herTipShownVisitRef.current) return;
+    if (
+      !shouldShowHerSwitchHint({
+        hasHer: true,
+        who,
+        agentKnown: agentPresence.known,
+        agentEmpty,
+        rememberedWho: rememberedWho(),
+      })
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (herTipShownVisitRef.current) return;
+      herTipShownVisitRef.current = true;
+      recordHerSwitchHintShown();
+      setHerTipVisible(true);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [activeSessionId, starting, bothEmpty, herAt, who, agentEmpty, agentPresence.known]);
+
+  const dismissHerTip = () => {
+    markHerSwitchHintSeen();
+    setHerTipVisible(false);
+  };
+
   const openAgentSetup = () => window.hermesh?.openSettings(effectiveMachineId ? `env/${effectiveMachineId}/providers` : "env");
   const openAgentLogin = (agentId: string) => window.hermesh?.openSettings(effectiveMachineId ? `env/${effectiveMachineId}/providers/${agentId}` : "env");
   const openHerSetup = () => st.set({ selection: { kind: "her" } });
@@ -1160,7 +1210,15 @@ export function SessionPage() {
   };
   const placeRow = !activeSessionId && who === "agent" && !agentEmpty && (project?.repo || project?.workspace === Workspace.WORKTREE) && <ComposerPlace place={place} branches={branches} onPlace={handlePlace} />;
   const presence = !activeSessionId && !bothEmpty ? (
-    <Presence who={who} onWho={chooseWho} presence={agentPresence} hasHer={Boolean(herAt)} />
+    <Presence
+      who={who}
+      onWho={chooseWho}
+      presence={agentPresence}
+      hasHer={Boolean(herAt)}
+      showHerTip={herTipVisible && who === "agent" && !agentEmpty && !starting}
+      herTipMuted={prompt.trim().length > 0}
+      onDismissHerTip={dismissHerTip}
+    />
   ) : undefined;
   const machinePickerNode = <MachinePicker machines={st.machines} machineId={effectiveMachineId} rise={rise} onMachine={pickMachine} />;
   const ask = bothEmpty ? (
@@ -1560,24 +1618,68 @@ export function SessionPage() {
     };
   }, [activeProjection, activeRun?.startedAt, currentSession, t]);
   const todoWin = useMemo(() => windowTodoSteps(todoSteps, work?.text), [todoSteps, work?.text]);
-  const handleOpenWakeTask = useCallback(
-    (reason: string) => {
-      const matched = allBgTasks.find((bt) => bt.title === reason || bt.command === reason);
-      openBackground(st, matched?.taskId ?? null);
-    },
-    [allBgTasks, st],
-  );
   const writing = useMemo(() => sessionLiveReplies(activeProjection), [activeProjection]);
   // Whose files the replies' links are (docs/session-files.md §3): the session's machine, this Mac or another.
   const sessionMachine = currentSession?.machineId ?? "";
+  const sessionMachineObj = st.machines.find((m) => m.machineId === sessionMachine);
+  const sessionMachineLocal = Boolean(sessionMachineObj?.local);
+  const sessionMachineOnline = sessionMachineLocal || (st.status?.relayConnected !== false && Boolean(sessionMachineObj?.online));
+  const sessionMachineLabel = sessionMachineObj?.machineName || sessionMachine;
   const filesHome = useMemo<FilesHome | null>(
-    () => (activeSessionId ? { session: activeSessionId, machine: sessionMachine, local: st.machines.some((m) => m.machineId === sessionMachine && m.local) } : null),
-    [activeSessionId, sessionMachine, st.machines],
+    () =>
+      activeSessionId
+        ? {
+            session: activeSessionId,
+            machine: sessionMachine,
+            local: sessionMachineLocal,
+            online: sessionMachineOnline,
+            machineName: sessionMachineLabel,
+          }
+        : null,
+    [activeSessionId, sessionMachine, sessionMachineLocal, sessionMachineOnline, sessionMachineLabel],
   );
+  seedSessionGitStatus(currentSession?.gitStatus);
+  const sessionRepoUrl = currentSession?.gitStatus?.repoUrl ?? "";
+  const sessionPrUrl = currentSession?.gitStatus?.prUrl ?? "";
+  const sessionPrNumber = currentSession?.gitStatus?.prNumber ?? 0;
+  const learnedPrsBySession = useRef(new Map<string, Map<number, string>>());
+  const gitMarkdownCtx = useMemo<GitAutolinkContext | null>(() => {
+    if (!activeSessionId) return null;
+    let learned = learnedPrsBySession.current.get(activeSessionId);
+    if (!learned) {
+      learned = new Map<number, string>();
+      if (learnedPrsBySession.current.size >= 64) {
+        const oldest = learnedPrsBySession.current.keys().next().value;
+        if (oldest !== undefined) learnedPrsBySession.current.delete(oldest);
+      }
+      learnedPrsBySession.current.set(activeSessionId, learned);
+    }
+    const repoInfo = parseGitRepoUrl(sessionRepoUrl) ?? parseGitRepoUrl(sessionPrUrl);
+    if (sessionPrNumber > 0 && sessionPrUrl) {
+      const prRepo = parseGitRepoUrl(sessionPrUrl);
+      if (prRepo) {
+        learned.set(sessionPrNumber, `https://${prRepo.host}/${prRepo.slug}/pull/${sessionPrNumber}`);
+      }
+    }
+    return {
+      repoUrl: repoInfo?.canonicalUrl,
+      repoSlug: repoInfo?.slug,
+      host: repoInfo?.host ?? "github.com",
+      knownHosts: knownGitHubHosts(),
+      learnedPrs: learned,
+    };
+  }, [activeSessionId, sessionRepoUrl, sessionPrUrl, sessionPrNumber]);
   const rows = useMemo(
     () => rowsOf(steps, ends, failure).map((r) => (writing.has(r.it.seq) ? { ...r, live: true } : r)),
     [steps, ends, failure?.message, writing],
   );
+  const liveRefs = useRef({ st, allBgTasks, rows });
+  liveRefs.current = { st, allBgTasks, rows };
+  const handleOpenWakeTask = useCallback((reason: string) => {
+    const { allBgTasks: tasks, st: curSt } = liveRefs.current;
+    const matched = tasks.find((bt) => bt.title === reason || bt.command === reason);
+    openBackground(curSt, matched?.taskId ?? null);
+  }, []);
   const grant = session ? grantLabel(st, session) : "";
   // Discarding a session kept here for its offline machine deletes it, as Her's waiting messages are.
   const discardOffline = () => {
@@ -1614,8 +1716,9 @@ export function SessionPage() {
   };
   const agentLabel = codingAgentTitle(currentSession?.agent ?? "");
   // A sent quote, clicked: its message brought into view, the words quoted from it washed a moment.
-  const showQuote = (q: Quote) => {
-    const r = rows.find((x) => (x.it.kind === "user" || x.it.kind === "agent") && x.it.itemId === q.ref);
+  const showQuote = useCallback((q: Quote) => {
+    const { rows: curRows, st: curSt } = liveRefs.current;
+    const r = curRows.find((x) => (x.it.kind === "user" || x.it.kind === "agent") && x.it.itemId === q.ref);
     const shown = r && reveal.current?.(r.key, {
       then: (el) => {
         if (q.partial && flashWords(el, q.text)) return;
@@ -1623,8 +1726,8 @@ export function SessionPage() {
         setTimeout(() => el.classList.remove("rtn-flash"), 1500);
       },
     });
-    if (!shown) st.show(tc("quoting.gone"));
-  };
+    if (!shown) curSt.show(tc("quoting.gone"));
+  }, [tc]);
   const checkpointBeforeTurn = useCallback(
     (turn: number) => {
       const maxOrd = Math.max(0, turn - 1);
@@ -1656,24 +1759,29 @@ export function SessionPage() {
     return list;
   }, [steps, checkpointBeforeTurn]);
 
+  const rewindStateRef = useRef({ currentSession, checkpointBeforeTurn, activeBgCount: activeBgTasks.length, running });
+  rewindStateRef.current = { currentSession, checkpointBeforeTurn, activeBgCount: activeBgTasks.length, running };
+
   const openRewindSheet = useCallback(
     (turn: number, text: string, atts: AttachmentRef[], turns?: RewindTurnChoice[]) => {
-      if (!activeSessionId || !currentSession) return;
+      const { currentSession: curSess, checkpointBeforeTurn: cpFn, activeBgCount, running: isRunning } = rewindStateRef.current;
+      const curSt = liveRefs.current.st;
+      if (!activeSessionId || !curSess) return;
       const sid = activeSessionId;
-      const cp = checkpointBeforeTurn(turn);
-      st.set({
+      const cp = cpFn(turn);
+      curSt.set({
         sheet: {
           kind: "rewind",
           sessionId: sid,
-          machineId: currentSession.machineId,
+          machineId: curSess.machineId,
           turn,
           turns,
           promptText: text,
           attachments: atts,
           checkpointId: cp?.checkpointId,
           hasGitCheckpoint: Boolean(cp),
-          activeBgCount: activeBgTasks.length,
-          running,
+          activeBgCount,
+          running: isRunning,
           hasDraft: !isDraftEmpty(readDraft(sessionDraftKey(sid))),
           onDone: (mode, chosen) => {
             sessionApi
@@ -1697,7 +1805,7 @@ export function SessionPage() {
         },
       });
     },
-    [activeSessionId, currentSession, checkpointBeforeTurn, activeBgTasks.length, running, st],
+    [activeSessionId],
   );
 
   const handleRewindTurn = useCallback(
@@ -1709,7 +1817,8 @@ export function SessionPage() {
     (turn: number, text: string, atts: AttachmentRef[]) => {
       if (!activeSessionId) return;
       const sid = activeSessionId;
-      void st.run(async () => {
+      const curSt = liveRefs.current.st;
+      void curSt.run(async () => {
         const res = await sessionApi.forkSession({
           commandId: crypto.randomUUID(),
           sourceSessionId: sid,
@@ -1718,12 +1827,12 @@ export function SessionPage() {
         });
         if (res.session) {
           saveDraft(sessionDraftKey(res.session.sessionId), { text, attachments: atts });
-          st.select(res.session.sessionId);
+          curSt.select(res.session.sessionId);
           requestAnimationFrame(() => document.querySelector<HTMLElement>(".cmp-in")?.focus());
         }
       }, ts("actions.forked"));
     },
-    [activeSessionId, st, ts],
+    [activeSessionId, ts],
   );
 
   const handleForkSession = useCallback(() => {
@@ -2101,6 +2210,7 @@ export function SessionPage() {
               <ContentScope value={activeSessionId!}>
                 <SessionRunContext.Provider value={codeActions}>
                 <FilesHomeContext.Provider value={filesHome}>
+                <GitMarkdownContext.Provider value={gitMarkdownCtx}>
                 <QuoteShow.Provider value={showQuote}>
                 <ChatFrame
                   key={activeSessionId}
@@ -2228,6 +2338,7 @@ export function SessionPage() {
                   )}
                 />
                 </QuoteShow.Provider>
+                </GitMarkdownContext.Provider>
                 </FilesHomeContext.Provider>
                 </SessionRunContext.Provider>
               </ContentScope>

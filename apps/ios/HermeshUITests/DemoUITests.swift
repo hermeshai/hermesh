@@ -62,7 +62,7 @@ final class DemoUITests: XCTestCase {
 
         openPolicy("welcome-privacy-policy")
         enterWorkDemo()
-        tap("menu"); tap("account"); tap("account-settings-open")
+        tap("menu"); tap("account"); app.openAccountSettings()
         reachInSheet("account-privacy-policy")
         openPolicy("account-privacy-policy")
         XCTAssertFalse(app.buttons["delete-hosted-account"].exists)
@@ -250,7 +250,7 @@ final class DemoUITests: XCTestCase {
     /// Management pages belong to Account and Devices, including their details and nested sheets.
     func testAccountNavigation() {
         enterWorkDemo()
-        tap("menu"); tap("account"); tap("account-settings-open")
+        tap("menu"); tap("account"); app.openAccountSettings()
         // Settings (docs/settings-environments.md §4.2): the app's own settings, then the environments.
         let appearance = app.buttons["account-appearance"]
         XCTAssertTrue(appearance.waitForExistence(timeout: 5))
@@ -276,20 +276,20 @@ final class DemoUITests: XCTestCase {
     func testAccountAppearance() {
         enterWorkDemo()
         tap("menu")
-        tap("account"); tap("account-settings-open")
+        tap("account"); app.openAccountSettings()
         tap("account-appearance")
         reach("appearance-dark"); tap("appearance-dark")
         XCTAssertTrue(app.buttons["appearance-dark"].isSelected)
         back(); tap("close")
         checkpoint("demo-dark-workspace")
-        tap("account"); tap("account-settings-open")
+        tap("account"); app.openAccountSettings()
         tap("account-appearance")
         reach("appearance-dark")
         XCTAssertTrue(app.buttons["appearance-dark"].isSelected)
         back(); tap("close")
         tap("exit-demo")
         enterWorkDemo()
-        tap("menu"); tap("account"); tap("account-settings-open")
+        tap("menu"); tap("account"); app.openAccountSettings()
         tap("account-appearance")
         reach("appearance-system")
         XCTAssertTrue(app.buttons["appearance-system"].isSelected)
@@ -348,13 +348,11 @@ final class DemoUITests: XCTestCase {
         checkpoint("grant-renewed")
         reach("Change What It Can Use…"); tap("Change What It Can Use…")
         tap("scope-projects")
-        let all = app.switches["All projects (including ones added later)"]
-        (all.switches.firstMatch.exists ? all.switches.firstMatch : all).tap()
+        turnOff(app.switches["All projects (including ones added later)"], until: app.descendants(matching: .any)["hello-world"].firstMatch)
         tap("hello-world")
         back(); tap("Coding agents")
         // All coding agents first, as on the Mac: turned off, none is chosen, and Claude Code alone is.
-        let agentsAll = app.switches["all-agents"]
-        (agentsAll.switches.firstMatch.exists ? agentsAll.switches.firstMatch : agentsAll).tap()
+        turnOff(app.switches["all-agents"], until: app.descendants(matching: .any)["scope-agent-claude"].firstMatch)
         tap("scope-agent-claude"); back(); tap("Save")
         XCTAssertTrue(app.buttons["scope-projects"].waitForNonExistence(timeout: 5))
         for _ in 0..<3 where !contains("hello-world").exists { app.swipeDown() }
@@ -460,6 +458,53 @@ final class DemoUITests: XCTestCase {
         tap("screen-close")
         XCTAssertTrue(surface.waitForNonExistence(timeout: 10))
         back(); back(); tap("close"); tap("exit-demo")
+    }
+
+    func testEnvironmentHerToggleAndChat() {
+        enterWorkDemo()
+        // Settings › Environments › Linux Studio (Her off) › Her: turn on, jump to chat, turn off keeping data, then erase.
+        openMachines(); tap("machine-Linux Studio")
+        reach("env-her"); tap("env-her")
+        let toggle = app.switches["env-her-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let chat = app.buttons["env-her-chat"]
+        XCTAssertFalse(chat.exists, "Go to Her Chat hidden while Her is off")
+        (toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle).tap()
+        XCTAssertTrue(chat.waitForExistence(timeout: 10), "Go to Her Chat appears once Her is turned on")
+        chat.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["her-composer"].firstMatch.waitForExistence(timeout: 10), "navigated to Her chat")
+
+        openMachines(); tap("machine-Linux Studio")
+        reach("env-her"); tap("env-her")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        (toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle).tap()
+        let keep = app.buttons["Turn Off, Keep Her Data"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5), "turning Her off asks whether to keep or erase data")
+        keep.tap()
+        XCTAssertTrue(chat.waitForNonExistence(timeout: 10), "Go to Her Chat hidden again once Her is off")
+        let erase = app.buttons["machine-erase-her"]
+        XCTAssertTrue(erase.waitForExistence(timeout: 10), "Erase Her's Data shown when Her is off with data kept")
+        erase.tap()
+        tap("Erase")
+        XCTAssertTrue(erase.waitForNonExistence(timeout: 10), "Erase Her's Data gone after erasing")
+        back(); back(); tap("close"); tap("exit-demo")
+    }
+
+    private func openMachines() {
+        if app.descendants(matching: .any)["drawer-dim"].isHittable { tap("drawer-dim") }
+        backToOverview()
+        if !app.descendants(matching: .any)["drawer-dim"].isHittable { tap("menu") }
+        if !app.descendants(matching: .any)["drawer"].firstMatch.waitForExistence(timeout: 3) { tap("menu") }
+        tap("account")
+        let byID = app.buttons["account-settings-open"]
+        let byLabel = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings")).firstMatch
+        if byID.waitForExistence(timeout: 2) {
+            byID.tap()
+        } else {
+            XCTAssertTrue(byLabel.waitForExistence(timeout: 10), "account-settings-open")
+            byLabel.tap()
+        }
+        reachInSheet("account-machines")
     }
 
     func testReviewFreeAnswerAndInterrupt() {
@@ -674,57 +719,51 @@ final class DemoUITests: XCTestCase {
         }
     }
 
-    /// Her on two machines (docs/her-env-switch-demo.html): the name tag splits, the machine on its left opening the
-    /// environments and the team on its right; the one beside the tag, and a swipe on the top, go there; the other's
-    /// unread shows above the box, and that line goes there too.
+    /// Her on two machines (docs/her-team.md §17): no machine on the top; over her box the machine shown, as a new
+    /// session's box shows its branch, a menu of the environments (each with what is unread there, then Add
+    /// Environment); beside it the other's unread, which goes there. No swipe on the top: a swipe to the right there
+    /// is the menu's.
     func testHerEnvironmentSwitching() {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-DemoTwoHerEnvironments"]
         app.launch()
         enterWorkDemo()
         tap("menu"); tap("her-place")
-        let place = app.buttons["her-env-switch"]
-        XCTAssertTrue(place.waitForExistence(timeout: 15), "the machine on the name tag's left")
-        XCTAssertTrue(app.buttons["her-tag"].exists, "the team on its right")
+        let cap = app.descendants(matching: .any)["her-cap"].firstMatch
+        XCTAssertTrue(cap.waitForExistence(timeout: 15), "the capsule")
+        for id in ["her-env-switch", "her-env-previous", "her-env-next"] { XCTAssertFalse(app.buttons[id].exists, "no machine on the top: \(id)") }
+        let env = app.buttons["her-env"]
+        XCTAssertTrue(env.waitForExistence(timeout: 10), "the machine over her box")
         let shows = { (name: String) -> Bool in
             let deadline = Date().addingTimeInterval(10)
             while Date() < deadline {
-                if place.exists && place.label == name { return true }
+                if env.exists && env.label == name { return true }
                 RunLoop.current.run(until: Date().addingTimeInterval(0.2))
             }
             return false
         }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Her: the machine over her box"; shot.lifetime = .keepAlways; add(shot)
 
-        // The environments, from the machine's name: Mac mini.
-        place.tap()
-        let mini = app.buttons["her-env-Mac mini"]
+        // The environments, from the machine's name: Mac mini. (A menu's two-line items keep their words, not an
+        // identifier.)
+        env.tap()
+        let item = { (name: String) in self.app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch }
+        let mini = item("Mac mini")
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "Mac mini among the environments")
-        XCTAssertTrue(app.buttons["her-env-Linux Studio"].exists && app.buttons["her-envs-add"].exists)
+        XCTAssertTrue(item("Linux Studio").exists && app.buttons["her-env-add"].exists)
         mini.tap()
-        XCTAssertTrue(shows("Mac mini"), place.label)
+        XCTAssertTrue(shows("Mac mini"), env.label)
 
-        // Linux Studio, before it, beside the tag, its unread said above the box; none after the last.
-        let previous = app.buttons["her-env-previous"]
-        XCTAssertTrue(previous.waitForExistence(timeout: 10) && previous.label == "Linux Studio", previous.label)
-        XCTAssertFalse(app.buttons["her-env-next"].exists, "none after the last")
+        // Linux Studio's unread, beside it.
         let elsewhere = app.buttons["her-elsewhere"]
         XCTAssertTrue(elsewhere.waitForExistence(timeout: 10) && elsewhere.label.contains("Linux Studio"), elsewhere.label)
+        XCTAssertEqual(elsewhere.frame.midY, env.frame.midY, accuracy: 2, "in the same row")
 
-        // A swipe on the top to the right goes to the one before; to the left, back.
-        let mark = app.buttons["her-avatar"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        mark.press(forDuration: 0.05, thenDragTo: mark.withOffset(CGVector(dx: 220, dy: 0)))
-        XCTAssertTrue(shows("Linux Studio"), place.label)
-        let mark2 = app.buttons["her-avatar"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        mark2.press(forDuration: 0.05, thenDragTo: mark2.withOffset(CGVector(dx: -220, dy: 0)))
-        XCTAssertTrue(shows("Mac mini"), place.label)
-
-        // The neighbour, and the line above the box, go there too.
-        tap("her-env-previous")
-        XCTAssertTrue(shows("Linux Studio"), place.label)
-        tap("her-env-next")
-        XCTAssertTrue(shows("Mac mini"), place.label)
+        // The unread beside it goes there too.
         tap("her-elsewhere")
-        XCTAssertTrue(shows("Linux Studio"), place.label)
+        XCTAssertTrue(shows("Linux Studio"), env.label)
+        // (Her's page in the demo is its own list, without "Runs on".)
     }
 
     /// Multiple concurrent sessions between the same nodes merge into one weighted line, hosted MCP labels show
@@ -1099,7 +1138,7 @@ final class DemoUITests: XCTestCase {
         reach("add-project"); tap("add-project"); tap("browse-folders")
         tap("folder-menu"); tap("Show Hidden Folders")
         back(); tap("close")
-        place("Overview"); tap("menu"); tap("account"); tap("account-settings-open"); tap("account-appearance")
+        place("Overview"); tap("menu"); tap("account"); app.openAccountSettings(); tap("account-appearance")
         reach("appearance-dark"); tap("appearance-dark"); back(); tap("close")
         tap("exit-demo")
         XCTAssertTrue(app.buttons["try-demo"].waitForExistence(timeout: 10))
@@ -1350,6 +1389,31 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(agentRole.wait(for: \.isSelected, toEqual: true, timeout: 5), "tap switches back to Agent")
     }
 
+    func testNewSessionFirstTimeHerTip() {
+        tap("try-demo")
+        tap("menu")
+        tap("new-session-place")
+
+        let any = app.descendants(matching: .any)
+        let tip = any["her-switch-tip"].firstMatch
+        XCTAssertTrue(tip.waitForExistence(timeout: 10), "first-time Her switch tip appears above Her on New Session")
+        let tryBtn = app.buttons["her-switch-tip-try"]
+        let dismissBtn = app.buttons["her-switch-tip-dismiss"]
+        XCTAssertTrue(tryBtn.exists && dismissBtn.exists, "tip offers Try Her and Got it actions")
+
+        // Tapping "Try Her" switches to Her and permanently dismisses the tip.
+        tryBtn.tap()
+        let herRole = app.buttons["presence-her"]
+        XCTAssertTrue(herRole.wait(for: \.isSelected, toEqual: true, timeout: 5), "Try Her switches to Her")
+        XCTAssertTrue(wait(3) { !tip.exists }, "tip disappears after switching to Her")
+
+        // Switching back to Agent does not re-show the tip.
+        app.buttons["presence-agent"].tap()
+        XCTAssertTrue(app.buttons["presence-agent"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertFalse(tip.exists, "tip stays dismissed after user learned Her switching")
+    }
+
     private func back() {
         let own = app.buttons["BackButton"]
         (own.exists && own.isHittable ? own : app.navigationBars.buttons.element(boundBy: 0)).tap()
@@ -1374,8 +1438,8 @@ final class DemoUITests: XCTestCase {
         if !app.descendants(matching: .any)["drawer"].firstMatch.waitForExistence(timeout: 3) { tap("menu") }
         switch title {
         case "Overview": tap("overview-place")
-        case "Grants": tap("account"); tap("account-settings-open"); reachInSheet("account-grants"); tap("account-grants")
-        case "Machines": tap("account"); tap("account-settings-open"); reachInSheet("account-machines")
+        case "Grants": tap("account"); app.openAccountSettings(); reachInSheet("account-grants"); tap("account-grants")
+        case "Machines": tap("account"); app.openAccountSettings(); reachInSheet("account-machines")
         case "All Sessions": break
         default: tap(title)
         }
@@ -1430,6 +1494,17 @@ final class DemoUITests: XCTestCase {
         tap("try-demo")
         tap("menu")
         tap("overview-place")
+    }
+
+    /// Turns an "All …" switch off and waits for what it lists (the projects, the agents ready on the machines): on a
+    /// slow runner the tap may not land, or the list may still be filling. Up to three rounds of 10 s.
+    private func turnOff(_ all: XCUIElement, until item: XCUIElement) {
+        XCTAssertTrue(all.waitForExistence(timeout: 10), all.debugDescription)
+        for _ in 0..<3 where !item.exists {
+            let toggle = all.switches.firstMatch.exists ? all.switches.firstMatch : all
+            if (toggle.value as? String) != "0" { toggle.tap() }
+            _ = item.waitForExistence(timeout: 10)
+        }
     }
 
     private func tap(_ identifier: String) {
