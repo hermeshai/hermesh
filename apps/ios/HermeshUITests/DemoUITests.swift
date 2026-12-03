@@ -718,7 +718,7 @@ final class DemoUITests: XCTestCase {
         // The unread beside it goes there too.
         tap("her-elsewhere")
         XCTAssertTrue(shows("Linux Studio"), env.label)
-        // (Her's page in the demo is its own list, without "Runs on": her-page.spec and testHerPage read that.)
+        // (Her's page in the demo is its own list, without "Runs on".)
     }
 
     /// Multiple concurrent sessions between the same nodes merge into one weighted line, hosted MCP labels show
