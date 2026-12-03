@@ -29,14 +29,14 @@ export function ImportReminder() {
   const jobInst = (importers ?? []).find((p) => p.instanceId === tracked?.instanceId);
   const jobDriver = sum?.driver || (jobInst ? agentOf(jobInst) : (tracked?.instanceId ?? ""));
 
-  // A job the machine still runs (begun in Settings, on another device, or before the app restarted) is followed here.
+  // A job the machine still runs (begun in Settings, on another device, or before the app restarted) is
+  // followed here: looked for once, and again as the window comes to the front; an idle window asks nothing.
   useEffect(() => {
     if (!machineId || !importers?.length) return;
     const resume = () => resumeImport(machineId);
     resume();
     window.addEventListener("focus", resume);
-    const every = setInterval(resume, 5000);
-    return () => (window.removeEventListener("focus", resume), clearInterval(every));
+    return () => window.removeEventListener("focus", resume);
   }, [machineId, importers?.length]);
 
   // An import in the background that ended, every agent's part: told in a toast; its failures stay on the card.
