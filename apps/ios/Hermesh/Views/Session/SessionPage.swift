@@ -773,10 +773,13 @@ struct SessionPage: View {
                     .allowsHitTesting(!isDraggingRole && who == .agent)
                     .accessibilityHidden(who != .agent)
 
-                    if let herTarget = (who == .her ? machine : nil) ?? herAt {
+                    if let herTarget = (who == .her ? herEnvs.first { $0.machineID == machineID } : nil) ?? herAt {
                         HerNewSessionAsk(machine: herTarget, envs: herEnvs, reachable: reachable, isActive: who == .her) { nextMachine in
-                            machineID = nextMachine
+                            userPickedWho = true
                             model.her.machine = nextMachine
+                            guard nextMachine != machineID else { return }
+                            machineID = nextMachine
+                            selection = herSelection(providers: [], machineID: nextMachine)
                         }
                         .modifier(RolePromptEffect(progress: roleProgress, isHer: true, reduceMotion: still))
                         .allowsHitTesting(!isDraggingRole && who == .her)
