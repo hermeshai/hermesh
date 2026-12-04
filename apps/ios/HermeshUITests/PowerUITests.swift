@@ -88,8 +88,10 @@ final class PowerUITests: XCTestCase {
 
     private func openSessionFromOverview(_ title: String) {
         let row = element("session-\(title)")
-        for _ in 0 ..< 5 where !row.exists || !row.isHittable { app.swipeDown() }
-        for _ in 0 ..< 5 where !row.exists || !row.isHittable { app.swipeUp() }
+        // By its frame: isHittable fails the test outright on a row the list keeps but has not placed on screen.
+        let inView = { row.exists && !row.frame.isEmpty && self.app.windows.firstMatch.frame.contains(row.frame) }
+        for _ in 0 ..< 5 where !inView() { app.swipeDown() }
+        for _ in 0 ..< 5 where !inView() { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Overview session row \(title)")
         row.tap()
         XCTAssertTrue(app.buttons["session-info"].waitForExistence(timeout: 12), "Opened session \(title)")
