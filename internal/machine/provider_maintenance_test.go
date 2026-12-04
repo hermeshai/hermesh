@@ -14,6 +14,7 @@ import (
 	iv "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
 	mv "github.com/hermeshai/hermesh/gen/go/hermesh/machine/v1"
 	rt "github.com/hermeshai/hermesh/internal/runtime"
+	"github.com/hermeshai/hermesh/internal/shellenv"
 )
 
 type waitingProvider struct{ entered chan struct{} }
@@ -323,9 +324,11 @@ func TestMiniMaxRecipeAndEncodedModelID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
-	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("SHELL", filepath.Join(t.TempDir(), "no-shell"))
 	t.Setenv("NPM_CONFIG_PREFIX", prefix)
 	t.Setenv("PATH", filepath.Join(prefix, "bin")+":"+binDir+":/usr/bin:/bin")
+	shellenv.Reset()
+	t.Cleanup(shellenv.Reset)
 
 	mcodeBin := filepath.Join(prefix, "bin", "mcode")
 	disc := &dynamicFakeDiscoverer{bin: mcodeBin}
