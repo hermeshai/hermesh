@@ -754,11 +754,11 @@ func TestConsentLocalization(t *testing.T) {
 
 	f := newFixture(t, func(c *Config) { c.Issuer = "https://hermesh.test" })
 	for _, tc := range []struct {
-		accept  string
-		lang    string
-		title   string
+		accept   string
+		lang     string
+		title    string
 		verified string
-		errWant string
+		errWant  string
 	}{
 		{"ja-JP,ja;q=0.9,en;q=0.8", `lang="ja"`, "Her を Hermesh に接続", "確認済みのアプリ", "このページを開くには、アプリから開かれたリンクが必要です。"},
 		{"ko-KR,ko;q=0.9,en;q=0.8", `lang="ko"`, "Her 앱을 Hermesh에 연결", "확인된 앱", "이 페이지는 앱에서 연 링크를 통해 접속해야 합니다."},
