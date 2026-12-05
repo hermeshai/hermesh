@@ -81,7 +81,7 @@ struct SessionQuoteFlash: Equatable {
 /// One row of the conversation, as on the Mac: the owner on the right in a
 /// blue bubble, the agent's words across the page, its tool calls as quiet
 /// grey lines folded until opened.
-struct StepView: View {
+struct StepView: View, Equatable {
     @Environment(AppModel.self) private var model
     @Environment(\.openBackgroundTasks) private var openBackgroundTasks
     @Environment(\.promptTurnActions) private var promptTurnActions
@@ -89,6 +89,16 @@ struct StepView: View {
     let session: Session
     let previousTurn: Date?
     var live = false
+
+    /// The same row while its step is, and what it reads of the session: the session itself is another value at
+    /// every event (its last event's number), and every row was drawn again at each word that streamed in.
+    nonisolated static func == (a: StepView, b: StepView) -> Bool {
+        let (s, t) = (a.session, b.session)
+        return a.step == b.step && a.previousTurn == b.previousTurn && a.live == b.live
+            && s.sessionID == t.sessionID && s.machineID == t.machineID && s.status == t.status && s.createdBy == t.createdBy
+            && s.offlineQueued == t.offlineQueued && s.isHerConversation == t.isHerConversation
+            && s.progress.hasLastFailure == t.progress.hasLastFailure && s.progress.lastFailure == t.progress.lastFailure
+    }
 
     var body: some View {
         switch step {
@@ -850,21 +860,29 @@ struct SessionBar: View {
     }
 
     private func title(_ s: Session) -> some View {
-        Button { model.sheet = .sessionInfo(s.sessionID) } label: {
-            capsule(s.displayTitle, "\(model.machineName(s.machineID))/\(s.projectID)")
+        let m = model.machines.first { $0.machineID == s.machineID }
+        return Button { model.sheet = .sessionInfo(s.sessionID) } label: {
+            capsule(s.displayTitle, "\(model.machineName(s.machineID))/\(s.projectID)", machine: m)
         }
         .buttonStyle(.plain)
         .accessibilityHint(Text("Session Info"))
         .accessibilityIdentifier("session-info")
     }
 
-    private func capsule(_ title: String, _ place: String) -> some View {
-        VStack(spacing: 1) {
+    private func capsule(_ title: String, _ place: String, machine: Machine? = nil) -> some View {
+        let state = machine.map { model.environmentState($0) }
+        return VStack(spacing: 1) {
             Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
             if sync && model.shownSync != nil {
                 SyncLine(small: true)
             } else {
-                Text(verbatim: place).font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    if state == .offline {
+                        EnvironmentStatusDot(state: .offline, dotSize: 5.5)
+                            .accessibilityHidden(true)
+                    }
+                    Text(verbatim: place).font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
         .lineLimit(1)
@@ -1529,6 +1547,8 @@ struct FailedView: View {
     var retrying = false
     var chooseProviderLabel: LocalizedStringKey = "Try another Agent"
     var chooseProvider: (() -> Void)?
+    var switchFail: FailedWorkspaceSwitch?
+    var stayOnBranch: (() -> Void)?
 
     private var quotaReset: String {
         guard let run = quotaRun, run.hasCompletedAt, run.failure.retryAfterSeconds > 0 else { return "" }
@@ -1538,11 +1558,22 @@ struct FailedView: View {
 
     var body: some View {
         let effectiveAgent = agentID ?? quotaRun?.modelSelection.instanceID ?? session.agent
-        FailedCard(headline: failureHeadline(failure?.kind ?? .unspecified, agent: agentTitle(effectiveAgent), failure: failure),
-                   hints: failure?.kind == .quota
-                       ? [String(localized: "Your changes are saved. You can continue here once the quota resets."), quotaReset]
-                       : [advice, String(localized: "When \(AgentLogo.name(grant)) sends another message, it picks up from here; the earlier changes are all still there.")],
+        let swCopy = switchFail.map(workspaceSwitchFailureCopy)
+        let hasStayAction = swCopy != nil && !(swCopy?.stayLabel.isEmpty ?? true) && stayOnBranch != nil
+        FailedCard(headline: swCopy?.headline ?? failureHeadline(failure?.kind ?? .unspecified, agent: agentTitle(effectiveAgent), failure: failure),
+                   hints: swCopy != nil
+                       ? [swCopy?.hint ?? ""]
+                       : failure?.kind == .quota
+                           ? [String(localized: "Your changes are saved. You can continue here once the quota resets."), quotaReset]
+                           : [advice, String(localized: "When \(AgentLogo.name(grant)) sends another message, it picks up from here; the earlier changes are all still there.")],
                    message: failure?.message ?? session.error) {
+            if let stayLabel = swCopy?.stayLabel, !stayLabel.isEmpty, let stayOnBranch {
+                Button(stayLabel, action: stayOnBranch)
+                    .foregroundStyle(Color.accentColor)
+                    .fontWeight(.medium)
+                    .disabled(retrying)
+                    .accessibilityIdentifier("failure-stay-branch")
+            }
             if let retry {
                 Button(action: retry) {
                     HStack(spacing: 3) {
@@ -1550,8 +1581,8 @@ struct FailedView: View {
                         Text("Retry")
                     }
                 }
-                .foregroundStyle(Color.accentColor)
-                .fontWeight(.medium)
+                .foregroundStyle(hasStayAction ? Color.secondary : Color.accentColor)
+                .fontWeight(hasStayAction ? .regular : .medium)
                 .disabled(retrying)
                 .accessibilityIdentifier("failure-retry")
             }
@@ -1655,15 +1686,9 @@ private struct RawMessage: View {
 struct Breathing<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     var body: some View {
-        content()
-            .opacity(dim ? 0.45 : 1)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { dim = true }
-            }
+        content().breathes(to: 0.45, duration: 1.2, on: !reduceMotion)
     }
 }
 

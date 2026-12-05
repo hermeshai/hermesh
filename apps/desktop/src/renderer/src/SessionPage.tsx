@@ -124,7 +124,6 @@ import {
   pendingCheckoutBranch,
   remember,
   rememberBranch,
-  rememberEffort,
   rememberHer,
   rememberMode,
   rememberSelection,
@@ -149,7 +148,10 @@ import { FilesHomeContext, type FilesHome } from "./session/files/files";
 import { preloadCodeView } from "./session/files/FileView";
 import { SidePanel } from "./session/files/SidePanel";
 import { panelOf, setOpen as setPanelOpen, usePanelOpen } from "./session/files/panel";
+import type { PermissionMode } from "@hermesh/her-protocol";
 import { environments } from "./her/environments";
+import { noteHerMode, peekHerMode } from "./her/connection";
+import { keptFrom } from "./her/kept";
 import { AgentEmptyAsk, Aurora, BothEmptyAsk, hasRememberedWho, HerAsk, herMachine, nextWhoForKey, Presence, rememberedWho, rememberHerMachine, rememberWho, type Who } from "./session/Presence";
 import { markHerSwitchHintSeen, recordHerSwitchHintIgnoredSend, recordHerSwitchHintShown, shouldShowHerSwitchHint } from "./session/herSwitchHint";
 import "./session/composer.css";
@@ -173,6 +175,47 @@ function herSelection(providers: ProviderInstance[] = [], machineId = "", prev?:
 function isDefaultHerSelection(her: ProviderInstance, sel: ModelSelection): boolean {
   const def = defaultModelSelectionFor(her);
   return sel.model === def.model && (reasoningOf([her], sel)?.value ?? "") === (reasoningOf([her], def)?.value ?? "");
+}
+
+function runtimeModeFromHerPermission(mode?: string): RuntimeMode | undefined {
+  switch (mode) {
+    case "manual":
+      return RuntimeMode.SUPERVISED;
+    case "accept-edits":
+      return RuntimeMode.AUTO_EDITS;
+    case "auto":
+      return RuntimeMode.AUTO;
+    case "bypass-permissions":
+      return RuntimeMode.FULL_ACCESS;
+    default:
+      return undefined;
+  }
+}
+
+function herPermissionFromRuntimeMode(rm: RuntimeMode): PermissionMode | undefined {
+  switch (rm) {
+    case RuntimeMode.SUPERVISED:
+      return "manual";
+    case RuntimeMode.AUTO_EDITS:
+      return "accept-edits";
+    case RuntimeMode.AUTO:
+      return "auto";
+    case RuntimeMode.FULL_ACCESS:
+      return "bypass-permissions";
+    default:
+      return undefined;
+  }
+}
+
+function herProviderPermissionMode(providers: ProviderInstance[]): RuntimeMode | undefined {
+  const her = providers.find((p) => p.instanceId === HER);
+  const opt = her?.workspaceOptions.find((o) => o.id === "permission_mode");
+  const val = opt?.currentValue?.kind.case === "stringValue" ? opt.currentValue.kind.value : undefined;
+  return runtimeModeFromHerPermission(val);
+}
+
+function herInitialMode(machineId: string, providers: ProviderInstance[] = []): RuntimeMode {
+  return runtimeModeFromHerPermission(peekHerMode(machineId).mode) ?? herProviderPermissionMode(providers) ?? RuntimeMode.AUTO;
 }
 
 /** An agent for a new session on the machine: an explicitly asked provider first, else as last time in this project or on this machine, else the one already chosen, else Claude, Codex, Gemini, or the first that works. */
@@ -364,6 +407,8 @@ export function SessionPage() {
   const pendingAgentRef = useRef<string | undefined>(undefined);
   const [herTipVisible, setHerTipVisible] = useState(false);
   const herTipShownVisitRef = useRef(false);
+  const userPickedHerModeRef = useRef(false);
+  const herModeSyncRef = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     herTipShownVisitRef.current = false;
     setHerTipVisible(false);
@@ -427,9 +472,10 @@ export function SessionPage() {
     const knownProviders = targetMid === providersMachineId && providers.length > 0 ? providers : (lastProviders(targetMid)?.providers ?? []);
     if (her) {
       if (explicitHer) rememberWho("her");
+      userPickedHerModeRef.current = false;
       setProjectId(SCRATCH_PROJECT);
       setPlace({ worktree: false, base: "", on: "", fromRemote: false });
-      setRuntimeMode(RuntimeMode.AUTO);
+      setRuntimeMode(herInitialMode(her.machineId, knownProviders));
       setModelSel(herSelection(knownProviders, her.machineId));
     } else {
       if (hasExplicitAgentTarget) {
@@ -464,10 +510,13 @@ export function SessionPage() {
     userPickedWhoRef.current = true;
     rememberHerMachine(mid);
     if (mid === effectiveMachineId) return;
+    userPickedHerModeRef.current = false;
     setMachineId(mid);
     setProjectId(SCRATCH_PROJECT);
     setPlace({ worktree: false, base: "", on: "", fromRemote: false });
-    setModelSel(herSelection([], mid));
+    const knownProviders = lastProviders(mid)?.providers ?? [];
+    setRuntimeMode(herInitialMode(mid, knownProviders));
+    setModelSel(herSelection(knownProviders, mid));
   };
 
   // Who a new session goes to (docs/her-conversations.md §3.1): Her while her model is chosen, else an agent. Her is
@@ -478,10 +527,13 @@ export function SessionPage() {
   const hasSelectedHerEnv = herEnvs.some((m) => m.machineId === machineId);
   useEffect(() => {
     if (activeSessionId || who !== "her" || !herAt || hasSelectedHerEnv) return;
+    userPickedHerModeRef.current = false;
     setMachineId(herAt.machineId);
     setProjectId(SCRATCH_PROJECT);
     setPlace({ worktree: false, base: "", on: "", fromRemote: false });
-    setModelSel(herSelection([], herAt.machineId));
+    const knownProviders = lastProviders(herAt.machineId)?.providers ?? [];
+    setRuntimeMode(herInitialMode(herAt.machineId, knownProviders));
+    setModelSel(herSelection(knownProviders, herAt.machineId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSessionId, who, herAt?.machineId, hasSelectedHerEnv]);
   // The headline rises once the owner switched, not as the page opens.
@@ -495,11 +547,13 @@ export function SessionPage() {
     if (next === "her") {
       markHerSwitchHintSeen();
       setHerTipVisible(false);
+      userPickedHerModeRef.current = false;
+      const knownProviders = herAt!.machineId === effectiveMachineId ? providers : (lastProviders(herAt!.machineId)?.providers ?? []);
       setMachineId(herAt!.machineId);
       setProjectId(SCRATCH_PROJECT);
       setPlace({ worktree: false, base: "", on: "", fromRemote: false });
-      setRuntimeMode(RuntimeMode.AUTO);
-      setModelSel(herSelection(herAt!.machineId === effectiveMachineId ? providers : [], herAt!.machineId));
+      setRuntimeMode(herInitialMode(herAt!.machineId, knownProviders));
+      setModelSel(herSelection(knownProviders, herAt!.machineId));
       return;
     }
     const last = remembered();
@@ -548,6 +602,8 @@ export function SessionPage() {
       ((listedSession.progress?.lastEventSeq ?? 0n) === (projSession.progress?.lastEventSeq ?? 0n) &&
         updatedDate(listedSession) > updatedDate(projSession)));
   const currentSession = projSession ? (listedAhead ? listedSession : projSession) : listedSession;
+  const isHerSession =
+    currentSession?.agent === HER || currentSession?.modelSelection?.instanceId === HER;
   const effectiveMachineId = activeSessionId ? currentSession?.machineId ?? machineId : machineId;
   const effectiveProjectId = activeSessionId ? currentSession?.projectId ?? projectId : projectId;
   const targetMachine = st.machines.find((m) => m.machineId === effectiveMachineId);
@@ -623,6 +679,13 @@ export function SessionPage() {
         setMaxCeiling(res.maxRuntimeMode);
       }
       if (activeSessionId) return; // an existing session keeps its own (from GetSession)
+      const herMode = herProviderPermissionMode(res.providers);
+      if (!userPickedHerModeRef.current && herMode !== undefined) {
+        setModelSel((curSel) => {
+          if (curSel.instanceId === HER) setRuntimeMode(herMode);
+          return curSel;
+        });
+      }
       // To Her: the model chosen on this page, else the last Her model chosen on this machine, else Her's default.
       const pr = findProject(effectiveMachineId, effectiveProjectId);
       setModelSel((prev) =>
@@ -664,6 +727,33 @@ export function SessionPage() {
       clearTimeout(timer);
     };
   }, [effectiveMachineId, effectiveProjectId, activeSessionId, isNewSession, remoteExistingSession, following, reachable, agentsStamp]);
+
+  useEffect(() => {
+    if (activeSessionId || who !== "her" || !effectiveMachineId) return;
+    const live = peekHerMode(effectiveMachineId).mode;
+    if (live) {
+      const m = runtimeModeFromHerPermission(live);
+      if (m !== undefined && !userPickedHerModeRef.current) setRuntimeMode(m);
+      return;
+    }
+    const probed = herProviderPermissionMode(providers);
+    if (probed !== undefined) {
+      if (!userPickedHerModeRef.current) setRuntimeMode(probed);
+      return;
+    }
+    let cancelled = false;
+    local
+      .getHerConversation({ machineId: effectiveMachineId })
+      .then((r) => {
+        if (cancelled || userPickedHerModeRef.current) return;
+        const m = runtimeModeFromHerPermission(keptFrom(r)?.view?.info.permission_mode);
+        if (m !== undefined) setRuntimeMode(m);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSessionId, who, effectiveMachineId, providers]);
 
   const projectionRef = useRef<SessionProjection | null>(projection);
   projectionRef.current = projection?.session?.sessionId === activeSessionId ? projection : (activeSessionId ? keptProjections.get(activeSessionId) ?? null : null);
@@ -974,8 +1064,24 @@ export function SessionPage() {
     }
     if (patch.rm !== undefined) {
       setRuntimeMode(patch.rm);
-      if (!activeSessionId && who !== "her" && effectiveMachineId) {
-        rememberMode(effectiveMachineId, effectiveProjectId, patch.rm);
+      if (!activeSessionId && who === "her" && effectiveMachineId) {
+        userPickedHerModeRef.current = true;
+        const herMode = herPermissionFromRuntimeMode(patch.rm);
+        if (herMode) {
+          noteHerMode(effectiveMachineId, herMode);
+          const mid = effectiveMachineId;
+          const botId = peekHerMode(mid).botId ?? "";
+          const job = herModeSyncRef.current
+            .catch(() => {})
+            .then(() => local.setHerAssistantMode({ machineId: mid, botId, permissionMode: herMode }));
+          herModeSyncRef.current = job.catch(() => {});
+          job.catch((e) => st.show(errorText(e)));
+        }
+      } else if (effectiveMachineId && (!activeSessionId || !isHerSession)) {
+        rememberMode(effectiveMachineId, effectiveProjectId, patch.rm, undefined, !activeSessionId);
+      } else if (activeSessionId && isHerSession && effectiveMachineId) {
+        const herMode = herPermissionFromRuntimeMode(patch.rm);
+        if (herMode) noteHerMode(effectiveMachineId, herMode);
       }
     }
     if (patch.im) setInteractionMode(patch.im);
@@ -1086,6 +1192,9 @@ export function SessionPage() {
     setBusySend(true);
     const began = Date.now();
     try {
+      if (start.req.modelSelection?.instanceId === HER) {
+        await herModeSyncRef.current;
+      }
       const res = await sessionApi.startSession(start.req);
       // An agent's choices are kept for the next session; Her's stay hers (rememberWho).
       if (start.req.modelSelection?.instanceId === HER) {
@@ -1435,7 +1544,7 @@ export function SessionPage() {
               rememberTarget(machineId, pid);
               setProjectId(pid);
               setPlace({ worktree: wt, base: "", on: "", fromRemote: false });
-              setRuntimeMode(RuntimeMode.AUTO);
+              setRuntimeMode(rememberedMode(machineId, pid) ?? RuntimeMode.AUTO);
               const knownProviders = machineId === providersMachineId && providers.length > 0 ? providers : (lastProviders(machineId)?.providers ?? []);
               setModelSel(
                 agentSelection(knownProviders, machineId, pid, []) ??
@@ -1868,8 +1977,6 @@ export function SessionPage() {
     });
   };
   const archived = currentSession?.status === SessionStatus.ARCHIVED;
-  const isHerSession =
-    currentSession?.agent === HER || currentSession?.modelSelection?.instanceId === HER;
   const canRewindOrFork = Boolean(
     activeSessionId &&
       currentSession &&
@@ -2539,7 +2646,7 @@ export function SessionPage() {
                             resetAt={resetAt}
                             agent={quotaProvider || failedProvider || undefined}
                             switchFail={switchFail}
-                            onStayOnBranch={switchFail && canRecoverHere ? () => void continueFailedTurn(undefined, switchFail.currentBranch) : undefined}
+                            onStayOnBranch={switchFail && !switchFail.busy && canRecoverHere ? () => void continueFailedTurn(undefined, switchFail.currentBranch) : undefined}
                           />
                         )}
                       </>
