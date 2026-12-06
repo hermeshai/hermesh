@@ -61,7 +61,6 @@ import {
   queuedRunsOf,
   queuedRunText,
   reasoningOf,
-  replyEnds,
   sessionFailure,
   sessionFocusText,
   sessionLiveReplies,
@@ -70,6 +69,7 @@ import {
   liveReasoningText,
   sessionTranscript,
   statusTitle,
+  turnReplies,
   updatedDate,
   windowTodoSteps,
   type IndexedTodoStep,
@@ -1736,7 +1736,7 @@ export function SessionPage() {
   // The conversation, reduced from SessionProjection (core transcript.ts) and drawn with unified conversation rows.
   const steps = useMemo(() => groupSteps(sessionTranscript(activeProjection)), [activeProjection]);
   const todoSteps = useMemo(() => activeTodoSteps(activeProjection), [activeProjection]);
-  const ends = useMemo(() => replyEnds(steps, running), [steps, running]);
+  const ends = useMemo(() => turnReplies(steps, running), [steps, running]);
   const failure = sessionFailure(currentSession);
   const failedRun = failure
     ? activeProjection?.runs.findLast((r) => r.status !== RunStatus.QUEUED && r.status !== RunStatus.ROLLED_BACK && (r.status === RunStatus.FAILED || r.errorMessage !== ""))
@@ -2011,6 +2011,13 @@ export function SessionPage() {
     });
     if (!shown) curSt.show(tc("quoting.gone"));
   }, [tc]);
+  const checkpointsByRun = useMemo(() => {
+    const map = new Map<string, NonNullable<SessionProjection["checkpoints"]>[number]>();
+    for (const cp of activeProjection?.checkpoints ?? []) {
+      if (cp.runId) map.set(cp.runId, cp);
+    }
+    return map;
+  }, [activeProjection?.checkpoints]);
   const checkpointBeforeTurn = useCallback(
     (turn: number) => {
       const maxOrd = Math.max(0, turn - 1);
@@ -2359,7 +2366,8 @@ export function SessionPage() {
           data-testid="toolbar-panel-btn"
           onClick={() => {
             if (st.screenMachineId) st.set({ screenMachineId: null });
-            setPanelOpen(panelOf(activeSessionId), true);
+            const hasChanges = (currentSession?.progress?.diffStat?.filesChanged ?? 0) > 0;
+            setPanelOpen(panelOf(activeSessionId), true, hasChanges);
           }}
         >
           <Icon name="panelRight" />
@@ -2625,7 +2633,7 @@ export function SessionPage() {
                         note={<PromptNote kind="waiting" machine={targetMachine?.machineName ?? currentSession.machineId} onDiscard={discardOffline} />}
                       />
                     ) : (
-                      <Row it={r.it} rowKey={r.key} end={r.end} live={r.live} sessionId={activeSessionId!} machineId={currentSession?.machineId} providers={providers} clients={st.clients} starter={session?.createdBy ?? "owner"} previous={r.previous} onOpenWakeTask={handleOpenWakeTask} onRewindTurn={canRewindOrFork ? handleRewindTurn : undefined} onForkTurn={canRewindOrFork ? handleForkTurn : undefined} />
+                      <Row it={r.it} rowKey={r.key} end={r.end} copyText={r.copyText} live={r.live} sessionId={activeSessionId!} machineId={currentSession?.machineId} providers={providers} clients={st.clients} starter={session?.createdBy ?? "owner"} previous={r.previous} checkpoint={r.it.kind === "agent" && r.end && r.it.runId ? checkpointsByRun.get(r.it.runId) : undefined} onOpenWakeTask={handleOpenWakeTask} onRewindTurn={canRewindOrFork ? handleRewindTurn : undefined} onForkTurn={canRewindOrFork ? handleForkTurn : undefined} />
                     )
                   }
                   head={
@@ -2731,7 +2739,7 @@ export function SessionPage() {
         )}
       </div>
       {activeSessionId && background && !splitOpen && <Background tasks={allBgTasks} onStop={handleStopBackgroundTask} />}
-      {activeSessionId && filesHome && <SidePanel key={activeSessionId} home={filesHome} running={running} ready={!filesHome.machine || filesHome.local || following} />}
+      {activeSessionId && filesHome && <SidePanel key={activeSessionId} home={filesHome} running={running} ready={!filesHome.machine || filesHome.local || following} checkpoints={activeProjection?.checkpoints} />}
     </div>
   );
 }

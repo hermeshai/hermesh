@@ -801,14 +801,13 @@ extension HerBubble {
     }
 
     fileprivate var selection: MessageSelecting {
-        MessageSelecting(tint: .white,
-                         reply: replying.map { r in { w, p in r.quote(w, p, false) } },
-                         mark: replying.map { r in { w, p in r.quote(w, p, true) } },
-                         message: (replying.map { [MessageAction.reply($0.reply)] } ?? []) + [.copy(text)])
+        MessageSelecting(tint: .white, selectAll: true, fullText: text,
+                         reply: replying.map { r in { w, p in p ? r.quote(w, true, false) : r.reply() } },
+                         mark: replying.map { r in { w, p in r.quote(w, p, true) } })
     }
 }
 
-/// Her's words, in Markdown, in her bubble on the left: natively selectable in place.
+/// Her's words, in Markdown, in her bubble on the left: touch and hold selects all of them in place with handles at both ends.
 struct HerWords: View {
     let text: String
     @Environment(\.herReplying) private var replying
@@ -825,9 +824,9 @@ struct HerWords: View {
     }
 
     private var selection: MessageSelecting {
-        MessageSelecting(reply: replying.map { r in { w, p in r.quote(w, p, false) } },
-                         mark: replying.map { r in { w, p in r.quote(w, p, true) } },
-                         message: (replying.map { [MessageAction.reply($0.reply)] } ?? []) + [.copy(text)])
+        MessageSelecting(selectAll: true, fullText: text,
+                         reply: replying.map { r in { w, p in p ? r.quote(w, true, false) : r.reply() } },
+                         mark: replying.map { r in { w, p in r.quote(w, p, true) } })
     }
 }
 
@@ -1116,7 +1115,7 @@ private struct HerFiles: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(f.name)
-                .task(id: f.source) { await chat.loadPicture(f) }
+                .task(id: "\(f.source)\u{0}\(chat.convUp)") { await chat.loadPicture(f) }
             }
             if !others.isEmpty {
                 VStack(spacing: 0) {

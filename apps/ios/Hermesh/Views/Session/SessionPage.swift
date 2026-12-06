@@ -1090,10 +1090,14 @@ struct SessionPage: View {
     private func session(_ s: Session) -> some View {
         let activeProj = activeProjection
         let grant = model.grantLabel(s)
-        let memo = renderCache.resolve(activeProj, sessionID: s.sessionID)
+        let turnRunning = s.status == .preparing || s.status == .running || (s.status == .waitingInput && !s.activeRunID.isEmpty)
+        let memo = renderCache.resolve(activeProj, sessionID: s.sessionID, running: turnRunning)
         let steps = memo.steps
         let previousTurns = memo.previousTurns
         let writing = memo.writing
+        let replies = memo.replies
+        let replyEnds = memo.replyEnds
+        let checkpointsByRun = memo.checkpointsByRun
         let files = model.sessionFiles.model(s.sessionID, api: model.api)
         let codeActions = codeActions(for: s)
         let pendingReq = s.status == .archived ? nil : pendingRequest(of: activeProj)
@@ -1175,7 +1179,13 @@ struct SessionPage: View {
                         .padding(.bottom, 4)
                 }
                 ForEach(visibleSteps, id: \.element.id) { i, step in
-                    StepView(step: step, session: s, previousTurn: previousTurns[i], live: writing.contains(step.id)).equatable()
+                    let isEnd = replyEnds.contains(step.id)
+                    let cp: Hermesh_Session_V1_Checkpoint? = if isEnd, case .item(.agent(_, _, let runID)) = step, !runID.isEmpty {
+                        checkpointsByRun[runID]
+                    } else {
+                        nil
+                    }
+                    StepView(step: step, session: s, previousTurn: previousTurns[i], live: writing.contains(step.id), copyText: replies[step.id], replyEnd: isEnd, checkpoint: cp).equatable()
                 }
                 .environment(\.sessionFiles, files)
                 .environment(\.sessionCodeActions, rowActions.codeActions)
@@ -4901,6 +4911,9 @@ private struct SessionNearTop: Equatable {
         let lastRunStatus: Int
         let reqCount: Int
         let lastReqStatus: Int
+        let running: Bool
+        let ckptCount: Int
+        let lastCkptID: String
     }
 
     private struct CachedEntry {
@@ -4908,7 +4921,10 @@ private struct SessionNearTop: Equatable {
         let steps: [Step]
         let previousTurns: [Date?]
         let writing: Set<UInt64>
+        let replies: [UInt64: String]
         let todos: [TodoStepView]
+        let replyEnds: Set<UInt64>
+        let checkpointsByRun: [String: Hermesh_Session_V1_Checkpoint]
     }
 
     private static let maxSharedSessions = 12
@@ -4919,12 +4935,24 @@ private struct SessionNearTop: Equatable {
     private var steps: [Step] = []
     private var previousTurns: [Date?] = []
     private var writing: Set<UInt64> = []
+    private var replies: [UInt64: String] = [:]
     private var todos: [TodoStepView] = []
+    private var replyEnds: Set<UInt64> = []
+    private var checkpointsByRun: [String: Hermesh_Session_V1_Checkpoint] = [:]
 
     func resolve(
         _ proj: Hermesh_Session_V1_SessionProjection?,
-        sessionID: String
-    ) -> (steps: [Step], previousTurns: [Date?], writing: Set<UInt64>, todos: [TodoStepView]) {
+        sessionID: String,
+        running: Bool = false
+    ) -> (
+        steps: [Step],
+        previousTurns: [Date?],
+        writing: Set<UInt64>,
+        replies: [UInt64: String],
+        todos: [TodoStepView],
+        replyEnds: Set<UInt64>,
+        checkpointsByRun: [String: Hermesh_Session_V1_Checkpoint]
+    ) {
         let items = proj?.items ?? []
         let last = items.last
         let prev = items.count >= 2 ? items[items.count - 2] : nil
@@ -4942,10 +4970,13 @@ private struct SessionNearTop: Equatable {
             runCount: proj?.runs.count ?? 0,
             lastRunStatus: proj?.runs.last?.status.rawValue ?? 0,
             reqCount: proj?.requests.count ?? 0,
-            lastReqStatus: proj?.requests.last?.status.rawValue ?? 0
+            lastReqStatus: proj?.requests.last?.status.rawValue ?? 0,
+            running: running,
+            ckptCount: proj?.checkpoints.count ?? 0,
+            lastCkptID: proj?.checkpoints.last?.checkpointID ?? ""
         )
         if key == nextKey {
-            return (steps, previousTurns, writing, todos)
+            return (steps, previousTurns, writing, replies, todos, replyEnds, checkpointsByRun)
         }
         if let shared = Self.sharedEntries[sessionID], shared.key == nextKey {
             if let idx = Self.sharedOrder.firstIndex(of: sessionID), idx + 1 < Self.sharedOrder.count {
@@ -4956,8 +4987,11 @@ private struct SessionNearTop: Equatable {
             steps = shared.steps
             previousTurns = shared.previousTurns
             writing = shared.writing
+            replies = shared.replies
             todos = shared.todos
-            return (steps, previousTurns, writing, todos)
+            replyEnds = shared.replyEnds
+            checkpointsByRun = shared.checkpointsByRun
+            return (steps, previousTurns, writing, replies, todos, replyEnds, checkpointsByRun)
         }
         let builtSteps = groupSteps(sessionTranscript(proj))
         var builtPrev = [Date?](repeating: nil, count: builtSteps.count)
@@ -4969,14 +5003,55 @@ private struct SessionNearTop: Equatable {
             }
         }
         let builtWriting = sessionLiveReplies(proj)
+        let builtReplies = turnReplies(builtSteps, running: running)
         let builtTodos = activeTodoSteps(proj)
+        let isRunning: Bool = switch proj?.session.status {
+        case .preparing?, .running?, .waitingInput?, .queued?: true
+        default: false
+        }
+        var builtEnds: Set<UInt64> = []
+        var lastAgentSeq: UInt64?
+        for step in builtSteps {
+            if case .item(let item) = step {
+                switch item {
+                case .agent(let seq, _, _):
+                    lastAgentSeq = seq
+                case .turnEnd, .turn:
+                    if let last = lastAgentSeq {
+                        builtEnds.insert(last)
+                        lastAgentSeq = nil
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        if !isRunning, let last = lastAgentSeq {
+            builtEnds.insert(last)
+        }
+        var builtCkpts: [String: Hermesh_Session_V1_Checkpoint] = [:]
+        for cp in proj?.checkpoints ?? [] where !cp.runID.isEmpty {
+            builtCkpts[cp.runID] = cp
+        }
         key = nextKey
         steps = builtSteps
         previousTurns = builtPrev
         writing = builtWriting
+        replies = builtReplies
         todos = builtTodos
+        replyEnds = builtEnds
+        checkpointsByRun = builtCkpts
         if !sessionID.isEmpty, !builtSteps.isEmpty {
-            let entry = CachedEntry(key: nextKey, steps: builtSteps, previousTurns: builtPrev, writing: builtWriting, todos: builtTodos)
+            let entry = CachedEntry(
+                key: nextKey,
+                steps: builtSteps,
+                previousTurns: builtPrev,
+                writing: builtWriting,
+                replies: builtReplies,
+                todos: builtTodos,
+                replyEnds: builtEnds,
+                checkpointsByRun: builtCkpts
+            )
             Self.sharedEntries[sessionID] = entry
             if let idx = Self.sharedOrder.firstIndex(of: sessionID) {
                 Self.sharedOrder.remove(at: idx)
@@ -4987,7 +5062,7 @@ private struct SessionNearTop: Equatable {
                 Self.sharedEntries.removeValue(forKey: evict)
             }
         }
-        return (builtSteps, builtPrev, builtWriting, builtTodos)
+        return (builtSteps, builtPrev, builtWriting, builtReplies, builtTodos, builtEnds, builtCkpts)
     }
 }
 

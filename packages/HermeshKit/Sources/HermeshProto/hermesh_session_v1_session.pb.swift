@@ -5079,6 +5079,9 @@ public nonisolated struct Hermesh_Session_V1_GetDiffRequest: Sendable {
 
   public var offset: UInt64 = 0
 
+  /// Optional workspace-relative path filter for single-file unified diff.
+  public var path: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5759,6 +5762,9 @@ public nonisolated struct Hermesh_Session_V1_ResolvedFile: Sendable {
 
   /// The turn (its ordinal) the file is read as; 0: as it is now.
   public var turn: UInt32 = 0
+
+  /// Document <title> extracted from the first 2 KB of .html/.htm files; empty otherwise.
+  public var title: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -13188,7 +13194,7 @@ nonisolated extension Hermesh_Session_V1_RollbackCheckpointResponse: SwiftProtob
 
 nonisolated extension Hermesh_Session_V1_GetDiffRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetDiffRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{3}session_id\0\u{1}turn\0\u{3}checkpoint_id\0\u{3}stat_only\0\u{1}offset\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{3}session_id\0\u{1}turn\0\u{3}checkpoint_id\0\u{3}stat_only\0\u{1}offset\0\u{1}path\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13202,6 +13208,7 @@ nonisolated extension Hermesh_Session_V1_GetDiffRequest: SwiftProtobuf.Message, 
       case 4: try { try decoder.decodeSingularStringField(value: &self.checkpointID) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.statOnly) }()
       case 6: try { try decoder.decodeSingularUInt64Field(value: &self.offset) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.path) }()
       default: break
       }
     }
@@ -13226,6 +13233,9 @@ nonisolated extension Hermesh_Session_V1_GetDiffRequest: SwiftProtobuf.Message, 
     if self.offset != 0 {
       try visitor.visitSingularUInt64Field(value: self.offset, fieldNumber: 6)
     }
+    if !self.path.isEmpty {
+      try visitor.visitSingularStringField(value: self.path, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13236,6 +13246,7 @@ nonisolated extension Hermesh_Session_V1_GetDiffRequest: SwiftProtobuf.Message, 
     if lhs.checkpointID != rhs.checkpointID {return false}
     if lhs.statOnly != rhs.statOnly {return false}
     if lhs.offset != rhs.offset {return false}
+    if lhs.path != rhs.path {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14608,7 +14619,7 @@ nonisolated extension Hermesh_Session_V1_ResolveFilesRequest: SwiftProtobuf.Mess
 
 nonisolated extension Hermesh_Session_V1_ResolvedFile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ResolvedFile"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}asked\0\u{1}kind\0\u{1}path\0\u{1}size\0\u{1}turn\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}asked\0\u{1}kind\0\u{1}path\0\u{1}size\0\u{1}turn\0\u{1}title\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14621,6 +14632,7 @@ nonisolated extension Hermesh_Session_V1_ResolvedFile: SwiftProtobuf.Message, Sw
       case 3: try { try decoder.decodeSingularStringField(value: &self.path) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.size) }()
       case 5: try { try decoder.decodeSingularUInt32Field(value: &self.turn) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.title) }()
       default: break
       }
     }
@@ -14642,6 +14654,9 @@ nonisolated extension Hermesh_Session_V1_ResolvedFile: SwiftProtobuf.Message, Sw
     if self.turn != 0 {
       try visitor.visitSingularUInt32Field(value: self.turn, fieldNumber: 5)
     }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14651,6 +14666,7 @@ nonisolated extension Hermesh_Session_V1_ResolvedFile: SwiftProtobuf.Message, Sw
     if lhs.path != rhs.path {return false}
     if lhs.size != rhs.size {return false}
     if lhs.turn != rhs.turn {return false}
+    if lhs.title != rhs.title {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
