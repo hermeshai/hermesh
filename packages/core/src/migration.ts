@@ -5,6 +5,7 @@ import { SCRATCH_PROJECT } from "./composer";
 
 export type MigrationBlockReason =
   | "her_unsupported"
+  | "scratch_unsupported"
   | "source_archived"
   | "source_offline"
   | "target_offline"
@@ -108,6 +109,10 @@ export function evaluateMigrationTarget(
   if (isHerConversation(session)) {
     return { level: "blocked", reason: "her_unsupported" };
   }
+  // Sessions without a project share one folder per machine and cannot be separated safely yet.
+  if (session.projectId === SCRATCH_PROJECT) {
+    return { level: "blocked", reason: "scratch_unsupported" };
+  }
   // An archived session may have no files left on its machine; it is unarchived first.
   if (session.status === SessionStatus.ARCHIVED) {
     return { level: "blocked", reason: "source_archived" };
@@ -132,15 +137,12 @@ export function evaluateMigrationTarget(
     return { level: "blocked", reason: "target_outdated" };
   }
 
-  const isScratch = session.projectId === SCRATCH_PROJECT;
-  if (!isScratch) {
-    if (targetAbilities.length > 0 && !targetAbilities.includes("git")) {
-      return { level: "blocked", reason: "target_no_git" };
-    }
+  if (targetAbilities.length > 0 && !targetAbilities.includes("git")) {
+    return { level: "blocked", reason: "target_no_git" };
   }
 
-  const targetProject = isScratch ? undefined : matchTargetProject(session, targetMachine.machineId, projects);
-  if (!isScratch && !targetProject) {
+  const targetProject = matchTargetProject(session, targetMachine.machineId, projects);
+  if (!targetProject) {
     return { level: "blocked", reason: "project_missing", projectId: session.projectId };
   }
 
@@ -161,7 +163,7 @@ export function evaluateMigrationTarget(
     session.status === SessionStatus.PREPARING ||
     session.status === SessionStatus.QUEUED;
   const isWaitingInput = session.status === SessionStatus.WAITING_INPUT;
-  const targetProjectId = isScratch ? SCRATCH_PROJECT : targetProject!.projectId;
+  const targetProjectId = targetProject.projectId;
 
   if (needsAgentSwitch || isRunning || isWaitingInput) {
     return {

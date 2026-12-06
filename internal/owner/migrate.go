@@ -347,7 +347,7 @@ func (o *Owner) machineDisplayName(ctx context.Context, machineID string) string
 
 func (o *Owner) resolveTargetProjectID(ctx context.Context, srcMachineID, srcProjectID, dstMachineID string) string {
 	if srcProjectID == kernel.ScratchProjectID {
-		return kernel.ScratchProjectID
+		return ""
 	}
 	res, err := o.ListProjects(ctx, "")
 	if err != nil {
@@ -526,8 +526,11 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 		return fail(err)
 	}
 	srcSess := srcProj.Session
+	if srcSess.ProjectId == kernel.ScratchProjectID {
+		return fail(errors.New("only sessions in a git repository can be moved; sessions without a project cannot be moved yet"))
+	}
 	// Whether the queue was already held before this migration: if the migration holds
-	// it (interrupting the turn), the target resumes it.
+	// it (interrupting the turn), the target resumes it (or source resumes on failure/cancel).
 	queueHeldBefore := srcSess.QueueHeld
 
 	targetProjectID := strings.TrimSpace(req.TargetProjectId)
@@ -539,7 +542,20 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 	}
 
 	// Handle running source session according to running_policy.
+	committed := false
 	heldByMigration := false
+	defer func() {
+		if committed || !heldByMigration {
+			return
+		}
+		resCtx, resCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer resCancel()
+		_ = srcEp.ManageQueue(resCtx, &sessionv1.ManageQueueRequest{
+			CommandId: "mig_unhold_" + migrationID,
+			SessionId: req.SourceSessionId,
+			Operation: sessionv1.QueueOperation_QUEUE_OPERATION_RESUME_QUEUE,
+		})
+	}()
 	if isRunningStatus(srcSess.Status) {
 		switch req.RunningPolicy {
 		case localv1.MigrationRunningPolicy_MIGRATION_RUNNING_POLICY_INTERRUPT_NOW:
@@ -609,7 +625,7 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 		return fail(err)
 	}
 
-	committed := false
+	// Registered after the unhold defer so LIFO aborts (unfreezing source) before resuming the queue.
 	defer func() {
 		if committed {
 			return
@@ -754,11 +770,10 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 	}
 
 	commitRes, err := pipeSessionRecords(mCtx, srcEp, dstEp, &sessionv1.ExportSessionRecordsRequest{
-		MigrationId:       migrationID,
-		SessionId:         req.SourceSessionId,
-		BlobSha256S:       tgtPrep.MissingBlobSha256S,
-		IncludeScratchTar: !snap.IsGitRepo,
-		ExcludePaths:      req.ExcludePaths,
+		MigrationId:  migrationID,
+		SessionId:    req.SourceSessionId,
+		BlobSha256S:  tgtPrep.MissingBlobSha256S,
+		ExcludePaths: req.ExcludePaths,
 	}, func(env *sessionv1.MigrationSessionEnvelope) {
 		env.TargetProjectId = targetProjectID
 		env.NewSessionId = tgtPrep.NewSessionId

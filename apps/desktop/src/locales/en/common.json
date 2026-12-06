@@ -396,7 +396,7 @@
     "dropBlockedNoAgent": "No available agent on {{name}}",
     "dropBlockedHer": "Her conversations can’t be moved yet",
     "dropBlockedArchived": "Unarchive the session to move it",
-    "dropBlockedArchived": "Archived tasks can’t be moved",
+    "dropBlockedScratch": "Sessions without a project can’t be moved yet",
     "dropBlockedUnsupported": "Update Hermesh on {{name}} to move tasks",
     "dropBlockedDisk": "Not enough free space on {{name}}",
     "rowMovingOut": "Moving to {{name}}…",

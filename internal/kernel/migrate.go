@@ -1,9 +1,7 @@
 package kernel
 
 import (
-	"archive/tar"
 	"cmp"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,10 +9,8 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	identityv1 "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
 	sessionv1 "github.com/hermeshai/hermesh/gen/go/hermesh/session/v1"
 	"github.com/hermeshai/hermesh/internal/kernel/policy"
 	"github.com/hermeshai/hermesh/internal/kernel/store"
@@ -40,9 +37,13 @@ const (
 	// migrationWorktreeCleanupTTL: how long a moved session's source worktree (and the
 	// git-ignored files it holds, which the target can still ask for) is kept.
 	migrationWorktreeCleanupTTL = 24 * time.Hour
-	// migrationRecordTTL: a migration side that makes no progress for this long is rolled
-	// back (its source session unfrozen); every step pushes it further.
-	migrationRecordTTL = 30 * time.Minute
+	// migrationRecordTTL: a migration target that makes no progress for this long is
+	// rolled back; an active transfer pushes it further on progress and is never swept
+	// mid-flight. A source record is never self-unfrozen on expiry (marked outcome-unknown
+	// instead) so it cannot diverge from a target that already committed.
+	migrationRecordTTL     = 30 * time.Minute
+	migrationTouchInterval = time.Minute
+	migrationTouchBytes    = 4 << 20
 )
 
 func requireOwnerPrincipal(p *Principal) error {
@@ -123,6 +124,32 @@ func (e *Engine) sessionRepoAndWorkdir(ctx context.Context, sess *sessionv1.Sess
 	return repoPath, workdir, vcs.IsGitRepo(ctx, workdir), nil
 }
 
+func activeMigrationKey(migrationID string, role store.MigrationRole) string {
+	return fmt.Sprintf("%d:%s", role, migrationID)
+}
+
+func (e *Engine) enterActiveMigration(migrationID string, role store.MigrationRole) func() {
+	key := activeMigrationKey(migrationID, role)
+	e.activeMigMu.Lock()
+	e.activeMigs[key]++
+	e.activeMigMu.Unlock()
+	return func() {
+		e.activeMigMu.Lock()
+		if n := e.activeMigs[key] - 1; n <= 0 {
+			delete(e.activeMigs, key)
+		} else {
+			e.activeMigs[key] = n
+		}
+		e.activeMigMu.Unlock()
+	}
+}
+
+func (e *Engine) isMigrationActive(migrationID string, role store.MigrationRole) bool {
+	e.activeMigMu.Lock()
+	defer e.activeMigMu.Unlock()
+	return e.activeMigs[activeMigrationKey(migrationID, role)] > 0
+}
+
 // putMigration writes rec with a fresh expiry.
 func (e *Engine) putMigration(rec *store.MigrationRecord) error {
 	rec.ExpiresAt = time.Now().Add(migrationRecordTTL)
@@ -143,9 +170,19 @@ func (e *Engine) rollbackSource(ctx context.Context, rec *store.MigrationRecord)
 }
 
 // rollbackTarget undoes a target side that was not committed: the refs the bundle
-// brought and any partial upload go.
+// brought, any partial upload, and any worktree/branch created before a crash go.
 func (e *Engine) rollbackTarget(ctx context.Context, rec *store.MigrationRecord) {
 	if rec.IsGit && rec.RepoPath != "" {
+		wt := rec.RestoredWorktree
+		if wt == "" && rec.SessionID != "" {
+			wt = e.vcs.ExistingWorktreePath(rec.RepoPath, rec.SessionID)
+		}
+		if wt != "" {
+			_ = e.vcs.RemoveWorktree(ctx, rec.RepoPath, wt)
+		}
+		if rec.CreatedBranch != "" {
+			vcs.DeleteLocalBranch(ctx, rec.RepoPath, rec.CreatedBranch)
+		}
 		vcs.DeleteMigrationRef(ctx, rec.RepoPath, rec.MigrationID)
 		_ = e.vcs.RemoveCheckpoints(ctx, rec.RepoPath, rec.SessionID)
 	}
@@ -155,8 +192,10 @@ func (e *Engine) rollbackTarget(ctx context.Context, rec *store.MigrationRecord)
 	_, _ = e.st.Mutate(func(tx *store.Tx) error { return tx.DeleteMigration(rec.MigrationID, store.MigrationTarget) })
 }
 
-// sweepMigrations rolls back every migration side that expired before now. It runs at
-// start (a restart in the middle of a migration) and then every minute.
+// sweepMigrations cleans up target sides that expired without progress before now.
+// Active transfers in this process are skipped. Source sides are never self-unfrozen:
+// the target may already have committed, so an expired source is marked outcome-unknown
+// and stays frozen until the owner explicitly finalizes or aborts it.
 func (e *Engine) sweepMigrations(now time.Time) {
 	recs, err := e.st.Migrations()
 	if err != nil {
@@ -166,14 +205,19 @@ func (e *Engine) sweepMigrations(now time.Time) {
 		if rec.ExpiresAt.After(now) {
 			continue
 		}
-		e.log.Info("rolling back expired session migration", "migration_id", rec.MigrationID, "role", rec.Role, "session_id", rec.SessionID)
-		if rec.Role == store.MigrationSource {
-			unlock := e.lockSession(rec.SessionID)
-			e.rollbackSource(e.bgCtx, rec)
-			unlock()
-		} else {
-			e.rollbackTarget(e.bgCtx, rec)
+		if e.isMigrationActive(rec.MigrationID, rec.Role) {
+			continue
 		}
+		if rec.Role == store.MigrationSource {
+			if !rec.OutcomeUnknown {
+				e.log.Warn("session migration source timed out; keeping session frozen until owner finalizes or aborts", "migration_id", rec.MigrationID, "session_id", rec.SessionID)
+				rec.OutcomeUnknown = true
+				_, _ = e.st.Mutate(func(tx *store.Tx) error { return tx.PutMigration(rec) })
+			}
+			continue
+		}
+		e.log.Info("rolling back expired session migration target", "migration_id", rec.MigrationID, "session_id", rec.SessionID)
+		e.rollbackTarget(e.bgCtx, rec)
 	}
 }
 
@@ -241,62 +285,6 @@ func (e *Engine) collectSessionBlobsAndHistoryBytes(sessionID string) ([]*sessio
 	return blobs, historyBytes
 }
 
-func scanNonGitDir(dir string, excludePaths []string) (dirtyBytes, fileCount uint64, largeFiles []*sessionv1.MigrationFileInfo, err error) {
-	excl := map[string]bool{}
-	for _, p := range excludePaths {
-		p = strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "./")
-		if p != "" && p != "." {
-			excl[p] = true
-		}
-	}
-	if _, statErr := os.Stat(dir); statErr != nil {
-		return 0, 0, nil, nil
-	}
-	err = filepath.WalkDir(dir, func(full string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		rel, rErr := filepath.Rel(dir, full)
-		if rErr != nil || rel == "." {
-			return nil
-		}
-		relSlash := filepath.ToSlash(rel)
-		if excl[relSlash] {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		info, iErr := d.Info()
-		if iErr != nil {
-			return nil
-		}
-		sz := uint64(max(info.Size(), 0))
-		dirtyBytes += sz
-		fileCount++
-		if sz >= 1<<20 {
-			largeFiles = append(largeFiles, &sessionv1.MigrationFileInfo{Path: relSlash, SizeBytes: sz})
-		}
-		return nil
-	})
-	slices.SortFunc(largeFiles, func(a, b *sessionv1.MigrationFileInfo) int {
-		if a.SizeBytes != b.SizeBytes {
-			if a.SizeBytes > b.SizeBytes {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
-	if len(largeFiles) > 50 {
-		largeFiles = largeFiles[:50]
-	}
-	return dirtyBytes, fileCount, largeFiles, err
-}
-
 func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req *sessionv1.PrepareMigrationSnapshotRequest) (*sessionv1.PrepareMigrationSnapshotResponse, error) {
 	if err := requireOwnerPrincipal(p); err != nil {
 		return nil, err
@@ -341,12 +329,15 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 		}
 	}
 
+	if sess.ProjectId == ScratchProjectID {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository can be moved; sessions without a project cannot be moved yet"))
+	}
 	repoPath, workdir, isGit, err := e.sessionRepoAndWorkdir(ctx, sess)
 	if err != nil {
 		return nil, err
 	}
-	if !isGit && sess.ProjectId != ScratchProjectID {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository (or without a project) can be moved; this project folder is not a git repository"))
+	if !isGit {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository can be moved; this project folder is not a git repository"))
 	}
 	blobs, historyBytes := e.collectSessionBlobsAndHistoryBytes(req.SessionId)
 	srcFree, hasSrcFree := e.diskFreeBytes(workdir)
@@ -358,7 +349,7 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 		Blobs:            blobs,
 		HistoryBytes:     historyBytes,
 		SrcDiskFreeBytes: srcFree,
-		SrcPlatform:      goruntime.GOOS + "/" + goruntime.GOARCH,
+		SrcPlatform:      vcs.HostPlatform(),
 		SrcWorkdir:       workdir,
 	}
 	rec := &store.MigrationRecord{
@@ -369,22 +360,6 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 		Workdir:      workdir,
 		IsGit:        isGit,
 		ExcludePaths: slices.Clone(req.ExcludePaths),
-	}
-
-	if !isGit {
-		dirtyBytes, fileCount, largeFiles, sErr := scanNonGitDir(workdir, req.ExcludePaths)
-		if sErr != nil {
-			return nil, connect.NewError(connect.CodeInternal, sErr)
-		}
-		resp.DirtyBytes = dirtyBytes
-		resp.UntrackedFileCount = fileCount
-		resp.LargeFiles = largeFiles
-		if !req.DryRun {
-			if err := e.putMigration(rec); err != nil {
-				return nil, err
-			}
-		}
-		return resp, nil
 	}
 
 	scan, sErr := vcs.ScanWorktreeForMigration(ctx, workdir, req.ExcludePaths)
@@ -466,18 +441,16 @@ func (e *Engine) PrepareMigrationTarget(ctx context.Context, p *Principal, req *
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("migration_id and target_project_id are required"))
 	}
 
-	var targetPath string
 	if req.TargetProjectId == ScratchProjectID {
-		targetPath = e.scratchDir
-	} else {
-		ws, err := e.st.Workspace(req.TargetProjectId)
-		if err != nil {
-			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("target project %q not found on this machine", req.TargetProjectId))
-		}
-		targetPath = ws.Path
-		if req.IsGitRepo && !vcs.IsGitRepo(ctx, targetPath) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("target project %q is not a git repository", req.TargetProjectId))
-		}
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository can be moved; sessions without a project cannot be moved yet"))
+	}
+	ws, err := e.st.Workspace(req.TargetProjectId)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("target project %q not found on this machine", req.TargetProjectId))
+	}
+	targetPath := ws.Path
+	if !req.IsGitRepo || !vcs.IsGitRepo(ctx, targetPath) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("target project %q is not a git repository", req.TargetProjectId))
 	}
 
 	existing, _ := e.st.Migration(req.MigrationId, store.MigrationTarget)
@@ -554,7 +527,7 @@ func (e *Engine) PrepareMigrationTarget(ctx context.Context, p *Principal, req *
 		DiskRequiredBytes:     diskRequired,
 		DiskInsufficient:      diskInsufficient,
 		CaseInsensitiveFs:     caseInsensitive,
-		TargetPlatform:        goruntime.GOOS + "/" + goruntime.GOARCH,
+		TargetPlatform:        vcs.HostPlatform(),
 	}, nil
 }
 
@@ -567,6 +540,8 @@ func (e *Engine) GitSendPack(ctx context.Context, p *Principal, req *sessionv1.G
 	if err != nil || rec.BundlePath == "" {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("migration snapshot not prepared"))
 	}
+	defer e.enterActiveMigration(rec.MigrationID, store.MigrationSource)()
+	rec.OutcomeUnknown = false
 	if err := e.putMigration(rec); err != nil {
 		return err
 	}
@@ -577,6 +552,8 @@ func (e *Engine) GitSendPack(ctx context.Context, p *Principal, req *sessionv1.G
 	defer f.Close()
 	buf := make([]byte, vcs.MigrationChunkSize)
 	first := true
+	lastTouch := time.Now()
+	var sinceTouch uint64
 	for {
 		n, rErr := f.Read(buf)
 		if n > 0 {
@@ -588,8 +565,15 @@ func (e *Engine) GitSendPack(ctx context.Context, p *Principal, req *sessionv1.G
 			if err := send(c); err != nil {
 				return err
 			}
+			sinceTouch += uint64(n)
+			if sinceTouch >= migrationTouchBytes || time.Since(lastTouch) >= migrationTouchInterval {
+				_ = e.putMigration(rec)
+				lastTouch = time.Now()
+				sinceTouch = 0
+			}
 		}
 		if errors.Is(rErr, io.EOF) {
+			_ = e.putMigration(rec)
 			return nil
 		}
 		if rErr != nil {
@@ -612,6 +596,7 @@ func (e *Engine) GitReceivePack(ctx context.Context, p *Principal, recv func() (
 	if err != nil || !rec.IsGit {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("migration target not prepared"))
 	}
+	defer e.enterActiveMigration(rec.MigrationID, store.MigrationTarget)()
 	declared, wantSum := first.GetBundleBytes(), first.GetBundleSha256()
 	if declared == 0 || wantSum == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the first chunk must declare the bundle's size and SHA-256"))
@@ -637,14 +622,24 @@ func (e *Engine) GitReceivePack(ctx context.Context, p *Principal, recv func() (
 	}
 	h := sha256.New()
 	var got uint64
+	lastTouch := time.Now()
+	var sinceTouch uint64
 	write := func(b []byte) error {
 		got += uint64(len(b))
 		if got > declared {
 			return connect.NewError(connect.CodeDataLoss, errors.New("more git data arrived than was declared"))
 		}
 		h.Write(b)
-		_, err := f.Write(b)
-		return err
+		if _, err := f.Write(b); err != nil {
+			return err
+		}
+		sinceTouch += uint64(len(b))
+		if sinceTouch >= migrationTouchBytes || time.Since(lastTouch) >= migrationTouchInterval {
+			_ = e.putMigration(rec)
+			lastTouch = time.Now()
+			sinceTouch = 0
+		}
+		return nil
 	}
 	wErr := write(first.GetData())
 	for wErr == nil {
@@ -685,6 +680,8 @@ func (e *Engine) ExportSessionRecords(ctx context.Context, p *Principal, req *se
 	if err != nil || rec.SessionID != req.SessionId {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("migration snapshot not prepared"))
 	}
+	defer e.enterActiveMigration(rec.MigrationID, store.MigrationSource)()
+	rec.OutcomeUnknown = false
 	if err := e.putMigration(rec); err != nil {
 		return err
 	}
@@ -706,7 +703,7 @@ func (e *Engine) ExportSessionRecords(ctx context.Context, p *Principal, req *se
 		MigrationId:   req.MigrationId,
 		SessionKind:   sessionv1.MigrationSessionKind_MIGRATION_SESSION_KIND_CODING,
 		FromMachineId: e.currentMachineID(),
-		SrcPlatform:   goruntime.GOOS + "/" + goruntime.GOARCH,
+		SrcPlatform:   vcs.HostPlatform(),
 		SrcWorkdir:    rec.Workdir,
 		SnapshotRef:   rec.SnapshotRef,
 		Branch:        proj.Session.GetWorkspaceStrategy().GetBranch(),
@@ -764,16 +761,7 @@ func (e *Engine) ExportSessionRecords(ctx context.Context, p *Principal, req *se
 		if err := e.sendBlob(sha, send); err != nil {
 			return err
 		}
-	}
-
-	if req.IncludeScratchTar && rec.Workdir != "" {
-		if err := streamTarGzDir(ctx, rec.Workdir, rec.ExcludePaths, func(chunk []byte) error {
-			return send(&sessionv1.SessionRecordChunk{
-				Payload: &sessionv1.SessionRecordChunk_ScratchTarChunk{ScratchTarChunk: chunk},
-			})
-		}); err != nil {
-			return err
-		}
+		_ = e.putMigration(rec)
 	}
 	return nil
 }
@@ -813,126 +801,6 @@ func (e *Engine) sendBlob(sha string, send func(*sessionv1.SessionRecordChunk) e
 		}
 		if eof {
 			return nil
-		}
-	}
-}
-
-func streamTarGzDir(ctx context.Context, dir string, excludePaths []string, writeChunk func([]byte) error) error {
-	excl := map[string]bool{}
-	for _, p := range excludePaths {
-		p = strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "./")
-		if p != "" && p != "." {
-			excl[p] = true
-		}
-	}
-	pr, pw := io.Pipe()
-	go func() {
-		gw := gzip.NewWriter(pw)
-		tw := tar.NewWriter(gw)
-		walkErr := filepath.WalkDir(dir, func(full string, d fs.DirEntry, err error) error {
-			if err != nil || ctx.Err() != nil {
-				return ctx.Err()
-			}
-			rel, rErr := filepath.Rel(dir, full)
-			if rErr != nil || rel == "." {
-				return nil
-			}
-			relSlash := filepath.ToSlash(rel)
-			if excl[relSlash] {
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			info, iErr := d.Info()
-			if iErr != nil || !info.Mode().IsRegular() {
-				return nil
-			}
-			hdr, hErr := tar.FileInfoHeader(info, "")
-			if hErr != nil {
-				return hErr
-			}
-			hdr.Name = relSlash
-			if err := tw.WriteHeader(hdr); err != nil {
-				return err
-			}
-			f, oErr := os.Open(full)
-			if oErr != nil {
-				return oErr
-			}
-			_, cErr := io.Copy(tw, f)
-			_ = f.Close()
-			return cErr
-		})
-		_ = tw.Close()
-		_ = gw.Close()
-		_ = pw.CloseWithError(walkErr)
-	}()
-
-	buf := make([]byte, migrationBlobChunkBytes)
-	for {
-		n, rErr := pr.Read(buf)
-		if n > 0 {
-			cp := make([]byte, n)
-			copy(cp, buf[:n])
-			if wErr := writeChunk(cp); wErr != nil {
-				_ = pr.Close()
-				return wErr
-			}
-		}
-		if errors.Is(rErr, io.EOF) {
-			return nil
-		}
-		if rErr != nil {
-			return rErr
-		}
-	}
-}
-
-func extractTarGzDir(r io.Reader, dstDir string) error {
-	if err := os.MkdirAll(dstDir, 0o755); err != nil {
-		return err
-	}
-	gr, err := gzip.NewReader(r)
-	if err != nil {
-		return err
-	}
-	defer gr.Close()
-	tr := tar.NewReader(gr)
-	cleanDst := filepath.Clean(dstDir) + string(filepath.Separator)
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if hdr.Typeflag != tar.TypeReg {
-			continue
-		}
-		cleanRel := filepath.Clean(filepath.FromSlash(hdr.Name))
-		if filepath.IsAbs(cleanRel) || strings.HasPrefix(cleanRel, "..") {
-			return fmt.Errorf("unsafe tar path %q", hdr.Name)
-		}
-		target := filepath.Join(dstDir, cleanRel)
-		if !strings.HasPrefix(filepath.Clean(target), cleanDst) {
-			return fmt.Errorf("tar path escapes target %q", hdr.Name)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(hdr.Mode)&0o755|0o600)
-		if err != nil {
-			return err
-		}
-		_, cErr := io.Copy(f, tr)
-		closeErr := f.Close()
-		if cErr != nil {
-			return cErr
-		}
-		if closeErr != nil {
-			return closeErr
 		}
 	}
 }
@@ -978,8 +846,15 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("migration target not prepared"))
 	}
-	if rec.IsGit && !rec.Fetched {
+	defer e.enterActiveMigration(rec.MigrationID, store.MigrationTarget)()
+	if rec.TargetProjectID == ScratchProjectID || !rec.IsGit {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository can be moved; sessions without a project cannot be moved yet"))
+	}
+	if !rec.Fetched {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the session's git data has not arrived"))
+	}
+	if err := e.putMigration(rec); err != nil {
+		return nil, err
 	}
 	newSessionID := rec.SessionID
 	targetProjectID := rec.TargetProjectID
@@ -987,32 +862,6 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	if err != nil {
 		return nil, err
 	}
-
-	// A scratch workspace is extracted while it streams in.
-	var restoredWorktree, restoredBranch string
-	var tarW *io.PipeWriter
-	var tarDone chan error
-	if targetProjectID == ScratchProjectID {
-		restoredWorktree = filepath.Join(e.cfg.DataDir, "sessions", newSessionID, "workspace")
-		if err := os.MkdirAll(restoredWorktree, 0o755); err != nil {
-			return nil, err
-		}
-	}
-	stopTar := func() error {
-		if tarW == nil {
-			return nil
-		}
-		_ = tarW.Close()
-		err := <-tarDone
-		tarW = nil
-		return err
-	}
-	defer func() {
-		if tarW != nil {
-			_ = tarW.CloseWithError(errors.New("migration aborted"))
-			<-tarDone
-		}
-	}()
 
 	inFlight := map[string]*incomingBlob{}
 	defer func() {
@@ -1022,6 +871,8 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 		}
 	}()
 	records := &sessionv1.MigrationRecordBatch{}
+	lastTouch := time.Now()
+	var sinceTouch uint64
 
 	for {
 		chunk, rErr := recv()
@@ -1054,6 +905,7 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 			if len(b.Data) > 0 {
 				cur.h.Write(b.Data)
 				cur.n += int64(len(b.Data))
+				sinceTouch += uint64(len(b.Data))
 				if _, wErr := cur.f.Write(b.Data); wErr != nil {
 					return nil, wErr
 				}
@@ -1070,45 +922,34 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 					return nil, connect.NewError(connect.CodeInternal, iErr)
 				}
 			}
-		case *sessionv1.SessionRecordChunk_ScratchTarChunk:
-			if restoredWorktree == "" || targetProjectID != ScratchProjectID {
-				continue
-			}
-			if tarW == nil {
-				pr, pw := io.Pipe()
-				tarW, tarDone = pw, make(chan error, 1)
-				go func() {
-					err := extractTarGzDir(pr, restoredWorktree)
-					_ = pr.CloseWithError(err)
-					tarDone <- err
-				}()
-			}
-			if _, wErr := tarW.Write(pl.ScratchTarChunk); wErr != nil {
-				return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("extract scratch workspace: %w", stopTar()))
-			}
 		}
-	}
-	if err := stopTar(); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("extract scratch workspace: %w", err))
+		if sinceTouch >= migrationTouchBytes || time.Since(lastTouch) >= migrationTouchInterval {
+			_ = e.putMigration(rec)
+			lastTouch = time.Now()
+			sinceTouch = 0
+		}
 	}
 
 	oldSessionID := env.Session.SessionId
-	if targetProjectID != ScratchProjectID {
-		if !rec.IsGit || env.SnapshotRef == "" {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository (or without a project) can be moved"))
-		}
-		// The session's own branch is named after it; the new session gets its own name.
-		preferred := cmp.Or(env.Branch, rec.PreferredBranch, env.Session.GetWorkspaceStrategy().GetBranch())
-		if preferred == "hermesh/"+oldSessionID {
-			preferred = "hermesh/" + newSessionID
-		}
-		wt, branch, rErr := vcs.RestoreMigrationWorktree(ctx, e.vcs, rec.RepoPath, newSessionID, env.MigrationId, preferred)
-		if rErr != nil {
-			return nil, connect.NewError(connect.CodeInternal, rErr)
-		}
-		restoredWorktree = wt
-		restoredBranch = branch
+	if env.SnapshotRef == "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository can be moved"))
 	}
+	// The session's own branch is named after it; the new session gets its own name.
+	preferred := cmp.Or(env.Branch, rec.PreferredBranch, env.Session.GetWorkspaceStrategy().GetBranch())
+	if preferred == "hermesh/"+oldSessionID {
+		preferred = "hermesh/" + newSessionID
+	}
+	restoredWorktree, restoredBranch, createdBranch, rErr := vcs.RestoreMigrationWorktree(ctx, e.vcs, rec.RepoPath, newSessionID, env.MigrationId, preferred)
+	if rErr != nil {
+		return nil, connect.NewError(connect.CodeInternal, rErr)
+	}
+	// Record the restored worktree (and any newly created branch) before committing the
+	// database transaction so a crash before commit is cleaned up by rollbackTarget.
+	rec.RestoredWorktree = restoredWorktree
+	if createdBranch {
+		rec.CreatedBranch = restoredBranch
+	}
+	_ = e.putMigration(rec)
 
 	// Build new session record on target machine.
 	now := timestamppb.Now()
@@ -1127,11 +968,16 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	if newSess.WorkspaceStrategy == nil {
 		newSess.WorkspaceStrategy = &sessionv1.WorkspaceStrategy{}
 	}
+	// The snapshot was restored into an isolated worktree, so the session must run in
+	// worktree mode on the target even if it originated from an in-place project.
+	newSess.Workspace = identityv1.Workspace_WORKSPACE_WORKTREE
+	newSess.WorkspaceStrategy.Mode = identityv1.Workspace_WORKSPACE_WORKTREE
 	newSess.WorkspaceStrategy.WorktreePath = restoredWorktree
 	newSess.WorkspaceStrategy.ArchiveCleanupPending = false
 	newSess.WorkspaceStrategy.WorktreeKept = false
 	if restoredBranch != "" {
 		newSess.WorkspaceStrategy.Branch = restoredBranch
+		newSess.Branch = restoredBranch
 	}
 
 	fromAgent := cmp.Or(env.Session.Agent, env.Session.GetModelSelection().GetInstanceId())
@@ -1286,8 +1132,11 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 		return tx.PutReceipt(cmdID, "CommitSessionMigration", resp)
 	})
 	if mutErr != nil {
-		if restoredBranch != "" {
+		if restoredWorktree != "" {
 			_ = e.vcs.RemoveWorktree(context.Background(), rec.RepoPath, restoredWorktree)
+		}
+		if createdBranch && restoredBranch != "" {
+			vcs.DeleteLocalBranch(context.Background(), rec.RepoPath, restoredBranch)
 		}
 		return nil, connect.NewError(connect.CodeInternal, mutErr)
 	}

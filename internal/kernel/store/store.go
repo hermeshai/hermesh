@@ -241,6 +241,9 @@ type MigrationRecord struct {
 	PreferredBranch   string `json:"preferred_branch,omitempty"`
 	CaseInsensitiveFS bool   `json:"case_insensitive_fs,omitempty"`
 	Fetched           bool   `json:"fetched,omitempty"`
+	OutcomeUnknown    bool   `json:"outcome_unknown,omitempty"`
+	RestoredWorktree  string `json:"restored_worktree,omitempty"`
+	CreatedBranch     string `json:"created_branch,omitempty"`
 }
 
 func (tx *Tx) PutMigration(r *MigrationRecord) error {

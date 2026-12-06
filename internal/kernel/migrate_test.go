@@ -474,20 +474,34 @@ func TestMigrationStateSurvivesRestartAndExpires(t *testing.T) {
 	later := time.Now().Add(migrationRecordTTL + time.Minute)
 	a.sweepMigrations(later)
 	b.sweepMigrations(later)
+	// Target side rolls back automatically on expiry.
+	if out, _ := exec.Command("git", "-C", repoB, "for-each-ref", "refs/hermesh/").Output(); strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("refs the bundle brought are left on the target: %s", out)
+	}
+	if _, err := b.Store().Migration("mig_restart", store.MigrationTarget); err == nil {
+		t.Fatalf("the expired target record is still there")
+	}
+	// Source side does NOT self-unfreeze on expiry (the target might have committed);
+	// it marks outcome-unknown and stays frozen until the owner explicitly aborts or finalizes.
+	srcRec, err := a.Store().SessionMigration(s1, store.MigrationSource)
+	if err != nil || !srcRec.OutcomeUnknown {
+		t.Fatalf("expired source record: got %+v, %v; want OutcomeUnknown=true", srcRec, err)
+	}
+	if _, err := a.DispatchMessage(ctx, owner, &sessionv1.DispatchMessageRequest{CommandId: "after_expiry", SessionId: s1, Text: "say still frozen"}); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("after expiry source must stay frozen until explicit abort/finalize, got %v", err)
+	}
+	// Explicit abort from the owner cleans up the snapshot ref, bundle, and unfreezes the source.
+	if _, err := a.AbortSessionMigration(ctx, owner, &sessionv1.AbortSessionMigrationRequest{MigrationId: "mig_restart", SessionId: s1}); err != nil {
+		t.Fatalf("AbortSessionMigration: %v", err)
+	}
 	if _, err := a.Store().SessionMigration(s1, store.MigrationSource); err == nil {
-		t.Fatalf("the expired source record is still there")
+		t.Fatalf("the aborted source record is still there")
 	}
 	if out, _ := exec.Command("git", "-C", repoA, "for-each-ref", "refs/hermesh/migrate/").Output(); strings.TrimSpace(string(out)) != "" {
 		t.Fatalf("the snapshot ref is left on the source: %s", out)
 	}
 	if _, err := os.Stat(filepath.Join(dirA, "migrations", "mig_restart.bundle")); !os.IsNotExist(err) {
 		t.Fatalf("the bundle is left on the source: %v", err)
-	}
-	if out, _ := exec.Command("git", "-C", repoB, "for-each-ref", "refs/hermesh/").Output(); strings.TrimSpace(string(out)) != "" {
-		t.Fatalf("refs the bundle brought are left on the target: %s", out)
-	}
-	if _, err := b.Store().Migration("mig_restart", store.MigrationTarget); err == nil {
-		t.Fatalf("the expired target record is still there")
 	}
 	_ = snap
 	rvSay(t, a, owner, s1, "say unfrozen")

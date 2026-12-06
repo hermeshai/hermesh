@@ -17,7 +17,7 @@
 - **苹果风直觉交互**：目标在线、同源项目就绪、同 Agent 可用、会话空闲、容量与体积合规时，**松手即开迁**（带进度态、随时取消，且迁移中可直接在底部输入框排队发送交接指令）；仅在需要用户拍板时（缺同款 Agent、源会话运行中、或大体积传输确认）才弹出极简 Resolver Sheet（悬停徽章以 `…` 预示）。
 - **克制的硬前置与双端保护**：目标离线、已暂停、缺 Git、未配置同源项目或两端磁盘空间不足时，明确提示原因并拦截，绝不擅自 clone 裸仓库或替用户删除任何文件；遇到单个超大文件超限时，允许用户在弹窗内直接跳过这些大文件并立刻迁移其余改动。
 - **手机端零落盘透传**：经 iPhone 等 Owner 设备转发大流时采用固定 64 KB 内存管道流式透传，不落手机闪存，迁移结束或断网后严格 0 字节残留（bundle 只落在源机与目标机的数据目录里，用完即删）。
-- **落盘的迁移状态**：源、目标两端各记一条迁移记录（`session_migrations` 表），从快照起冻结源会话；任何一端重启后记录仍在，过期（30 分钟无进展）即回滚。
+- **落盘的迁移状态**：源、目标两端各记一条迁移记录（`session_migrations` 表），从快照起冻结源会话；任何一端重启后记录仍在，活跃传输持续续期；目标端超时（30 分钟无进展）自动回滚并清理残留 ref/worktree/分支，源端超时标记为“结果未知”并保持冻结直至 Owner 明确 Finalize 或 Abort，避免目标已提交时静默分叉。
 
 ---
 
@@ -49,7 +49,7 @@
 | D3 | **目标机生成新 `session_id`，源会话成为归档会话并指向新会话** | `internal/kernel/engine.go` 的 `OwnsSession()` 通过 `s_<8位machine_id前缀>_<ulid>` 路由所有请求；换新 ID + 完整导入历史 + `SessionLineage` 互指（`migrated_from_*` / `migrated_to_*`）。run、checkpoint、runtime request 在目标机上也换新 id（它们的主键是全局的，A→B→A 往返时不能撞上自己）。源会话不隐藏、不打墓碑：目标副本有问题时用户可以取消归档作为退路 |
 | D4 | **源环境旧 worktree 保留 24 小时，之后按归档清理释放** | 被跳过的大文件与 `.env` 等忽略文件留在这里，目标机在此期间可按需补同步；24 小时后走归档会话的正常清理（重启后同样按 24 小时计），沿用 [settings-environments.md](settings-environments.md) D7/D8 |
 | D5 | **未配置同源项目视为不可投放**（与离线同级处理） | 仅 clone 裸仓库往往无法直接构建运行；把「同源项目已存在」作为前置条件可大幅收敛异常分支，保持全绿直达体验 |
-| D6 | **同源项目优先按 Git 仓库指纹匹配**（归一化 `origin` remote URL + 根 commit SHA），而非仅比对 `project_id` | 避免 Mac 上叫 `hermesh`、云端叫 `hermesh-dev` 认不出，或同名不同仓库误迁；Scratch 临时项目不限项目 |
+| D6 | **同源项目优先按 Git 仓库指纹匹配**（归一化 `origin` remote URL + 根 commit SHA），而非仅比对 `project_id` | 避免 Mac 上叫 `hermesh`、云端叫 `hermesh-dev` 认不出，或同名不同仓库误迁；V1 仅支持 Git 仓库项目会话，无项目（Scratch）会话因共享目录暂不支持迁移 |
 | D7 | **全绿即松手直达，仅半绿（带 `…`）弹极简 Resolver Sheet** | 遵循 macOS Direct Manipulation 原则：零风险全绿不打断心流，靠 140ms 跨组视觉防抖防误触、靠传输中可取消和队列续发兜底；只有真正需要拍板（换 Agent / Running 处理 / 大体积确认）时才问 1 个问题 |
 | D8 | **迁移中不禁用底部输入框，允许直接排队发指令** | 复用内核已有的 `QUEUED` 队列能力，让用户拖完顺手交代云端下一步做什么（如「修完单测提 PR」），无需额外的拦路弹窗 |
 | D9 | **工作现场用纯 Git 对象快照（`S_wt` + `S_idx` + `checkpoints`），以 git bundle 文件传输** | 复用 shadow-index 能力，替代手搓 `diff + tar`。不模拟 Smart HTTP：源机按目标机已有的提交（`have_oids`）生成 bundle，体积在传输前就已知、可用真实数字过闸门；目标机校验 SHA-256 后只取 `refs/hermesh/migrate/<id>` 与该会话的 checkpoint ref，bundle 里的其它 ref 一律忽略。同样避免推 GitHub 带来的隐私泄露、CI 噪音、Push Protection 与国内网络问题 |
@@ -139,7 +139,7 @@
 
 - 在目标机正式提交（`CommitSessionMigration` ACK）前的**任何一步失败**（网络中断、iOS 后台挂起断流、磁盘写满、用户点取消）：
   - 目标机清理临时 bundle、未提交 SQLite 记录、临时 `refs/hermesh/migrate/<id>` 与目标侧新会话的 checkpoint refs，并删除目标端迁移记录；
-  - 源机删除临时 `refs/hermesh/migrate/<id>` 与临时 bundle、解除源会话冻结，源会话、真实 `HEAD`、真实暂存区与工作目录 100% 未受影响（即便 Owner 失联，两端记录也会在 30 分钟无进展后自动过期回滚）；
+  - 源机删除临时 `refs/hermesh/migrate/<id>` 与临时 bundle、解除源会话冻结（若因 `INTERRUPT_NOW` 暂停过源队列则同步恢复队列），源会话、真实 `HEAD`、真实暂存区与工作目录 100% 未受影响；
   - **顶部进度横幅原地转为淡红失败态并常驻**（直到用户点 `重试` 或 `关闭`，绝不使用会自动消失且遮挡输入框的底部 Toast）：`● 未能迁至「这台 Mac」· 连接中断，原任务和改动已完好保留。 [重试] [关闭]`；
   - 若用户期间切去了其他会话，侧栏对应会话行显示红字 `迁至「这台 Mac」失败`，点进该会话即可在顶部直接重试。
 
@@ -167,7 +167,7 @@ sequenceDiagram
 
   Note over OW,DST: "阶段 0：预检扫描 + 共同基线协商 + 双端磁盘校验"
   OW->>SRC: "PrepareMigrationSnapshot(dry_run=true)"
-  Note right of SRC: "① 扫脏/未追踪文件、冲突、子模块、LFS 与源盘余量<br/>② 采样 HEAD first-parent 祖先 + 浅克隆边界为 base_candidates"
+  Note right of SRC: "① 扫脏/未追踪文件、冲突、子模块、LFS 与源盘余量<br/>② 采样 HEAD first-parent 祖先 + 合并父提交 + 远端分支尖端 + 浅克隆边界"
   SRC-->>OW: "SnapshotManifest(dirtyBytes, base_candidates, blobsMeta)"
 
   OW->>DST: "PrepareMigrationTarget(base_candidates, source_session_id, manifest)"
@@ -223,7 +223,7 @@ sequenceDiagram
      string root_commit = 2;
    }
    ```
-   - 匹配优先级：① `canonical_remote` 相同 → ② `root_commit` 相同 → ③ 仅当双方仓库指纹不矛盾时兜底按 `project_id` 精确匹配（服务端 `resolveTargetProjectID` 与前端 `matchTargetProject` 遵循同一规则；若无法读取项目列表则直接拒绝，绝不盲猜）；非 Git 常规项目目录直接拒绝迁移；Scratch 会话（`__scratch__`）不限项目。
+   - 匹配优先级：① `canonical_remote` 相同 → ② `root_commit` 相同 → ③ 仅当双方仓库指纹不矛盾时兜底按 `project_id` 精确匹配（服务端 `resolveTargetProjectID` 与前端 `matchTargetProject` 遵循同一规则；若无法读取项目列表则直接拒绝，绝不盲猜）；非 Git 常规项目目录与无项目（`scratch`）会话直接拒绝迁移。
 2. **机器能力与低盘状态**（复用 `MachineStatus.abilities` 与 `MachineStatus.problems`）：
    - `abilities` 新增 `"git"` 与 `"session_migration"`；
    - `MachineStatus` 已有 `disk_low` 问题诊断（[health.go](../internal/machine/health.go)），加上挂载点实时 `disk_free_bytes` 摘要，拖拽悬停即可预警磁盘已满的环境。
@@ -253,7 +253,7 @@ sequenceDiagram
 #### 4.3.2 增量基线协商与 Git Bundle 传输
 
 - **基线协商**：
-  - 源机在 dry-run 阶段调用 `MigrationBaseCandidates`：采集 `HEAD` 沿 first-parent 的最近 32 个提交、之后按 $2^k$ 稀疏采样的祖先、最老提交，以及浅克隆的 `.git/shallow` 边界提交；
+  - 源机在 dry-run 阶段调用 `MigrationBaseCandidates`：采集 `HEAD` 沿 first-parent 的最近 32 个提交、之后按 $2^k$ 稀疏采样的祖先、最老提交、近期合并提交的其它父提交、近期远端跟踪分支尖端（`refs/remotes/*`），以及浅克隆的 `.git/shallow` 边界提交；
   - 目标机在 `PrepareMigrationTarget` 中用 `git cat-file --batch-check` 筛出自己已有的提交（`have_oids`）回传给源机。
 - **源端打包与浅克隆保护**：
   - 源机在真实 `PrepareMigrationSnapshot` 时，检查若当前是浅克隆且待发送集合包含浅克隆边界提交（即目标机没有该边界，源端又缺少更早历史），直接返回 `ErrShallowSource` 明确拒绝，避免目标仓损坏或误报成功；
@@ -276,7 +276,7 @@ sequenceDiagram
 4. 调用 `vcs.CopyIncluded(ctx, targetRepo, newWorktreePath)`（[include.go](../internal/kernel/vcs/include.go)）从目标机主仓库拷贝目标环境自身的 `.worktreeinclude` 文件（如目标机自己的 `.env`）；
 5. 删除临时 `refs/hermesh/migrate/<id>`。
 
-> **Scratch（非 Git 临时工作区）兜底**：对于无 `.git` 的 Scratch 会话，使用过滤 `exclude_paths` 的流式 `tar.gz` 随 `ExportSessionRecords` 传输，目标机边收边解压到新会话目录（同样受 256 MiB 上限与磁盘校验约束）。普通非 Git 项目目录则直接拒绝迁移。
+> **工作区范围与模式**：V1 仅迁移 Git 仓库项目的会话；普通非 Git 项目目录与无项目（`scratch`）会话（当前共享单一目录无法按会话隔离文件）均明确拒绝迁移。目标端恢复出独立 worktree 后，新会话统一以 `WORKSPACE_WORKTREE` 模式运行（即便源会话来自 `WORKSPACE_IN_PLACE` 项目），避免与目标项目主目录分支冲突。
 
 ### 4.4 两端磁盘容量与挂载点校验
 
@@ -307,12 +307,12 @@ sequenceDiagram
 ### 4.6 Owner 端零落盘流式管道、落盘状态机与故障自愈
 
 - **两端落盘状态机（`session_migrations` 表，Store v3）**：
-  - 源端与目标端各自在 SQLite 落盘一条迁移记录（`migration_id, role, session_id, expires_at, payload`），每一步推进都会续期 30 分钟；
+  - 源端与目标端各自在 SQLite 落盘一条迁移记录（`migration_id, role, session_id, expires_at, payload`），每一步推进以及流式传输过程中按进度（每 4 MiB 或每分钟）续期 30 分钟，且进程内正在传输的记录不会被清理器误杀；
   - 源端记录从真实快照起即生效并**冻结源会话**：`DispatchMessage`、`DeliverMessage`、`UpdateSession`、`RollbackCheckpoint`、`ManageQueue` 均会拒绝修改；即使进程重启，冻结状态依然有效；
-  - 启动时及每分钟运行一次过期清理：超时未推进的源端记录会删除临时 snapshot ref 与 bundle 并解冻；目标端记录会删除临时 migrate ref、新会话 checkpoint refs 与未完成 bundle。
+  - 启动时及每分钟运行一次过期清理：超时未推进的目标端记录会删除临时 migrate ref、新会话 checkpoint refs、未完成 bundle，以及在事务提交前崩溃残留的 worktree 与新建分支；源端记录超时不自行解冻，而是标记 `outcome_unknown` 保持冻结直至 Owner 明确 Finalize 或 Abort。
 - **Owner 端零落盘与有界内存流式传输**：
   - Owner 端（Mac / iPhone）通过 4 槽 × 64 KiB 有界通道透传 `GitSendPack → GitReceivePack` 与 `ExportSessionRecords → CommitSessionMigration`，不落手机闪存；
-  - `ExportSessionRecords` 将会话记录按约 1 MiB 切分为多条 `MigrationRecordBatch`，Blob 逐块流式读出；`CommitSessionMigration` 将 Blob 流式写入临时文件并校验 SHA-256 后原子移入 blob store，Scratch tar 边收边解压，均不整包攒进内存。
+  - `ExportSessionRecords` 将会话记录按约 1 MiB 切分为多条 `MigrationRecordBatch`，Blob 逐块流式读出；`CommitSessionMigration` 将 Blob 流式写入临时文件并校验 SHA-256 后原子移入 blob store，不整包攒进内存。
 - **等待回合结束与事件订阅**：`WAIT_TURN_END` 与 `INTERRUPT_NOW` 通过 `SubscribeSession` 订阅状态事件等待回合结束，不再轮询完整 `GetSession`。
 - **iOS 前台保活与 Mac 防休眠**：
   - Mac 桌面端传输期间开启 `powerSaveBlocker.start('prevent-app-suspension')` 防止自动休眠，结束后释放；

@@ -475,7 +475,8 @@ func shallowCommits(ctx context.Context, dir string) []string {
 
 // MigrationBaseCandidates lists commits the target may already have, for it to say
 // which it does (HaveCommits): HEAD's first-parent ancestry (the newest 32, then every
-// 2^k-th and the oldest) and a shallow clone's boundary commits.
+// 2^k-th and the oldest), the other parents of recent merges along that line, recent
+// remote-tracking branch tips, and a shallow clone's boundary commits.
 func MigrationBaseCandidates(ctx context.Context, workdir string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -494,6 +495,26 @@ func MigrationBaseCandidates(ctx context.Context, workdir string) []string {
 		}
 		if len(lines) > 0 {
 			add(lines[len(lines)-1])
+		}
+	}
+	// Non-first parents of recent merges along HEAD's first-parent line
+	// (e.g. a feature branch that merged origin/main).
+	if parents, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "rev-list", "--first-parent", "--merges", "--max-count=64", "--format=%P", "HEAD"); err == nil {
+		for line := range strings.SplitSeq(parents, "\n") {
+			if strings.HasPrefix(line, "commit ") {
+				continue
+			}
+			fields := strings.Fields(line)
+			for i := 1; i < len(fields); i++ {
+				add(fields[i])
+			}
+		}
+	}
+	// Recent remote-tracking branch tips: anything already on a shared remote that
+	// the target has fetched does not need to travel again.
+	if tips, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "for-each-ref", "--sort=-committerdate", "--count=64", "--format=%(objectname)", "refs/remotes/"); err == nil {
+		for _, oid := range strings.Fields(tips) {
+			add(oid)
 		}
 	}
 	for _, oid := range shallowCommits(ctx, workdir) {
@@ -676,23 +697,32 @@ func checkedOutBranches(ctx context.Context, repoPath string) map[string]bool {
 	return res
 }
 
+// DeleteLocalBranch removes refs/heads/<branch> if present.
+func DeleteLocalBranch(ctx context.Context, repoPath, branch string) {
+	if repoPath == "" || strings.TrimSpace(branch) == "" {
+		return
+	}
+	_, _ = runGit(ctx, repoPath, nil, "update-ref", "-d", "refs/heads/"+branch)
+}
+
 // RestoreMigrationWorktree creates a new isolated worktree at the migrated HEAD,
 // restores the exact working tree and staged index from refs/hermesh/migrate/<id>,
 // copies target .worktreeinclude files, and deletes the ephemeral migration ref.
 // An existing branch is only used when it already points at the migrated HEAD; it is never reset.
-func RestoreMigrationWorktree(ctx context.Context, m *Manager, repoPath, newSessionID, migrationID, preferredBranch string) (wtPath, branch string, err error) {
+// createdBranch reports whether branch was newly created by this call.
+func RestoreMigrationWorktree(ctx context.Context, m *Manager, repoPath, newSessionID, migrationID, preferredBranch string) (wtPath, branch string, createdBranch bool, err error) {
 	ref := MigrationRefPrefix + sanitizeRefSegment(migrationID)
 	defer DeleteMigrationRef(context.Background(), repoPath, migrationID)
 
 	headOut, err := runGit(ctx, repoPath, nil, "rev-parse", ref+"^1")
 	if err != nil {
-		return "", "", fmt.Errorf("resolve migration HEAD: %w", err)
+		return "", "", false, fmt.Errorf("resolve migration HEAD: %w", err)
 	}
 	headOID := strings.TrimSpace(headOut)
 
 	sIdxOut, err := runGit(ctx, repoPath, nil, "rev-parse", ref+"^2")
 	if err != nil {
-		return "", "", fmt.Errorf("resolve migration index commit: %w", err)
+		return "", "", false, fmt.Errorf("resolve migration index commit: %w", err)
 	}
 	sIdxOID := strings.TrimSpace(sIdxOut)
 
@@ -701,36 +731,41 @@ func RestoreMigrationWorktree(ctx context.Context, m *Manager, repoPath, newSess
 	wtPath = m.WorktreePathForRepo(repoPath, newSessionID)
 	if mkErr := os.MkdirAll(filepath.Dir(wtPath), 0o755); mkErr != nil {
 		unlock()
-		return "", "", fmt.Errorf("mkdir worktree parent: %w", mkErr)
+		return "", "", false, fmt.Errorf("mkdir worktree parent: %w", mkErr)
 	}
+	existed := HasLocalBranch(ctx, repoPath, branch)
 	addArgs := []string{"worktree", "add", "-b", branch, wtPath, headOID}
-	if HasLocalBranch(ctx, repoPath, branch) {
+	if existed {
 		addArgs = []string{"worktree", "add", wtPath, branch}
 	}
 	if _, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, addArgs...); err != nil {
 		unlock()
-		return "", "", fmt.Errorf("create migrated worktree: %w", err)
+		return "", "", false, fmt.Errorf("create migrated worktree: %w", err)
 	}
+	createdBranch = !existed
 	unlock()
 
 	rollback := func() {
 		_ = m.RemoveWorktree(context.Background(), repoPath, wtPath)
+		if createdBranch {
+			DeleteLocalBranch(context.Background(), repoPath, branch)
+		}
 	}
 
 	// Restore exact working tree (tracked + untracked + modes + symlinks), preserving raw line endings.
 	if _, err := runGitTimeout(ctx, migrationGitTimeout, wtPath, nil, "-c", "core.autocrlf=false", "read-tree", "--reset", "-u", ref+"^{tree}"); err != nil {
 		rollback()
-		return "", "", fmt.Errorf("restore migrated worktree files: %w", err)
+		return "", "", false, fmt.Errorf("restore migrated worktree files: %w", err)
 	}
 	// Restore exact staged index without touching working tree files.
 	if _, err := runGitTimeout(ctx, migrationGitTimeout, wtPath, nil, "read-tree", sIdxOID+"^{tree}"); err != nil {
 		rollback()
-		return "", "", fmt.Errorf("restore migrated index state: %w", err)
+		return "", "", false, fmt.Errorf("restore migrated index state: %w", err)
 	}
 
 	// Copy target repository's own .worktreeinclude files if present.
 	_ = CopyIncluded(ctx, repoPath, wtPath)
-	return wtPath, branch, nil
+	return wtPath, branch, createdBranch, nil
 }
 
 func flipCase(s string) string {

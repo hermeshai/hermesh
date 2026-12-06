@@ -622,6 +622,11 @@ func removeAllWritable(path string) error {
 	return os.RemoveAll(path)
 }
 
+// HostPlatform returns the GOOS/GOARCH pair for the current machine.
+func HostPlatform() string {
+	return runtime.GOOS + "/" + runtime.GOARCH
+}
+
 // SnapshotWorkingTree computes the git tree OID of workdir's current files (tracked + untracked,
 // excluding standard gitignore) via a throwaway shadow index without touching the real index.
 func (m *Manager) SnapshotWorkingTree(ctx context.Context, workdir string) (treeOID, headOID string, err error) {

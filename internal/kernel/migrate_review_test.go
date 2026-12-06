@@ -5,16 +5,20 @@ package kernel
 
 import (
 	"context"
+	"crypto/rand"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	identityv1 "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
 	sessionv1 "github.com/hermeshai/hermesh/gen/go/hermesh/session/v1"
+	"github.com/hermeshai/hermesh/internal/kernel/store"
+	"github.com/hermeshai/hermesh/internal/kernel/vcs"
 )
 
 type rvWorld struct {
@@ -318,5 +322,296 @@ func TestReviewKernel_NonGitProjectMovesNoFiles(t *testing.T) {
 	t.Logf("migration succeeded; target workdir=%q (target project folder=%q); session's report.md there=%v", s2.GetWorkspaceStrategy().GetWorktreePath(), dirB, statErr == nil)
 	if statErr != nil {
 		t.Errorf("reported as migrated, but the session's files did not move; the session now runs in the target's own folder")
+	}
+}
+
+type rv2Opts struct {
+	project    string
+	noFinalize bool
+	midReceive func()
+}
+
+func rv2Migrate(t *testing.T, owner *Principal, src, dst *Engine, dstMachine, sessID, migID string, o rv2Opts) (*sessionv1.Session, error) {
+	t.Helper()
+	ctx := context.Background()
+	if o.project == "" {
+		o.project = "hermesh"
+	}
+	dry, err := src.PrepareMigrationSnapshot(ctx, owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: migID, SessionId: sessID, DryRun: true})
+	if err != nil {
+		return nil, err
+	}
+	tgt, err := dst.PrepareMigrationTarget(ctx, owner, &sessionv1.PrepareMigrationTargetRequest{
+		MigrationId: migID, TargetProjectId: o.project, IsGitRepo: dry.IsGitRepo, PreferredBranch: dry.Branch,
+		DirtyBytes: dry.DirtyBytes, HistoryBytes: dry.HistoryBytes, Blobs: dry.Blobs,
+		SourceSessionId: sessID, BaseCandidates: dry.BaseCandidates,
+	})
+	if err != nil {
+		return nil, err
+	}
+	snap, err := src.PrepareMigrationSnapshot(ctx, owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: migID, SessionId: sessID, HaveOids: tgt.HaveOids})
+	if err != nil {
+		return nil, err
+	}
+	if snap.IsGitRepo {
+		var chunks []*sessionv1.GitWireChunk
+		if err := src.GitSendPack(ctx, owner, &sessionv1.GitSendPackRequest{MigrationId: migID, SessionId: sessID}, func(c *sessionv1.GitWireChunk) error {
+			chunks = append(chunks, c)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		i := 0
+		if _, err := dst.GitReceivePack(ctx, owner, func() (*sessionv1.GitWireChunk, error) {
+			if i >= len(chunks) {
+				return nil, io.EOF
+			}
+			if i == 1 && o.midReceive != nil {
+				o.midReceive()
+			}
+			i++
+			return chunks[i-1], nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	var recs []*sessionv1.SessionRecordChunk
+	if err := src.ExportSessionRecords(ctx, owner, &sessionv1.ExportSessionRecordsRequest{MigrationId: migID, SessionId: sessID, BlobSha256S: tgt.MissingBlobSha256S},
+		func(c *sessionv1.SessionRecordChunk) error { recs = append(recs, c); return nil }); err != nil {
+		return nil, err
+	}
+	env := recs[0].GetEnvelope()
+	env.TargetProjectId, env.NewSessionId, env.FromMachineName, env.ToMachineName = o.project, tgt.NewSessionId, "Mac", "VPS"
+	i := 0
+	res, err := dst.CommitSessionMigration(ctx, owner, func() (*sessionv1.SessionRecordChunk, error) {
+		if i >= len(recs) {
+			return nil, io.EOF
+		}
+		i++
+		return recs[i-1], nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !o.noFinalize {
+		if _, err := src.FinalizeSessionMigration(ctx, owner, &sessionv1.FinalizeSessionMigrationRequest{MigrationId: migID, SessionId: sessID, MigratedToSessionId: res.Session.SessionId, MigratedToMachineId: dstMachine}); err != nil {
+			return nil, err
+		}
+	}
+	return res.Session, nil
+}
+
+func rv2Ls(dir string) []string {
+	var out []string
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			out = append(out, rel)
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
+}
+
+func rv2Has(list []string, name string) bool {
+	for _, f := range list {
+		if f == name {
+			return true
+		}
+	}
+	return false
+}
+
+// N1: an in-place project session moved to B must continue inside its restored worktree.
+func TestReview2_InPlaceSessionContinuesOutsideItsMovedFiles(t *testing.T) {
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_IN_PLACE)
+	s1 := w.start(t, w.a, "write draft.txt uncommitted-work-from-A")
+	waitForSessionStatus(t, w.a, w.owner, s1, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	if _, err := os.Stat(filepath.Join(w.repoA, "draft.txt")); err != nil {
+		t.Skipf("scripted write did not produce the file in the project folder: %v", err)
+	}
+
+	s2, err := rv2Migrate(t, w.owner, w.a, w.b, "m_bbbb2222", s1, "mig_rv2_inplace", rv2Opts{})
+	if err != nil {
+		t.Fatalf("migrate in-place session: %v", err)
+	}
+	wt := s2.GetWorkspaceStrategy().GetWorktreePath()
+	if s2.GetWorkspaceStrategy().GetMode() != identityv1.Workspace_WORKSPACE_WORKTREE || s2.Workspace != identityv1.Workspace_WORKSPACE_WORKTREE {
+		t.Fatalf("expected target session to be WORKSPACE_WORKTREE, got mode=%s workspace=%s", s2.GetWorkspaceStrategy().GetMode(), s2.Workspace)
+	}
+	if !rv2Has(rv2Ls(wt), "draft.txt") {
+		t.Fatalf("draft.txt missing from restored worktree %q", wt)
+	}
+
+	p := rvSay(t, w.b, w.owner, s2.SessionId, "write after.txt written-on-B")
+	last := p.Runs[len(p.Runs)-1]
+	inWt, inMain := rv2Has(rv2Ls(wt), "after.txt"), rv2Has(rv2Ls(w.repoB), "after.txt")
+	if !inWt || inMain {
+		t.Errorf("first turn on B did not run in restored worktree (inWt=%v, inMain=%v, status=%s, err=%q)", inWt, inMain, last.Status, last.ErrorMessage)
+	}
+}
+
+// N2: no-project ("scratch") sessions share one folder per machine and are explicitly refused.
+func TestReview2_NoProjectSession(t *testing.T) {
+	free := func(string) (uint64, bool) { return 10 << 30, true }
+	a, _ := openMigrationEngine(t, "m_aaaa1111", free)
+	b, _ := openMigrationEngine(t, "m_bbbb2222", free)
+	owner := OwnerPrincipal("owner_1", "Owner")
+	start := func(prompt string) string {
+		res, err := a.StartSession(context.Background(), owner, &sessionv1.StartSessionRequest{
+			CommandId: "start_" + prompt, ProjectId: ScratchProjectID, Title: "T", InitialPrompt: prompt,
+			ModelSelection: &sessionv1.ModelSelection{InstanceId: "scripted", Model: "scripted-1"},
+		})
+		if err != nil {
+			t.Fatalf("StartSession: %v", err)
+		}
+		waitForSessionStatus(t, a, owner, res.Session.SessionId, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+		return res.Session.SessionId
+	}
+	s1 := start("write mine.txt the-moved-session-wrote-this")
+	_ = start("write other-session-secret.txt another-session-wrote-this")
+
+	if _, err := rv2Migrate(t, owner, a, b, "m_bbbb2222", s1, "mig_rv2_scratch", rv2Opts{project: ScratchProjectID}); err == nil {
+		t.Fatalf("expected no-project session migration to be refused")
+	}
+}
+
+// N3: target committed, finalize lost, 30 minutes pass — source must stay frozen.
+func TestReview2_SourceUnfreezesByItselfAfterTargetCommitted(t *testing.T) {
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	s1 := w.start(t, w.a, "say first turn on A")
+	waitForSessionStatus(t, w.a, w.owner, s1, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	s2, err := rv2Migrate(t, w.owner, w.a, w.b, "m_bbbb2222", s1, "mig_rv2_expire", rv2Opts{noFinalize: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.a.DispatchMessage(context.Background(), w.owner, &sessionv1.DispatchMessageRequest{CommandId: "frozen", SessionId: s1, Text: "say x"}); err == nil {
+		t.Fatal("source not frozen right after the commit")
+	}
+	w.a.sweepMigrations(time.Now().Add(31 * time.Minute))
+	if _, dErr := w.a.DispatchMessage(context.Background(), w.owner, &sessionv1.DispatchMessageRequest{CommandId: "late", SessionId: s1, Text: "write only-on-A.txt work-done-on-A"}); dErr == nil {
+		t.Fatalf("source unfroze by itself after target committed")
+	}
+	// Late finalize still succeeds cleanly.
+	if _, fErr := w.a.FinalizeSessionMigration(context.Background(), w.owner, &sessionv1.FinalizeSessionMigrationRequest{
+		MigrationId: "heal_" + s1, SessionId: s1, MigratedToSessionId: s2.SessionId, MigratedToMachineId: "m_bbbb2222",
+	}); fErr != nil {
+		t.Fatalf("late finalize failed: %v", fErr)
+	}
+}
+
+// N4: a transfer that takes longer than migrationRecordTTL must not be rolled back mid-flight.
+func TestReview2_TransferLongerThanThirtyMinutes(t *testing.T) {
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	s1 := w.start(t, w.a, "say hi")
+	p := waitForSessionStatus(t, w.a, w.owner, s1, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	blob := make([]byte, 300<<10)
+	_, _ = rand.Read(blob)
+	if err := os.WriteFile(filepath.Join(p.Session.GetWorkspaceStrategy().GetWorktreePath(), "photo.bin"), blob, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := rv2Migrate(t, w.owner, w.a, w.b, "m_bbbb2222", s1, "mig_rv2_slow", rv2Opts{midReceive: func() {
+		w.a.sweepMigrations(time.Now().Add(31 * time.Minute))
+		w.b.sweepMigrations(time.Now().Add(31 * time.Minute))
+	}})
+	if err != nil {
+		t.Fatalf("slow transfer failed: %v", err)
+	}
+}
+
+// N5: rolling back to an earlier checkpoint on the target matches an unmoved control session.
+func TestReview2_RollbackOnTargetAfterMove(t *testing.T) {
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	twoTurns := func(tag string) string {
+		s := w.start(t, w.a, "write one-"+tag+".txt first")
+		waitForSessionStatus(t, w.a, w.owner, s, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+		rvSay(t, w.a, w.owner, s, "write two-"+tag+".txt second")
+		return s
+	}
+	rollback := func(e *Engine, sessID string) ([]string, error) {
+		p, _ := e.GetSession(context.Background(), w.owner, sessID)
+		var cp *sessionv1.Checkpoint
+		for _, c := range p.Checkpoints {
+			if c.RunOrdinal == 1 {
+				cp = c
+			}
+		}
+		if cp == nil {
+			t.Fatalf("no checkpoint of turn 1 among %d", len(p.Checkpoints))
+		}
+		_, err := e.RollbackCheckpoint(context.Background(), w.owner, &sessionv1.RollbackCheckpointRequest{CommandId: "rb_" + sessID, SessionId: sessID, CheckpointId: cp.CheckpointId, RestoreFiles: true})
+		return rv2Ls(p.Session.GetWorkspaceStrategy().GetWorktreePath()), err
+	}
+	ctl := twoTurns("ctl")
+	ctlFiles, ctlErr := rollback(w.a, ctl)
+
+	s1 := twoTurns("mv")
+	s2, err := rv2Migrate(t, w.owner, w.a, w.b, "m_bbbb2222", s1, "mig_rv2_rollback", rv2Opts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mvFiles, mvErr := rollback(w.b, s2.SessionId)
+	if (ctlErr == nil) != (mvErr == nil) || rv2Has(ctlFiles, "two-ctl.txt") != rv2Has(mvFiles, "two-mv.txt") {
+		t.Errorf("rollback mismatch: ctl=(%v, %v) mv=(%v, %v)", ctlErr, ctlFiles, mvErr, mvFiles)
+	}
+}
+
+// Target crash between RestoreMigrationWorktree and DB commit: sweepMigrations cleans up
+// the orphaned worktree and newly created branch.
+func TestReview2_TargetRollbackCleansRestoredWorktree(t *testing.T) {
+	ctx := context.Background()
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	s1 := w.start(t, w.a, "write a.txt hi")
+	waitForSessionStatus(t, w.a, w.owner, s1, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+
+	const migID = "mig_rv2_crash_after_restore"
+	dry, err := w.a.PrepareMigrationSnapshot(ctx, w.owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: migID, SessionId: s1, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt, err := w.b.PrepareMigrationTarget(ctx, w.owner, &sessionv1.PrepareMigrationTargetRequest{
+		MigrationId: migID, TargetProjectId: "hermesh", IsGitRepo: true, PreferredBranch: dry.Branch,
+		SourceSessionId: s1, BaseCandidates: dry.BaseCandidates,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.a.PrepareMigrationSnapshot(ctx, w.owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: migID, SessionId: s1, HaveOids: tgt.HaveOids}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pipeGitBundle(ctx, w.a, w.b, w.owner, migID, s1); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate RestoreMigrationWorktree succeeding and persisting on target record, then crashing before DB commit.
+	wt, branch, createdBranch, err := vcs.RestoreMigrationWorktree(ctx, w.b.vcs, w.repoB, tgt.NewSessionId, migID, "hermesh/"+tgt.NewSessionId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !createdBranch {
+		t.Fatalf("expected new branch %q to be created", branch)
+	}
+	rec, err := w.b.Store().Migration(migID, store.MigrationTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.RestoredWorktree = wt
+	rec.CreatedBranch = branch
+	if err := w.b.putMigration(rec); err != nil {
+		t.Fatal(err)
+	}
+
+	w.b.sweepMigrations(time.Now().Add(migrationRecordTTL + time.Minute))
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("orphaned worktree still exists after target rollback: %s", wt)
+	}
+	if vcs.HasLocalBranch(ctx, w.repoB, branch) {
+		t.Errorf("orphaned branch %q still exists after target rollback", branch)
 	}
 }

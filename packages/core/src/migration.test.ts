@@ -190,11 +190,11 @@ describe("evaluateMigrationTarget", () => {
     });
   });
 
-  test("allows scratch sessions on any online machine with ready agents without pre-registered project", () => {
+  test("blocks scratch (no-project) sessions", () => {
     const sg = makeMachine("m_sg");
     expect(evaluateMigrationTarget(makeSession({ projectId: SCRATCH_PROJECT }), sg, mac, projects)).toEqual({
-      level: "ready",
-      targetProjectId: SCRATCH_PROJECT,
+      level: "blocked",
+      reason: "scratch_unsupported",
     });
   });
 });

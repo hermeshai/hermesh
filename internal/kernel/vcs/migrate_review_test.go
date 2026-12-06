@@ -55,7 +55,7 @@ func TestReview_LargeIncompressibleChange(t *testing.T) {
 		t.Fatalf("bundle is %d bytes, smaller than the incompressible file", n)
 	}
 	mgr := NewManagerWithExplicit(filepath.Join(t.TempDir(), "wt"), true)
-	wt, _, err := RestoreMigrationWorktree(ctx, mgr, dst, "s_dst_r1", "mig_r1", "main")
+	wt, _, _, err := RestoreMigrationWorktree(ctx, mgr, dst, "s_dst_r1", "mig_r1", "main")
 	if err != nil {
 		t.Fatalf("restore on target fails: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestReview_SkippedFileStillTravelsWhenStaged(t *testing.T) {
 		t.Fatalf("transfer: %v", err)
 	}
 	mgr := NewManagerWithExplicit(filepath.Join(t.TempDir(), "wt"), true)
-	wt, _, err := RestoreMigrationWorktree(ctx, mgr, dst, "s_dst_r4", "mig_r4", "main")
+	wt, _, _, err := RestoreMigrationWorktree(ctx, mgr, dst, "s_dst_r4", "mig_r4", "main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestReview_ShallowSource(t *testing.T) {
 			t.Fatalf("shallow source cannot migrate: %v", err)
 		}
 		mgr := NewManagerWithExplicit(filepath.Join(t.TempDir(), "wt"), true)
-		if _, _, err := RestoreMigrationWorktree(ctx, mgr, dst, "s_dst_mig_r7yes", "mig_r7yes", "main"); err != nil {
+		if _, _, _, err := RestoreMigrationWorktree(ctx, mgr, dst, "s_dst_mig_r7yes", "mig_r7yes", "main"); err != nil {
 			t.Errorf("restore: %v", err)
 		}
 		if out, _ := runGit(ctx, dst, nil, "rev-parse", "--is-shallow-repository"); strings.TrimSpace(out) == "true" {
@@ -330,5 +330,67 @@ func TestReview_OlderCheckpointsDoNotTravel(t *testing.T) {
 	out := rvGit(t, dst, "for-each-ref", "--format=%(refname)", "refs/hermesh/checkpoints/s_dst/")
 	if got := len(strings.Fields(out)); got != 30 {
 		t.Errorf("target has %d checkpoint refs for the new session, want 30", got)
+	}
+}
+
+// V1: skipping a large file that is untracked (the usual case), and a whole untracked folder.
+func TestReview2_SkipUntrackedFileAndFolder(t *testing.T) {
+	ctx := context.Background()
+	src, _ := setupOriginAndClones(t)
+	rvRandFile(t, filepath.Join(src, "huge.bin"), 64<<10)
+	rvRandFile(t, filepath.Join(src, "out/build.bin"), 64<<10)
+	if err := os.WriteFile(filepath.Join(src, "keep.txt"), []byte("k\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := CreateMigrationSnapshot(ctx, src, "mig_v1", "", []string{"huge.bin", "out"})
+	if err != nil {
+		t.Fatalf("snapshot with untracked paths skipped fails: %v", err)
+	}
+	files := rvGit(t, src, "ls-tree", "-r", "--name-only", snap.WorktreeTreeOID)
+	if strings.Contains(files, "huge.bin") || strings.Contains(files, "out/") || !strings.Contains(files, "keep.txt") {
+		t.Errorf("skipped paths are in the snapshot, or kept ones are missing: %q", files)
+	}
+}
+
+// V2: the session's branch merged the latest main. The target is up to date with main and
+// lacks only the session's own two small commits.
+func TestReview2_BranchThatMergedMainSendsMainAgain(t *testing.T) {
+	ctx := context.Background()
+	src, dst := setupOriginAndClones(t)
+	origin := rvGit(t, src, "remote", "get-url", "origin")
+	rvGit(t, src, "checkout", "-q", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(src, "feature.txt"), []byte("f1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rvGit(t, src, "add", "-A")
+	rvGit(t, src, "-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "-m", "feature work")
+
+	other := filepath.Join(t.TempDir(), "other")
+	rvGit(t, t.TempDir(), "clone", "-q", origin, other)
+	rvRandFile(t, filepath.Join(other, "assets.bin"), 4<<20)
+	rvGit(t, other, "add", "-A")
+	rvGit(t, other, "-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "-m", "main moves on")
+	rvGit(t, other, "push", "-q", "origin", "HEAD")
+	mainBranch := rvGit(t, other, "branch", "--show-current")
+	rvGit(t, dst, "pull", "-q", "origin", mainBranch)
+	rvGit(t, src, "fetch", "-q", "origin")
+
+	rvGit(t, src, "-c", "user.name=x", "-c", "user.email=x@example.com", "merge", "-q", "--no-edit", "origin/"+mainBranch)
+	if err := os.WriteFile(filepath.Join(src, "wip.txt"), []byte("24 bytes of real change\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cands := MigrationBaseCandidates(ctx, src)
+	haves := HaveCommits(ctx, dst, cands)
+	snap, err := CreateMigrationSnapshot(ctx, src, "mig_v2", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := CreateMigrationBundle(ctx, src, filepath.Join(t.TempDir(), "b.bundle"), []string{snap.SnapshotRef}, haves)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n > 1<<20 {
+		t.Errorf("bundle is %d bytes although target has main's tip (haves=%d of %d)", n, len(haves), len(cands))
 	}
 }

@@ -38,6 +38,8 @@ export function migrationDropBadgeText(result: MigrationPreflight, targetName: s
       return i18n.t("common:migration.dropBlockedNoAgent", { name: targetName });
     case "her_unsupported":
       return i18n.t("common:migration.dropBlockedHer");
+    case "scratch_unsupported":
+      return i18n.t("common:migration.dropBlockedScratch");
     case "source_archived":
       return i18n.t("common:migration.dropBlockedArchived");
     case "target_outdated":

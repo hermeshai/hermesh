@@ -401,6 +401,8 @@ type Engine struct {
 	inPlaceSwitchTickets map[string]uint64
 	inPlaceNextTicket    uint64
 	imports              importState
+	activeMigMu          sync.Mutex
+	activeMigs           map[string]int
 }
 
 type gitRefreshCall struct {
@@ -464,6 +466,7 @@ func Open(cfg Config) (*Engine, error) {
 		prSyncInFlight:       map[string]chan struct{}{},
 		inPlaceNotify:        make(chan struct{}),
 		inPlaceSwitchTickets: map[string]uint64{},
+		activeMigs:           map[string]int{},
 	}
 	e.sup.SetOnReap(e.onLeaseReaped)
 	if cfg.WorkloadEnv != nil {

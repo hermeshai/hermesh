@@ -121,3 +121,63 @@ func TestReviewOwner_SameProjectNameDifferentRepository(t *testing.T) {
 		t.Errorf("the session of github.com/.../hermesh was migrated into a different repository because the project ids match")
 	}
 }
+
+// INTERRUPT_NOW holds the source queue before migrating; if migration fails before commit,
+// the source queue must be resumed instead of staying stuck held.
+func TestReview2_InterruptNowResumesQueueOnFailure(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	o, machA, machB, _, _ := setupTwoMachineE2E(t)
+
+	sessA, _ := rvStart(t, ctx, o, machA, "say initial")
+	pmA, err := o.dialRemoteSessionMachine(ctx, machA.MachineID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{
+		CommandId: "long_turn", SessionId: sessA, Text: "sleep 30000",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		p, _ := pmA.Session.GetSession(ctx, &sessionv1.GetSessionRequest{SessionId: sessA})
+		if p.GetProjection().GetSession().GetStatus() == sessionv1.SessionStatus_SESSION_STATUS_RUNNING {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{
+		CommandId: "queued_turn", SessionId: sessA, Text: "say queued-after-fail",
+		Intent: sessionv1.DispatchIntent_DISPATCH_INTENT_QUEUE,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Ask to migrate to a non-existent target project so PrepareMigrationTarget fails
+	// right after INTERRUPT_NOW interrupted and held the source queue.
+	last := rvMigrate(t, ctx, o, &localv1.MigrateSessionRequest{
+		SourceSessionId: sessA,
+		TargetMachineId: machB.MachineID(),
+		TargetProjectId: "nonexistent_project",
+		RunningPolicy:   localv1.MigrationRunningPolicy_MIGRATION_RUNNING_POLICY_INTERRUPT_NOW,
+	})
+	if last.GetPhase() != localv1.MigrationPhase_MIGRATION_PHASE_FAILED {
+		t.Fatalf("expected failed migration, got %s (%s)", last.GetPhase(), last.GetError())
+	}
+
+	// Source queue should resume and complete the queued turn.
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		p, err := pmA.Session.GetSession(ctx, &sessionv1.GetSessionRequest{SessionId: sessA})
+		s := p.GetProjection().GetSession()
+		if err == nil && s != nil && !s.QueueHeld && s.QueuedRunCount == 0 && s.Status == sessionv1.SessionStatus_SESSION_STATUS_IDLE {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	p, _ := pmA.Session.GetSession(ctx, &sessionv1.GetSessionRequest{SessionId: sessA})
+	s := p.GetProjection().GetSession()
+	t.Fatalf("source queue stayed stuck after failed INTERRUPT_NOW migration: status=%s held=%v queued=%d",
+		s.GetStatus(), s.GetQueueHeld(), s.GetQueuedRunCount())
+}

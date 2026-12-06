@@ -150,7 +150,7 @@ func TestPureGitMigrationRoundTrip(t *testing.T) {
 
 	// Restore target worktree
 	dstMgr := NewManagerWithExplicit(filepath.Join(t.TempDir(), "dst-wt"), true)
-	wtDst, dstBranch, err := RestoreMigrationWorktree(ctx, dstMgr, dstRepo, "s_dst_01", "mig_test_1", branch)
+	wtDst, dstBranch, _, err := RestoreMigrationWorktree(ctx, dstMgr, dstRepo, "s_dst_01", "mig_test_1", branch)
 	if err != nil {
 		t.Fatalf("RestoreMigrationWorktree: %v", err)
 	}

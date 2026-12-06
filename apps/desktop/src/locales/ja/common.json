@@ -373,7 +373,7 @@
     "dropBlockedNoAgent": "「{{name}}」に利用可能なエージェントがありません",
     "dropBlockedHer": "Her の会話はまだ移動できません",
     "dropBlockedArchived": "移動するにはセッションのアーカイブを解除してください",
-    "dropBlockedArchived": "アーカイブ済みのタスクは移動できません",
+    "dropBlockedScratch": "プロジェクトなしのセッションはまだ移動できません",
     "dropBlockedUnsupported": "移動するには「{{name}}」の Hermesh をアップデートしてください",
     "dropBlockedDisk": "「{{name}}」の空き容量が不足しています",
     "rowMovingOut": "「{{name}}」に移動中…",
