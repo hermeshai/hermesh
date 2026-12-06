@@ -86,7 +86,7 @@ import { keys, ownKeys } from "./platform";
 import { openRemoteDesktop } from "./screen/ScreenPanel";
 import { canShowRemoteDesktopInMenu } from "./screenModel";
 import { TitleInput, archive, archiveMenuLabel, canArchive, confirmDelete, grantLabel, togglePin, unarchive } from "./Sidebar";
-import { isMigrationActivePhase, migrationDropBadgeText, preflightForDesktop } from "./migration";
+import { abandonableMigrationId, isMigrationActivePhase, migrationDropBadgeText, preflightForDesktop } from "./migration";
 import { errorText, useStore, type RewindTurnChoice } from "./store";
 import { importAgent, importsFrom, useImportables, waiting } from "./importJobs";
 import { Background, BackgroundLine, openBackground } from "./session/Background";
@@ -2490,9 +2490,7 @@ export function SessionPage() {
   const activeMigration = activeSessionId ? st.migrations[activeSessionId] : undefined;
   const isMigratingNow = isMigrationActivePhase(activeMigration?.phase);
   const [abandoningMove, setAbandoningMove] = useState(false);
-  const pendingMigId = currentSession?.lineage?.pendingMigrationOutcomeUnknown
-    ? currentSession?.lineage?.pendingMigrationId || ""
-    : "";
+  const pendingMigId = abandonableMigrationId(currentSession?.lineage, !!activeMigration);
   const pendingMigTargetId = currentSession?.lineage?.pendingMigrationTargetMachineId || "";
   const pendingMigTargetName =
     st.machines.find((m) => m.machineId === pendingMigTargetId)?.machineName ||
@@ -2522,7 +2520,7 @@ export function SessionPage() {
             onDismiss={() => st.dismissMigration(activeSessionId!)}
           />
         )}
-        {!activeMigration && pendingMigId && currentSession && (
+        {pendingMigId && currentSession && (
           <PendingMigrationBanner
             targetMachineName={pendingMigTargetName}
             busy={abandoningMove}

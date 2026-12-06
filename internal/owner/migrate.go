@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,7 +62,7 @@ func convergeMigratedSessionsWithState(sessions []*sessionv1.Session, diverged m
 		}
 		if newer, ok := supersededBy[s.SessionId]; ok && s.GetLineage().GetMigratedToSessionId() == "" && s.Status != sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED {
 			migratedRuns := newer.GetLineage().GetMigratedFromRunCount()
-			if diverged[s.SessionId] || (migratedRuns > 0 && s.GetProgress().GetTurnCount() > migratedRuns) {
+			if diverged[s.SessionId] || s.GetProgress().GetTurnCount() > migratedRuns {
 				// Source has newer turns than the target copy started with: show both
 				// instead of hiding the user's newer work.
 				out = append(out, s)
@@ -961,11 +962,15 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 		MigratedToSessionId: newSessionID,
 		MigratedToMachineId: dstMachineID,
 	}
+	var warnings []string
 	finCtx, finCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	finErr := srcEp.FinalizeSessionMigration(finCtx, finReq)
 	if finErr == nil {
 		if p, err := srcEp.GetSession(finCtx, req.SourceSessionId); err == nil && p.GetSession() != nil {
 			o.cacheSession(p.Session, nil) // now archived, pointing at the new session
+			if n := droppedRollbackPoints(p.Checkpoints, snap.CheckpointRefs); n > 0 {
+				warnings = append(warnings, fmt.Sprintf("earlier rollback points did not move (%d of them: too large, or holding skipped files); those turns cannot be rolled back on %s", n, dstMachineName))
+			}
 		}
 	} else {
 		o.removeCachedSession(req.SourceSessionId) // hidden until the outbox finalizes it
@@ -975,7 +980,6 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 		_ = o.enqueueOutbox("fin_mig_"+migrationID, srcMachineID, req.SourceSessionId, "FinalizeSessionMigration", "finalize session migration", finReq)
 	}
 
-	var warnings []string
 	// Messages the migration held in the queue continue on the target.
 	if heldByMigration && commitRes.GetSession().GetQueuedRunCount() > 0 {
 		qCtx, qCancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1010,6 +1014,24 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 		SkippedLargeFiles:   req.ExcludePaths,
 		Warning:             strings.Join(warnings, "; "),
 	})
+}
+
+// droppedRollbackPoints counts the source's checkpoints with files whose git data is not
+// among keptRefs (refs/hermesh/checkpoints/<session>/<ordinal>): over the checkpoint
+// budget, or holding a skipped file. ExportSessionRecords leaves those out, so the moved
+// session has no rollback point for those turns.
+func droppedRollbackPoints(checkpoints []*sessionv1.Checkpoint, keptRefs []string) int {
+	kept := map[string]bool{}
+	for _, ref := range keptRefs {
+		kept[ref[strings.LastIndex(ref, "/")+1:]] = true
+	}
+	n := 0
+	for _, c := range checkpoints {
+		if c.GetGitTreeOid() != "" && !kept[strconv.FormatUint(uint64(c.GetRunOrdinal()), 10)] {
+			n++
+		}
+	}
+	return n
 }
 
 // pipeGitPack streams the source's git bundle into the target, chunk by chunk, through

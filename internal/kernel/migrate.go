@@ -48,7 +48,7 @@ const (
 	migrationTouchInterval            = time.Minute
 	migrationTouchBytes               = 4 << 20
 	migrationMaxCheckpointPerRefBytes = 512 << 10
-	migrationMaxCheckpointTotalBytes  = 768 << 10
+	migrationMaxCheckpointTotalBytes  = 4 << 20
 )
 
 func requireOwnerPrincipal(p *Principal) error {

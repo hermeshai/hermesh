@@ -631,3 +631,239 @@ func TestReview5Owner_CancelWhileTheTargetFetchesTheUpstream(t *testing.T) {
 		}
 	}
 }
+
+func rv6Rand(t *testing.T, path string, n int) {
+	t.Helper()
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// R6-4: round 5's "abandon while the target is away", for a session that had no turn yet
+// when it was moved: its migrated_from_run_count of 0 is a count like any other, and the
+// turn the source did after the abandon keeps it listed and unarchived.
+func TestReview6Owner_AbandonAnEmptySessionWhileTheTargetIsAway(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	o, machA, machB, proxyB := rv4Setup(t)
+	pmA, err := o.dialRemoteSessionMachine(ctx, machA.MachineID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := pmA.Session.StartSession(ctx, &sessionv1.StartSessionRequest{CommandId: "rv6_empty", ProjectId: "hermesh", Title: "rv",
+		ModelSelection: &sessionv1.ModelSelection{InstanceId: "scripted", Model: "scripted-1"}})
+	if err != nil {
+		t.Fatalf("StartSession without a first message: %v", err)
+	}
+	sessA := st.Session.SessionId
+	waitOwnerSessionIdle(t, machA, sessA)
+	go func() {
+		for ctx.Err() == nil {
+			if rv4MovedCopy(machB, sessA) != nil {
+				proxyB.cut()
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	var last *localv1.MigrateSessionProgress
+	_ = o.MigrateSession(ctx, &localv1.MigrateSessionRequest{SourceSessionId: sessA, TargetMachineId: machB.MachineID(), TargetProjectId: "hermesh"},
+		func(p *localv1.MigrateSessionProgress) error {
+			if p.Phase == localv1.MigrationPhase_MIGRATION_PHASE_RESTORING {
+				proxyB.holdUp.Store(true)
+			}
+			last = p
+			return nil
+		})
+	copyB := rv4MovedCopy(machB, sessA)
+	if copyB == nil {
+		t.Skipf("the target did not commit before its link was cut (move ended %s %q)", last.GetPhase(), last.GetError())
+	}
+	t.Logf("move of a session with no turn yet: phase=%s %q; the target copy records migrated_from_run_count=%d", strings.TrimPrefix(last.GetPhase().String(), "MIGRATION_PHASE_"), last.GetError(), copyB.GetLineage().GetMigratedFromRunCount())
+	ab, abErr := o.AbortSessionMigration(ctx, &sessionv1.AbortSessionMigrationRequest{SessionId: sessA})
+	t.Logf("\"Abandon move\" with the target unreachable: err=%v committed_session=%q", abErr, ab.GetCommittedSessionId())
+	if _, err := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{CommandId: "after_abandon", SessionId: sessA, Text: "write only-on-A.txt work-after-abandoning"}); err != nil {
+		t.Logf("the source refuses new work: %v (no split)", err)
+		return
+	}
+	waitOwnerSessionIdle(t, machA, sessA)
+	proxyB.restore()
+	rv4WaitReachable(t, o, machB.MachineID())
+	var listed []string
+	deadline := time.Now().Add(12 * time.Second)
+	for time.Now().Before(deadline) {
+		ls, _ := o.ListSessions(ctx, &localv1.ListSessionsRequest{})
+		listed = listed[:0]
+		for _, s := range ls.GetSessions() {
+			if s.SessionId == sessA || s.SessionId == copyB.SessionId {
+				which := "source"
+				if s.SessionId == copyB.SessionId {
+					which = "target copy"
+				}
+				listed = append(listed, which+"("+strings.TrimPrefix(s.Status.String(), "SESSION_STATUS_")+")")
+			}
+		}
+		time.Sleep(400 * time.Millisecond)
+	}
+	paS, _ := machA.Sessions().Store().Projection(sessA)
+	pbS, _ := machB.Sessions().Store().Projection(copyB.SessionId)
+	t.Logf("12 s after the target is back: source status=%s turns=%d migrated_to=%q | target copy status=%s turns=%d", strings.TrimPrefix(paS.Session.Status.String(), "SESSION_STATUS_"), len(paS.Runs), paS.Session.GetLineage().GetMigratedToSessionId(), strings.TrimPrefix(pbS.Session.Status.String(), "SESSION_STATUS_"), len(pbS.Runs))
+	t.Logf("the owner's session list shows: %v", listed)
+	srcListed := false
+	for _, l := range listed {
+		srcListed = srcListed || strings.HasPrefix(l, "source")
+	}
+	if paS.Session.Status == sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED || !srcListed {
+		t.Errorf("the source did a turn after the user abandoned the move (%d turns against the target copy's %d), and is archived or hidden: status=%s, listed=%v", len(paS.Runs), len(pbS.Runs), paS.Session.Status, listed)
+	}
+}
+
+// R6-3a: the device that started a move is gone after the source took its snapshot.
+// From another device the user presses "Abandon move" at once.
+func TestReview6Owner_AbandonAMoveItsDeviceLeftBehind(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	o, machA, machB, _ := rv4Setup(t)
+	sid, _ := rvStart(t, ctx, o, machA, "write note.txt hello")
+	pmA, _ := o.dialRemoteSessionMachine(ctx, machA.MachineID())
+	pmB, _ := o.dialRemoteSessionMachine(ctx, machB.MachineID())
+	dry, err := pmA.Session.PrepareMigrationSnapshot(ctx, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "mig_left", SessionId: sid, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt, err := pmB.Session.PrepareMigrationTarget(ctx, &sessionv1.PrepareMigrationTargetRequest{MigrationId: "mig_left", TargetProjectId: "hermesh", IsGitRepo: true, SourceSessionId: sid, BaseCandidates: dry.BaseCandidates})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pmA.Session.PrepareMigrationSnapshot(ctx, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "mig_left", SessionId: sid, HaveOids: tgt.HaveOids, TargetMachineId: machB.MachineID()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{CommandId: "paused", SessionId: sid, Text: "say hello"}); err == nil {
+		t.Fatal("the source is not paused after its snapshot")
+	}
+	ab, abErr := o.AbortSessionMigration(ctx, &sessionv1.AbortSessionMigrationRequest{SessionId: sid, MigrationId: "mig_left"})
+	_, sendErr := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{CommandId: "after", SessionId: sid, Text: "say back to work"})
+	_, tgtErr := machB.Sessions().Store().Migration("mig_left", kstore.MigrationTarget)
+	t.Logf("abandon: err=%v committed=%q; a message to the source right after: %v; the target still holds the move: %v", abErr, ab.GetCommittedSessionId(), sendErr, tgtErr == nil)
+	if abErr != nil || sendErr != nil || tgtErr == nil {
+		t.Errorf("abandoning a move its device left behind did not free the session and clear the target")
+	}
+}
+
+// R6-3b: "Abandon move" is offered for any move this device is not driving, so it can be
+// pressed on a second device while the first one's move is healthy and in flight. What
+// the second device's owner does is replayed here at many moments of real moves.
+func TestReview6Owner_AnotherDeviceAbandonsAMoveInFlight(t *testing.T) {
+	ctx, cancelAll := context.WithTimeout(context.Background(), 170*time.Second)
+	defer cancelAll()
+	o, machA, machB, _ := rv4Setup(t)
+	pmA, _ := o.dialRemoteSessionMachine(ctx, machA.MachineID())
+	pmB, _ := o.dialRemoteSessionMachine(ctx, machB.MachineID())
+	var moved, stayed, split, other int
+	var notes []string
+	phases := []localv1.MigrationPhase{localv1.MigrationPhase_MIGRATION_PHASE_PREPARING, localv1.MigrationPhase_MIGRATION_PHASE_TRANSFERRING, localv1.MigrationPhase_MIGRATION_PHASE_RESTORING, localv1.MigrationPhase_MIGRATION_PHASE_FINALIZING}
+	i := 0
+	for _, at := range phases {
+		for _, delay := range []time.Duration{0, 15} {
+			i++
+			sid, _ := rvStart(t, ctx, o, machA, fmt.Sprintf("write notes-%d.txt first-turn-on-A", i))
+			migID := fmt.Sprintf("mig_two_%d", i)
+			var once sync.Once
+			var wg sync.WaitGroup
+			var last *localv1.MigrateSessionProgress
+			var abandon string
+			_ = o.MigrateSession(ctx, &localv1.MigrateSessionRequest{MigrationId: migID, SourceSessionId: sid, TargetMachineId: machB.MachineID(), TargetProjectId: "hermesh"},
+				func(p *localv1.MigrateSessionProgress) error {
+					if p.Phase == at {
+						once.Do(func() {
+							wg.Add(1)
+							go func() {
+								defer wg.Done()
+								time.Sleep(delay * time.Millisecond)
+								// Owner.AbortSessionMigration on a device that is not driving the move.
+								abCtx, abCancel := context.WithTimeout(ctx, 5*time.Second)
+								ab, abErr := pmB.Session.AbortSessionMigration(abCtx, &sessionv1.AbortSessionMigrationRequest{MigrationId: migID})
+								abCancel()
+								if abErr == nil && ab.GetCommittedSessionId() != "" {
+									_, fErr := pmA.Session.FinalizeSessionMigration(ctx, &sessionv1.FinalizeSessionMigrationRequest{MigrationId: migID, SessionId: sid, MigratedToSessionId: ab.GetCommittedSessionId(), MigratedToMachineId: machB.MachineID()})
+									abandon = fmt.Sprintf("target had committed, finalized (err=%v)", fErr)
+									return
+								}
+								_, sErr := pmA.Session.AbortSessionMigration(ctx, &sessionv1.AbortSessionMigrationRequest{MigrationId: migID, SessionId: sid})
+								abandon = fmt.Sprintf("target: err=%v; source aborted (err=%v)", abErr, sErr)
+							}()
+						})
+					}
+					last = p
+					return nil
+				})
+			wg.Wait()
+			time.Sleep(700 * time.Millisecond)
+			copyB := rv4MovedCopy(machB, sid)
+			pa, _ := machA.Sessions().Store().Projection(sid)
+			archived := pa.Session.Status == sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED
+			_, frozenErr := machA.Sessions().Store().SessionMigration(sid, kstore.MigrationSource)
+			srcLive := !archived && frozenErr != nil
+			switch {
+			case copyB != nil && archived:
+				moved++
+			case copyB == nil && srcLive:
+				stayed++
+			case copyB != nil && srcLive:
+				split++
+				notes = append(notes, fmt.Sprintf("SPLIT at %s+%dms: %s; move ended %s %q", at, delay, abandon, last.GetPhase(), last.GetError()))
+			default:
+				other++
+				notes = append(notes, fmt.Sprintf("at %s+%dms: copy on target=%v, source archived=%v paused=%v; %s; move ended %s %q", at, delay, copyB != nil, archived, frozenErr == nil, abandon, last.GetPhase(), last.GetError()))
+			}
+		}
+	}
+	t.Logf("%d moves abandoned from a second device mid-flight: moved=%d, stayed on the source=%d, TWO LIVE COPIES=%d, other=%d", i, moved, stayed, split, other)
+	for _, n := range notes {
+		t.Log(n)
+	}
+	if split > 0 || other > 0 {
+		t.Errorf("abandoning from a second device left a session in two places, or in neither")
+	}
+}
+
+// R6-2b: when rollback points do stay behind (here a 1 MiB image was replaced: the turn
+// that still had the old one is over the per-checkpoint budget), the move says so.
+func TestReview6Owner_DroppedRollbackPointsAreReported(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	o, machA, machB, _ := rv4Setup(t)
+	sid, wt := rvStart(t, ctx, o, machA, "write one.txt first")
+	pmA, _ := o.dialRemoteSessionMachine(ctx, machA.MachineID())
+	for i, text := range []string{"write two.txt x", "write three.txt x"} {
+		rv6Rand(t, filepath.Join(wt, "photo.png"), 1<<20)
+		if _, err := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{CommandId: fmt.Sprintf("rv6_warn_%d", i), SessionId: sid, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+		waitOwnerSessionIdle(t, machA, sid)
+	}
+	withFiles := func(m *machine.Machine, id string) (n int) {
+		p, _ := m.Sessions().Store().Projection(id)
+		for _, c := range p.Checkpoints {
+			if c.GitTreeOid != "" {
+				n++
+			}
+		}
+		return
+	}
+	before := withFiles(machA, sid)
+	last := rvMigrate(t, ctx, o, &localv1.MigrateSessionRequest{SourceSessionId: sid, TargetMachineId: machB.MachineID(), TargetProjectId: "hermesh"})
+	if last.GetPhase() != localv1.MigrationPhase_MIGRATION_PHASE_COMPLETED {
+		t.Fatalf("move ended %s %q", last.GetPhase(), last.GetError())
+	}
+	after := withFiles(machB, last.GetNewSessionId())
+	if after >= before {
+		t.Fatalf("%d of %d rollback points arrived: nothing was dropped, the test no longer covers the notice", after, before)
+	}
+	if want := fmt.Sprintf("(%d of them:", before-after); !strings.Contains(last.GetWarning(), "rollback points") || !strings.Contains(last.GetWarning(), want) {
+		t.Errorf("%d of %d rollback points stayed behind and the move's warning is %q, want it to say so with %q", before-after, before, last.GetWarning(), want)
+	}
+}

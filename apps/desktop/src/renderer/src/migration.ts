@@ -4,6 +4,7 @@ import { evaluateMigrationTarget, type MigrationPreflight } from "@hermesh/core"
 import { i18n } from "../../shared/i18n";
 
 export {
+  abandonableMigrationId,
   computeOversizeRemaining,
   formatMigrationBytes,
   isMigrationActivePhase,

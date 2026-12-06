@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeOversizeRemaining, formatMigrationBytes, isMigrationActivePhase } from "./migrationModel.ts";
+import { abandonableMigrationId, computeOversizeRemaining, formatMigrationBytes, isMigrationActivePhase } from "./migrationModel.ts";
 
 const MiB = 1024 * 1024;
 
@@ -41,4 +41,13 @@ test("computeOversizeRemaining recalculates live against dynamic target limit", 
   const skipBig = computeOversizeRemaining(decision, new Set(["output/model.bin"]));
   assert.equal(skipBig.fits, true);
   assert.equal(skipBig.remainingBytes, 92 * MiB);
+});
+
+test("abandonableMigrationId offers any move this window is not driving, before its outcome is unknown too", () => {
+  // The device that started the move quit: the session is paused and outcome_unknown is still false.
+  assert.equal(abandonableMigrationId({ pendingMigrationId: "mig_1" }, false), "mig_1");
+  // This window's own move has its own banner (cancel, retry).
+  assert.equal(abandonableMigrationId({ pendingMigrationId: "mig_1" }, true), "");
+  assert.equal(abandonableMigrationId({}, false), "");
+  assert.equal(abandonableMigrationId(undefined, false), "");
 });

@@ -43,6 +43,16 @@ export function isMigrationActivePhase(phase: MigrationJobPhase | undefined): bo
   return phase === "waiting" || phase === "preparing" || phase === "transferring" || phase === "restoring" || phase === "finalizing";
 }
 
+/**
+ * The move "Abandon move" is offered for: one that pauses the session and that this window is
+ * not driving (drivenHere: it shows that move's own banner). Its outcome need not be unknown
+ * yet: when the device that started it quit, the machine keeps the session paused for 30
+ * minutes or more before it gives up, and until then abandoning is the only way out.
+ */
+export function abandonableMigrationId(lineage: { pendingMigrationId?: string } | undefined, drivenHere: boolean): string {
+  return drivenHere ? "" : lineage?.pendingMigrationId || "";
+}
+
 export function formatMigrationBytes(bytes: number | bigint): string {
   const n = typeof bytes === "bigint" ? Number(bytes) : bytes;
   if (!Number.isFinite(n) || n <= 0) return "0 B";

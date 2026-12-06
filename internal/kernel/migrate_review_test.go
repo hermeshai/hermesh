@@ -1127,3 +1127,51 @@ func TestReview5_AbortOfOneMoveCancelsAnother(t *testing.T) {
 		t.Fatalf("mig_first bundle broken after aborting mig_second: %v", err)
 	}
 }
+
+// R6-2: an ordinary session keeps its rollback points: 12 turns, a 120 KiB image
+// regenerated each turn (1.3 MiB of checkpoints, under the 4 MiB budget).
+func TestReview6_RollbackPointsOfAnOrdinarySession(t *testing.T) {
+	ctx := context.Background()
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	sid := w.start(t, w.a, "write one.txt first")
+	p := waitForSessionStatus(t, w.a, w.owner, sid, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	wt := p.Session.GetWorkspaceStrategy().GetWorktreePath()
+	for i := 2; i <= 12; i++ {
+		rv3Rand(t, filepath.Join(wt, "chart.png"), 120<<10)
+		rvSay(t, w.a, w.owner, sid, fmt.Sprintf("write turn-%d.txt x", i))
+	}
+	withTree := func(e *Engine, id string) (n int, missing []uint32) {
+		p, _ := e.GetSession(ctx, w.owner, id)
+		for _, c := range p.Checkpoints {
+			if c.GitTreeOid != "" {
+				n++
+			} else {
+				missing = append(missing, c.RunOrdinal)
+			}
+		}
+		return
+	}
+	rollbackTo := func(e *Engine, id string, ordinal uint32) error {
+		p, _ := e.GetSession(ctx, w.owner, id)
+		for _, c := range p.Checkpoints {
+			if c.RunOrdinal == ordinal {
+				_, err := e.RollbackCheckpoint(ctx, w.owner, &sessionv1.RollbackCheckpointRequest{CommandId: fmt.Sprintf("rb_%s_%d", id, ordinal), SessionId: id, CheckpointId: c.CheckpointId, RestoreFiles: true})
+				return err
+			}
+		}
+		return fmt.Errorf("the session has no checkpoint for turn %d", ordinal)
+	}
+	before, _ := withTree(w.a, sid)
+	all := filepath.Join(t.TempDir(), "all.bundle")
+	rv3Git(wt, "bundle", "create", "-q", all, "--glob=refs/hermesh/checkpoints/"+sid+"/", "^HEAD")
+	allSize, _ := os.Stat(all)
+	s2, err := rv3Migrate(t, w.owner, w.a, w.b, "m_bbbb2222", sid, "mig_rv6_points", rv3Opts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, missing := withTree(w.b, s2.SessionId)
+	rbErr := rollbackTo(w.b, s2.SessionId, 3)
+	if after != before || rbErr != nil {
+		t.Errorf("%d of %d rollback points arrived (all together are %d KiB as a bundle; turns without one: %v); roll back to turn 3: %v", after, before, allSize.Size()>>10, missing, rbErr)
+	}
+}

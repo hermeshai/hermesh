@@ -563,43 +563,69 @@ func checkpointOrdinal(ref string) int {
 	return -1
 }
 
-// bundleByteSize measures the real delta-compressed size of bundling refs excluding nots.
-func bundleByteSize(ctx context.Context, repoPath string, refs, nots []string) (uint64, error) {
-	tmpDir, err := os.MkdirTemp("", "hermesh-cp-sz-*")
+// migrationMeasureMaxBytes bounds what one measurement may pack in memory: a checkpoint
+// whose objects take more than this on disk is over any budget without packing it.
+const migrationMeasureMaxBytes = 32 << 20
+
+// packedExtraBytes is how many bytes refs add to a transfer whose receiver holds every
+// commit in nots (each "^<commit>"): git packs only the objects those commits' trees
+// lack, as deltas against them, which is what the bundle does with them. A checkpoint is
+// a commit with no parent, so plain "^commit" would leave its whole tree in the count:
+// --objects-edge-aggressive and --shallow make the trees of all of nots the base. The
+// cost follows what refs add, not the size of the snapshot.
+func packedExtraBytes(ctx context.Context, repoPath string, refs, nots []string) (uint64, error) {
+	args := append(append([]string{"rev-list", "--objects-edge-aggressive"}, refs...), nots...)
+	list, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, args...)
 	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(tmpDir)
-	p := filepath.Join(tmpDir, "c.bundle")
-	args := append([]string{"bundle", "create", "-q", p}, refs...)
-	if _, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, append(args, nots...)...); err != nil {
-		return 0, err
+	var oids strings.Builder
+	for line := range strings.SplitSeq(list, "\n") {
+		if oid, _, _ := strings.Cut(strings.TrimSpace(line), " "); isOID(oid) {
+			oids.WriteString(oid + "\n")
+		}
 	}
-	st, err := os.Stat(p)
+	if oids.Len() == 0 {
+		return 0, nil
+	}
+	sizes, err := runGitWithStdin(ctx, repoPath, nil, oids.String(), "cat-file", "--batch-check=%(objectsize:disk)")
 	if err != nil {
 		return 0, err
 	}
-	return uint64(max(st.Size(), 0)), nil
+	var onDisk uint64
+	for line := range strings.SplitSeq(sizes, "\n") {
+		if n, pErr := strconv.ParseUint(strings.TrimSpace(line), 10, 64); pErr == nil {
+			onDisk += n
+		}
+	}
+	if onDisk > migrationMeasureMaxBytes {
+		return onDisk, nil
+	}
+	revs := strings.Join(append(append([]string(nil), refs...), nots...), "\n") + "\n"
+	pack, err := runGitWithStdin(ctx, repoPath, nil, revs, "pack-objects", "--revs", "--thin", "--shallow", "--stdout", "-q")
+	if err != nil {
+		return 0, err
+	}
+	return uint64(len(pack)), nil
 }
 
 // FilterMigrationCheckpoints returns the subset of cpRefs that are safe and within budget
 // to include in the migration bundle alongside snapRef:
 //   - any checkpoint that introduces a blob at an excluded path (not already in snapRef/haves)
 //     is dropped so skipped files never travel via older checkpoints;
-//   - extra checkpoint bytes are measured by real delta-compressed git bundle size (so
-//     repeated small edits to large text files like lockfiles compress tightly and stay),
-//     dropping only checkpoints that add > perRefMaxBytes or push cumulative extra bytes
-//     over totalMaxBytes (newest checkpoints are prioritized).
+//   - a checkpoint costs what it adds to the transfer, packed (so repeated small edits to
+//     large text files like lockfiles stay): one that adds more than perRefMaxBytes
+//     (e.g. a large artifact deleted before migration), or pushes the checkpoints' total
+//     over totalMaxBytes, is dropped (newest checkpoints are prioritized).
 func FilterMigrationCheckpoints(ctx context.Context, repoPath, snapRef string, cpRefs, haves, excludePaths []string, perRefMaxBytes, totalMaxBytes uint64) []string {
 	if len(cpRefs) == 0 {
 		return nil
 	}
 	excluded := cleanExcludes(excludePaths)
-	haveNots := make([]string, 0, len(haves))
+	nots := []string{"^" + snapRef}
 	for _, h := range HaveCommits(ctx, repoPath, haves) {
-		haveNots = append(haveNots, "^"+h)
+		nots = append(nots, "^"+h)
 	}
-	snapAndHaveNots := append([]string{"^" + snapRef}, haveNots...)
 
 	// Pass 1: drop any checkpoint that introduces a blob at an excluded path.
 	ordered := append([]string(nil), cpRefs...)
@@ -611,7 +637,7 @@ func FilterMigrationCheckpoints(ctx context.Context, repoPath, snapRef string, c
 		safe = ordered
 	} else {
 		for _, cpRef := range ordered {
-			args := append([]string{"rev-list", "--objects", cpRef}, snapAndHaveNots...)
+			args := append([]string{"rev-list", "--objects", cpRef}, nots...)
 			out, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, args...)
 			if err != nil {
 				continue
@@ -633,44 +659,23 @@ func FilterMigrationCheckpoints(ctx context.Context, repoPath, snapRef string, c
 		return nil
 	}
 
-	// Pass 2: measure real compressed bundle overhead. Fast path: if all safe checkpoints
-	// together fit within totalMaxBytes above snapRef alone, keep them all in one shot.
-	snapSize, err := bundleByteSize(ctx, repoPath, []string{snapRef}, haveNots)
-	if err != nil {
-		return safe
-	}
-	if allSize, aErr := bundleByteSize(ctx, repoPath, append([]string{snapRef}, safe...), haveNots); aErr == nil {
-		if totalMaxBytes == 0 || allSize <= snapSize+totalMaxBytes {
-			sort.Slice(safe, func(i, j int) bool {
-				return checkpointOrdinal(safe[i]) < checkpointOrdinal(safe[j])
-			})
-			return safe
+	// Pass 2: the budget. Most sessions' checkpoints all fit under the smaller limit
+	// together, which one measurement shows; otherwise each is measured, newest first,
+	// against the snapshot and the checkpoints already kept.
+	fits := func(n, limit uint64) bool { return limit == 0 || n <= limit }
+	kept := safe
+	if all, err := packedExtraBytes(ctx, repoPath, safe, nots); err != nil || !fits(all, perRefMaxBytes) || !fits(all, totalMaxBytes) {
+		kept = nil
+		var total uint64
+		for _, cpRef := range safe {
+			n, err := packedExtraBytes(ctx, repoPath, []string{cpRef}, nots)
+			if err != nil || !fits(n, perRefMaxBytes) || !fits(total+n, totalMaxBytes) {
+				continue
+			}
+			kept = append(kept, cpRef)
+			total += n
+			nots = append(nots, "^"+cpRef)
 		}
-	}
-
-	// Slow path (only when deleted large binaries blow up the compressed bundle):
-	// greedily keep newest checkpoints whose incremental compressed size fits budget.
-	kept := make([]string, 0, len(safe))
-	curSize := snapSize
-	for _, cpRef := range safe {
-		cand := append(append([]string{snapRef}, kept...), cpRef)
-		nextSize, bErr := bundleByteSize(ctx, repoPath, cand, haveNots)
-		if bErr != nil {
-			continue
-		}
-		var delta uint64
-		if nextSize > curSize {
-			delta = nextSize - curSize
-		}
-		var totalDelta uint64
-		if nextSize > snapSize {
-			totalDelta = nextSize - snapSize
-		}
-		if (perRefMaxBytes > 0 && delta > perRefMaxBytes) || (totalMaxBytes > 0 && totalDelta > totalMaxBytes) {
-			continue
-		}
-		kept = append(kept, cpRef)
-		curSize = nextSize
 	}
 	sort.Slice(kept, func(i, j int) bool {
 		return checkpointOrdinal(kept[i]) < checkpointOrdinal(kept[j])

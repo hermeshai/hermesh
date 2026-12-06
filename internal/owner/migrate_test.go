@@ -733,6 +733,7 @@ func TestMigrateSessionCrossDeviceSelfHealFinalizeE2E(t *testing.T) {
 		}
 		s.Lineage.MigratedFromSessionId = sessA
 		s.Lineage.MigratedFromMachineId = machA.MachineID()
+		s.Lineage.MigratedFromRunCount = 1 // as CommitSessionMigration records it: sessA had one turn
 		return tx.PutSession(s)
 	}); err != nil {
 		t.Fatal(err)

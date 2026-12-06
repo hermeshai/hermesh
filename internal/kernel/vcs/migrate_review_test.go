@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func rvGit(t *testing.T, dir string, args ...string) string {
@@ -436,5 +437,62 @@ func TestReview4_MergedMainNewerThanTheTargetHas(t *testing.T) {
 	}
 	if n > 1<<20 {
 		t.Errorf("bundle is %d bytes although target has the 4 MiB commit (haves=%d of %d)", n, len(haves), len(cands))
+	}
+}
+
+// R6-1: what the checkpoints add is measured against the snapshot, not by packing the
+// snapshot again for each of them. Twelve turns regenerated a 120 KiB image; 24 MiB are
+// uncommitted.
+func TestReview6_CheckpointBudgetCostFollowsTheCheckpoints(t *testing.T) {
+	ctx := context.Background()
+	src, _ := setupOriginAndClones(t)
+	m := NewManager(t.TempDir())
+	for i := 1; i <= 12; i++ {
+		rvRandFile(t, filepath.Join(src, "chart.png"), 120<<10)
+		tree, _, err := m.SnapshotWorkingTree(ctx, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pinCheckpoint(ctx, src, "s_src", uint32(i), tree)
+	}
+	rvRandFile(t, filepath.Join(src, "dataset.bin"), 24<<20)
+	snap, err := CreateMigrationSnapshot(ctx, src, "mig_r6", "s_src", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	haves := []string{rvGit(t, src, "rev-parse", "HEAD")}
+	start := time.Now()
+	if _, _, err := CreateMigrationBundle(ctx, src, filepath.Join(t.TempDir(), "snap.bundle"), []string{snap.SnapshotRef}, haves); err != nil {
+		t.Fatal(err)
+	}
+	oneBundle := time.Since(start)
+
+	start = time.Now()
+	kept := FilterMigrationCheckpoints(ctx, src, snap.SnapshotRef, snap.CheckpointRefs, haves, nil, 512<<10, 768<<10)
+	took := time.Since(start)
+	// Turn 12's image is the snapshot's own; each older turn adds its 120 KiB one, and six of those fit in 768 KiB.
+	var got []int
+	for _, ref := range kept {
+		got = append(got, checkpointOrdinal(ref))
+	}
+	if fmt.Sprint(got) != "[6 7 8 9 10 11 12]" {
+		t.Errorf("kept the checkpoints of turns %v, want the newest that fit: [6 7 8 9 10 11 12]", got)
+	}
+	if took > 3*oneBundle+3*time.Second {
+		t.Errorf("measuring 12 checkpoints took %s, while bundling the whole snapshot once takes %s: the snapshot is packed again for each checkpoint", took.Round(10*time.Millisecond), oneBundle.Round(10*time.Millisecond))
+	}
+
+	// All of them fit a budget of 4 MiB, and what they add to the bundle is what was measured.
+	all := FilterMigrationCheckpoints(ctx, src, snap.SnapshotRef, snap.CheckpointRefs, haves, nil, 512<<10, 4<<20)
+	if len(all) != 12 {
+		t.Errorf("%d of 12 checkpoints kept under a 4 MiB budget", len(all))
+	}
+	snapBytes, _, _ := CreateMigrationBundle(ctx, src, filepath.Join(t.TempDir(), "a.bundle"), []string{snap.SnapshotRef}, haves)
+	allBytes, _, err := CreateMigrationBundle(ctx, src, filepath.Join(t.TempDir(), "b.bundle"), append([]string{snap.SnapshotRef}, all...), haves)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if extra := allBytes - snapBytes; extra < 11*120<<10 || extra > 4<<20 {
+		t.Errorf("the 12 checkpoints add %d KiB to the bundle, want the 11 older images (1320 KiB) and under the budget", extra>>10)
 	}
 }
