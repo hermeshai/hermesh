@@ -1987,6 +1987,10 @@ public nonisolated struct Hermesh_Session_V1_SessionLineage: Sendable {
 
   public var pendingMigrationOutcomeUnknown: Bool = false
 
+  /// Number of runs copied from the source session at migration time (clock-free
+  /// divergence check during self-heal).
+  public var migratedFromRunCount: UInt32 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -7746,7 +7750,7 @@ nonisolated extension Hermesh_Session_V1_WorkspaceStrategy: SwiftProtobuf.Messag
 
 nonisolated extension Hermesh_Session_V1_SessionLineage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionLineage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}parent_session_id\0\u{3}forked_from_run_ordinal\0\u{1}relationship\0\u{1}controllable\0\u{3}migrated_from_session_id\0\u{3}migrated_from_machine_id\0\u{3}migrated_from_machine_name\0\u{3}migrated_to_session_id\0\u{3}migrated_to_machine_id\0\u{3}pending_migration_id\0\u{3}pending_migration_target_machine_id\0\u{3}pending_migration_outcome_unknown\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}parent_session_id\0\u{3}forked_from_run_ordinal\0\u{1}relationship\0\u{1}controllable\0\u{3}migrated_from_session_id\0\u{3}migrated_from_machine_id\0\u{3}migrated_from_machine_name\0\u{3}migrated_to_session_id\0\u{3}migrated_to_machine_id\0\u{3}pending_migration_id\0\u{3}pending_migration_target_machine_id\0\u{3}pending_migration_outcome_unknown\0\u{3}migrated_from_run_count\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7766,6 +7770,7 @@ nonisolated extension Hermesh_Session_V1_SessionLineage: SwiftProtobuf.Message, 
       case 10: try { try decoder.decodeSingularStringField(value: &self.pendingMigrationID) }()
       case 11: try { try decoder.decodeSingularStringField(value: &self.pendingMigrationTargetMachineID) }()
       case 12: try { try decoder.decodeSingularBoolField(value: &self.pendingMigrationOutcomeUnknown) }()
+      case 13: try { try decoder.decodeSingularUInt32Field(value: &self.migratedFromRunCount) }()
       default: break
       }
     }
@@ -7808,6 +7813,9 @@ nonisolated extension Hermesh_Session_V1_SessionLineage: SwiftProtobuf.Message, 
     if self.pendingMigrationOutcomeUnknown != false {
       try visitor.visitSingularBoolField(value: self.pendingMigrationOutcomeUnknown, fieldNumber: 12)
     }
+    if self.migratedFromRunCount != 0 {
+      try visitor.visitSingularUInt32Field(value: self.migratedFromRunCount, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -7824,6 +7832,7 @@ nonisolated extension Hermesh_Session_V1_SessionLineage: SwiftProtobuf.Message, 
     if lhs.pendingMigrationID != rhs.pendingMigrationID {return false}
     if lhs.pendingMigrationTargetMachineID != rhs.pendingMigrationTargetMachineID {return false}
     if lhs.pendingMigrationOutcomeUnknown != rhs.pendingMigrationOutcomeUnknown {return false}
+    if lhs.migratedFromRunCount != rhs.migratedFromRunCount {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

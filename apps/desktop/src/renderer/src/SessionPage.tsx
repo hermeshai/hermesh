@@ -2490,7 +2490,9 @@ export function SessionPage() {
   const activeMigration = activeSessionId ? st.migrations[activeSessionId] : undefined;
   const isMigratingNow = isMigrationActivePhase(activeMigration?.phase);
   const [abandoningMove, setAbandoningMove] = useState(false);
-  const pendingMigId = currentSession?.lineage?.pendingMigrationId || "";
+  const pendingMigId = currentSession?.lineage?.pendingMigrationOutcomeUnknown
+    ? currentSession?.lineage?.pendingMigrationId || ""
+    : "";
   const pendingMigTargetId = currentSession?.lineage?.pendingMigrationTargetMachineId || "";
   const pendingMigTargetName =
     st.machines.find((m) => m.machineId === pendingMigTargetId)?.machineName ||

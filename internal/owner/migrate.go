@@ -22,22 +22,28 @@ import (
 )
 
 type migrationFinalizeHeal struct {
-	OldSessionID string
-	OldMachineID string
-	NewSessionID string
-	NewMachineID string
+	OldSessionID     string
+	OldMachineID     string
+	NewSessionID     string
+	NewMachineID     string
+	ExpectedRunCount uint32
 }
 
 // convergeMigratedSessions hides a source session that a newer session continues
 // (its lineage records migrated_from_session_id == oldID) while the source was never
 // finalized: the device that moved it went away before stage 3. A finalized source is
-// an ordinary archived session and stays listed.
+// an ordinary archived session and stays listed. A source that has diverged (ran newer
+// turns after an abandon) is never hidden so the user's newer work remains visible.
 func convergeMigratedSessions(sessions []*sessionv1.Session) []*sessionv1.Session {
-	filtered, _ := convergeMigratedSessionsWithHeals(sessions)
+	filtered, _ := convergeMigratedSessionsWithState(sessions, nil)
 	return filtered
 }
 
 func convergeMigratedSessionsWithHeals(sessions []*sessionv1.Session) ([]*sessionv1.Session, []migrationFinalizeHeal) {
+	return convergeMigratedSessionsWithState(sessions, nil)
+}
+
+func convergeMigratedSessionsWithState(sessions []*sessionv1.Session, diverged map[string]bool) ([]*sessionv1.Session, []migrationFinalizeHeal) {
 	if len(sessions) == 0 {
 		return sessions, nil
 	}
@@ -54,17 +60,38 @@ func convergeMigratedSessionsWithHeals(sessions []*sessionv1.Session) ([]*sessio
 			continue
 		}
 		if newer, ok := supersededBy[s.SessionId]; ok && s.GetLineage().GetMigratedToSessionId() == "" && s.Status != sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED {
+			migratedRuns := newer.GetLineage().GetMigratedFromRunCount()
+			if diverged[s.SessionId] || (migratedRuns > 0 && s.GetProgress().GetTurnCount() > migratedRuns) {
+				// Source has newer turns than the target copy started with: show both
+				// instead of hiding the user's newer work.
+				out = append(out, s)
+				continue
+			}
 			heals = append(heals, migrationFinalizeHeal{
-				OldSessionID: s.SessionId,
-				OldMachineID: s.MachineId,
-				NewSessionID: newer.SessionId,
-				NewMachineID: newer.MachineId,
+				OldSessionID:     s.SessionId,
+				OldMachineID:     s.MachineId,
+				NewSessionID:     newer.SessionId,
+				NewMachineID:     newer.MachineId,
+				ExpectedRunCount: migratedRuns,
 			})
 			continue
 		}
 		out = append(out, s)
 	}
 	return out, heals
+}
+
+func (o *Owner) divergedMigrations() map[string]bool {
+	o.migMu.Lock()
+	defer o.migMu.Unlock()
+	if len(o.migDiverged) == 0 {
+		return nil
+	}
+	cp := make(map[string]bool, len(o.migDiverged))
+	for k, v := range o.migDiverged {
+		cp[k] = v
+	}
+	return cp
 }
 
 // healDanglingMigrations issues a best-effort idempotent FinalizeSessionMigration
@@ -79,7 +106,7 @@ func (o *Owner) healDanglingMigrations(heals []migrationFinalizeHeal) {
 		if o.migHealed == nil {
 			o.migHealed = map[string]bool{}
 		}
-		if o.migHealed[h.OldSessionID] {
+		if o.migHealed[h.OldSessionID] || o.migDiverged[h.OldSessionID] {
 			o.migMu.Unlock()
 			continue
 		}
@@ -90,26 +117,15 @@ func (o *Owner) healDanglingMigrations(heals []migrationFinalizeHeal) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
-			// Determine how many runs existed on the target when it was migrated, so
-			// a no-record Finalize on the source refuses if the source diverged.
-			var expectedRuns uint32
-			if dstEp, _, dErr := o.migrationEndpointFor(ctx, heal.NewMachineID); dErr == nil {
-				if proj, pErr := dstEp.GetSession(ctx, heal.NewSessionID); pErr == nil && proj != nil {
-					var migAt time.Time
-					for i := len(proj.Items) - 1; i >= 0; i-- {
-						if proj.Items[i].Kind == sessionv1.TurnItemKind_TURN_ITEM_KIND_ENVIRONMENT_MIGRATION && proj.Items[i].CreatedAt != nil {
-							migAt = proj.Items[i].CreatedAt.AsTime()
-							break
+			expectedRuns := heal.ExpectedRunCount
+			if expectedRuns == 0 {
+				if dstEp, _, dErr := o.migrationEndpointFor(ctx, heal.NewMachineID); dErr == nil {
+					if proj, pErr := dstEp.GetSession(ctx, heal.NewSessionID); pErr == nil && proj != nil {
+						if rc := proj.Session.GetLineage().GetMigratedFromRunCount(); rc > 0 {
+							expectedRuns = rc
+						} else {
+							expectedRuns = uint32(len(proj.Runs))
 						}
-					}
-					if !migAt.IsZero() {
-						for _, r := range proj.Runs {
-							if r.CreatedAt == nil || !r.CreatedAt.AsTime().After(migAt) {
-								expectedRuns++
-							}
-						}
-					} else {
-						expectedRuns = uint32(len(proj.Runs))
 					}
 				}
 			}
@@ -125,7 +141,14 @@ func (o *Owner) healDanglingMigrations(heals []migrationFinalizeHeal) {
 			}
 			if err != nil {
 				o.migMu.Lock()
-				delete(o.migHealed, heal.OldSessionID)
+				if connect.CodeOf(err) == connect.CodeFailedPrecondition && strings.Contains(err.Error(), "diverged") {
+					if o.migDiverged == nil {
+						o.migDiverged = map[string]bool{}
+					}
+					o.migDiverged[heal.OldSessionID] = true
+				} else {
+					delete(o.migHealed, heal.OldSessionID)
+				}
 				o.migMu.Unlock()
 			}
 		}()
@@ -907,7 +930,7 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 			}
 			o.migUnknown[migrationID] = true
 			o.migMu.Unlock()
-			return fail(fmt.Errorf("lost connection to %s during commit; keeping source session paused until %s reconnects to confirm: %w", dstMachineName, dstMachineName, err))
+			return fail(fmt.Errorf("lost connection to %s during commit; keeping source session paused until %s reconnects to confirm: %s", dstMachineName, dstMachineName, connectMessage(err)))
 		}
 		if ab.GetCommittedSessionId() == "" {
 			return fail(err)

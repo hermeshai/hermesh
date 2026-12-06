@@ -122,6 +122,7 @@ type Owner struct {
 	migMu          sync.Mutex
 	migCancels     map[string]context.CancelFunc // migration_id -> cancel func
 	migHealed      map[string]bool               // old_session_id -> proxy finalize in-flight or done
+	migDiverged    map[string]bool               // old_session_id -> source diverged from target copy; never hide
 	migUnknown     map[string]bool               // migration_id -> commit outcome unknown locally
 	migReconciling map[string]bool               // migration_id -> reconcile goroutine in-flight
 	runCtx         context.Context
@@ -3721,7 +3722,7 @@ func (o *Owner) ListSessions(ctx context.Context, req *localv1.ListSessionsReque
 		out.Sessions = append(out.Sessions, cs)
 	}
 	var heals []migrationFinalizeHeal
-	out.Sessions, heals = convergeMigratedSessionsWithHeals(out.Sessions)
+	out.Sessions, heals = convergeMigratedSessionsWithState(out.Sessions, o.divergedMigrations())
 	if len(heals) > 0 {
 		o.healDanglingMigrations(heals)
 	}

@@ -6,6 +6,7 @@ package owner
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"net"
 	"net/http/httptest"
@@ -444,5 +445,189 @@ func TestReview4Owner_TargetDropsRightAfterItCommitted(t *testing.T) {
 	}
 	if len(pa.Runs) != len(pb.Runs) {
 		t.Fatalf("turn count diverged after reconciliation: A=%d B=%d", len(pa.Runs), len(pb.Runs))
+	}
+}
+
+func rv5Phase(p *localv1.MigrateSessionProgress) string {
+	return strings.TrimPrefix(p.GetPhase().String(), "MIGRATION_PHASE_")
+}
+
+func rv5Frozen(m *machine.Machine, sid string) bool {
+	_, err := m.Sessions().Store().SessionMigration(sid, kstore.MigrationSource)
+	return err == nil
+}
+
+// R5-2 & R5-6: target commits and drops (user sees full pause explanation, not just
+// "unexpected EOF"); user abandons while target is away and keeps working on source;
+// when target returns, Owner refuses to archive diverged source AND keeps source visible
+// in ListSessions.
+func TestReview5Owner_AbandonWhileTheTargetIsAway(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	o, machA, machB, proxyB := rv4Setup(t)
+	sessA, _ := rvStart(t, ctx, o, machA, "write notes.txt first-turn-on-A")
+	go func() {
+		for ctx.Err() == nil {
+			if rv4MovedCopy(machB, sessA) != nil {
+				proxyB.cut()
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	var last *localv1.MigrateSessionProgress
+	_ = o.MigrateSession(ctx, &localv1.MigrateSessionRequest{SourceSessionId: sessA, TargetMachineId: machB.MachineID(), TargetProjectId: "hermesh"},
+		func(p *localv1.MigrateSessionProgress) error {
+			if p.Phase == localv1.MigrationPhase_MIGRATION_PHASE_RESTORING {
+				proxyB.holdUp.Store(true)
+			}
+			last = p
+			return nil
+		})
+	copyB := rv4MovedCopy(machB, sessA)
+	if copyB == nil {
+		t.Skip("target did not commit before its link was cut")
+	}
+	if !strings.Contains(last.GetError(), "paused") || !strings.Contains(last.GetError(), "reconnect") {
+		t.Errorf("user-facing error message lost pause/reconnect explanation: %q", last.GetError())
+	}
+
+	pmA, err := o.dialRemoteSessionMachine(ctx, machA.MachineID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pa, _ := pmA.Session.GetSession(ctx, &sessionv1.GetSessionRequest{SessionId: sessA})
+	lin := pa.GetProjection().GetSession().GetLineage()
+	if _, err := o.AbortSessionMigration(ctx, &sessionv1.AbortSessionMigrationRequest{SessionId: sessA, MigrationId: lin.GetPendingMigrationId()}); err != nil {
+		t.Fatalf("AbortSessionMigration while target away: %v", err)
+	}
+	if _, err := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{
+		CommandId: "after_abandon", SessionId: sessA, Text: "write only-on-A.txt work-after-abandoning",
+	}); err != nil {
+		t.Fatalf("dispatch after abandon: %v", err)
+	}
+	waitOwnerSessionIdle(t, machA, sessA)
+
+	proxyB.restore()
+	rv4WaitReachable(t, o, machB.MachineID())
+	deadline := time.Now().Add(10 * time.Second)
+	srcListed := false
+	for time.Now().Before(deadline) {
+		ls, _ := o.ListSessions(ctx, &localv1.ListSessionsRequest{})
+		srcListed = false
+		for _, s := range ls.GetSessions() {
+			if s.SessionId == sessA {
+				srcListed = true
+			}
+		}
+		if srcListed {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	paS, _ := machA.Sessions().Store().Projection(sessA)
+	if paS.Session.Status == sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED {
+		t.Fatalf("diverged source session was archived after target returned")
+	}
+	if !srcListed {
+		t.Fatalf("diverged live source session was hidden from Owner.ListSessions")
+	}
+}
+
+// R5-5 E2E: two concurrent moves of the same session — one wins and the loser's cleanup
+// does not abort the winner.
+func TestReview5Owner_TwoMovesOfOneSessionAtOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	o, machA, machB, _ := rv4Setup(t)
+	for i := 0; i < 4; i++ {
+		sessA, _ := rvStart(t, ctx, o, machA, fmt.Sprintf("write notes-%d.txt first-turn-on-A", i))
+		var wg sync.WaitGroup
+		lasts := make([]*localv1.MigrateSessionProgress, 2)
+		for k := 0; k < 2; k++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = o.MigrateSession(ctx, &localv1.MigrateSessionRequest{
+					MigrationId:     fmt.Sprintf("mig_twice_%d_%d", i, k),
+					SourceSessionId: sessA,
+					TargetMachineId: machB.MachineID(),
+					TargetProjectId: "hermesh",
+				}, func(p *localv1.MigrateSessionProgress) error {
+					lasts[k] = p
+					return nil
+				})
+			}()
+		}
+		wg.Wait()
+		if rv5Phase(lasts[0]) != "COMPLETED" && rv5Phase(lasts[1]) != "COMPLETED" {
+			t.Fatalf("attempt %d: both concurrent moves failed: %s (%s) | %s (%s)",
+				i, rv5Phase(lasts[0]), lasts[0].GetError(), rv5Phase(lasts[1]), lasts[1].GetError())
+		}
+	}
+}
+
+// R5-1: cancelling during RESTORING while the target's remote stalls on upstream fetch
+// must never leave two live copies (target Commit and Abort are serialized and upstream
+// fetch happens only after the DB commit).
+func TestReview5Owner_CancelWhileTheTargetFetchesTheUpstream(t *testing.T) {
+	ctx, cancelAll := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancelAll()
+	o, machA, machB, _ := rv4Setup(t)
+	sessA, wtA := rvStart(t, ctx, o, machA, "write notes.txt first-turn-on-A")
+	runGitCmd(t, wtA, "push", "-q", "-u", "origin", "HEAD")
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				<-ctx.Done()
+				_ = conn.Close()
+			}(c)
+		}
+	}()
+	wsB, err := machB.Sessions().Store().Workspace("hermesh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	originB := strings.TrimSpace(func() string {
+		out, _ := exec.Command("git", "-C", wsB.Path, "remote", "get-url", "origin").Output()
+		return string(out)
+	}())
+	defer func() { _ = exec.Command("git", "-C", wsB.Path, "remote", "set-url", "origin", originB).Run() }()
+
+	mctx, cancel := context.WithCancel(ctx)
+	var once sync.Once
+	_ = o.MigrateSession(mctx, &localv1.MigrateSessionRequest{
+		SourceSessionId: sessA, TargetMachineId: machB.MachineID(), TargetProjectId: "hermesh",
+	}, func(p *localv1.MigrateSessionProgress) error {
+		if p.Phase == localv1.MigrationPhase_MIGRATION_PHASE_RESTORING {
+			once.Do(func() {
+				_ = exec.Command("git", "-C", wsB.Path, "remote", "set-url", "origin", "http://"+ln.Addr().String()+"/x.git").Run()
+				time.AfterFunc(1500*time.Millisecond, cancel)
+			})
+		}
+		return nil
+	})
+	cancel()
+	time.Sleep(1500 * time.Millisecond)
+
+	copyB := rv4MovedCopy(machB, sessA)
+	pa, _ := machA.Sessions().Store().Projection(sessA)
+	if copyB != nil {
+		if _, wtErr := os.Stat(copyB.GetWorkspaceStrategy().GetWorktreePath()); wtErr != nil {
+			t.Fatalf("committed target copy lost its worktree: %v", wtErr)
+		}
+		if pa.Session.Status != sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED && !rv5Frozen(machA, sessA) {
+			t.Fatalf("two live copies after cancel during upstream fetch: source status=%s frozen=%v", pa.Session.Status, rv5Frozen(machA, sessA))
+		}
 	}
 }

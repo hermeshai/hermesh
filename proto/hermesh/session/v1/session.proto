@@ -383,6 +383,9 @@ message SessionLineage {
   string pending_migration_id = 10;
   string pending_migration_target_machine_id = 11;
   bool pending_migration_outcome_unknown = 12;
+  // Number of runs copied from the source session at migration time (clock-free
+  // divergence check during self-heal).
+  uint32 migrated_from_run_count = 13;
 }
 
 message ContextWindowUsage {

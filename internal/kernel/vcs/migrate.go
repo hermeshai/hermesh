@@ -563,79 +563,114 @@ func checkpointOrdinal(ref string) int {
 	return -1
 }
 
+// bundleByteSize measures the real delta-compressed size of bundling refs excluding nots.
+func bundleByteSize(ctx context.Context, repoPath string, refs, nots []string) (uint64, error) {
+	tmpDir, err := os.MkdirTemp("", "hermesh-cp-sz-*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(tmpDir)
+	p := filepath.Join(tmpDir, "c.bundle")
+	args := append([]string{"bundle", "create", "-q", p}, refs...)
+	if _, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, append(args, nots...)...); err != nil {
+		return 0, err
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return 0, err
+	}
+	return uint64(max(st.Size(), 0)), nil
+}
+
 // FilterMigrationCheckpoints returns the subset of cpRefs that are safe and within budget
 // to include in the migration bundle alongside snapRef:
 //   - any checkpoint that introduces a blob at an excluded path (not already in snapRef/haves)
 //     is dropped so skipped files never travel via older checkpoints;
-//   - any checkpoint that adds more than perRefMaxBytes of extra blobs (e.g. large artifacts
-//     that were deleted before migration), or pushes total extra checkpoint bytes over
-//     totalMaxBytes, is dropped (newest checkpoints are prioritized).
+//   - extra checkpoint bytes are measured by real delta-compressed git bundle size (so
+//     repeated small edits to large text files like lockfiles compress tightly and stay),
+//     dropping only checkpoints that add > perRefMaxBytes or push cumulative extra bytes
+//     over totalMaxBytes (newest checkpoints are prioritized).
 func FilterMigrationCheckpoints(ctx context.Context, repoPath, snapRef string, cpRefs, haves, excludePaths []string, perRefMaxBytes, totalMaxBytes uint64) []string {
 	if len(cpRefs) == 0 {
 		return nil
 	}
 	excluded := cleanExcludes(excludePaths)
-	baseNots := []string{"^" + snapRef}
+	haveNots := make([]string, 0, len(haves))
 	for _, h := range HaveCommits(ctx, repoPath, haves) {
-		baseNots = append(baseNots, "^"+h)
+		haveNots = append(haveNots, "^"+h)
 	}
+	snapAndHaveNots := append([]string{"^" + snapRef}, haveNots...)
 
-	// Process newest checkpoints first so recent rollback points take priority.
+	// Pass 1: drop any checkpoint that introduces a blob at an excluded path.
 	ordered := append([]string(nil), cpRefs...)
 	sort.Slice(ordered, func(i, j int) bool {
 		return checkpointOrdinal(ordered[i]) > checkpointOrdinal(ordered[j])
 	})
+	var safe []string
+	if len(excluded) == 0 {
+		safe = ordered
+	} else {
+		for _, cpRef := range ordered {
+			args := append([]string{"rev-list", "--objects", cpRef}, snapAndHaveNots...)
+			out, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, args...)
+			if err != nil {
+				continue
+			}
+			hasExcluded := false
+			for line := range strings.SplitSeq(out, "\n") {
+				_, path, _ := strings.Cut(strings.TrimSpace(line), " ")
+				if pathMatchesExcluded(path, excluded) {
+					hasExcluded = true
+					break
+				}
+			}
+			if !hasExcluded {
+				safe = append(safe, cpRef)
+			}
+		}
+	}
+	if len(safe) == 0 {
+		return nil
+	}
 
-	var kept []string
-	var totalExtra uint64
-	for _, cpRef := range ordered {
-		args := append([]string{"rev-list", "--objects", cpRef}, baseNots...)
-		out, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, args...)
-		if err != nil {
+	// Pass 2: measure real compressed bundle overhead. Fast path: if all safe checkpoints
+	// together fit within totalMaxBytes above snapRef alone, keep them all in one shot.
+	snapSize, err := bundleByteSize(ctx, repoPath, []string{snapRef}, haveNots)
+	if err != nil {
+		return safe
+	}
+	if allSize, aErr := bundleByteSize(ctx, repoPath, append([]string{snapRef}, safe...), haveNots); aErr == nil {
+		if totalMaxBytes == 0 || allSize <= snapSize+totalMaxBytes {
+			sort.Slice(safe, func(i, j int) bool {
+				return checkpointOrdinal(safe[i]) < checkpointOrdinal(safe[j])
+			})
+			return safe
+		}
+	}
+
+	// Slow path (only when deleted large binaries blow up the compressed bundle):
+	// greedily keep newest checkpoints whose incremental compressed size fits budget.
+	kept := make([]string, 0, len(safe))
+	curSize := snapSize
+	for _, cpRef := range safe {
+		cand := append(append([]string{snapRef}, kept...), cpRef)
+		nextSize, bErr := bundleByteSize(ctx, repoPath, cand, haveNots)
+		if bErr != nil {
 			continue
 		}
-		var oids strings.Builder
-		hasExcluded := false
-		for line := range strings.SplitSeq(out, "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" {
-				continue
-			}
-			oid, path, _ := strings.Cut(line, " ")
-			if pathMatchesExcluded(path, excluded) {
-				hasExcluded = true
-				break
-			}
-			if isOID(oid) {
-				oids.WriteString(oid)
-				oids.WriteByte('\n')
-			}
+		var delta uint64
+		if nextSize > curSize {
+			delta = nextSize - curSize
 		}
-		if hasExcluded {
-			continue
+		var totalDelta uint64
+		if nextSize > snapSize {
+			totalDelta = nextSize - snapSize
 		}
-		var extra uint64
-		if oids.Len() > 0 {
-			sizesOut, sErr := runGitWithStdin(ctx, repoPath, nil, oids.String(), "cat-file", "--batch-check=%(objecttype) %(objectsize)")
-			if sErr != nil {
-				continue
-			}
-			for line := range strings.SplitSeq(sizesOut, "\n") {
-				typ, szStr, ok := strings.Cut(strings.TrimSpace(line), " ")
-				if !ok || typ != "blob" {
-					continue
-				}
-				if sz, pErr := strconv.ParseUint(szStr, 10, 64); pErr == nil {
-					extra += sz
-				}
-			}
-		}
-		if (perRefMaxBytes > 0 && extra > perRefMaxBytes) || (totalMaxBytes > 0 && totalExtra+extra > totalMaxBytes) {
+		if (perRefMaxBytes > 0 && delta > perRefMaxBytes) || (totalMaxBytes > 0 && totalDelta > totalMaxBytes) {
 			continue
 		}
 		kept = append(kept, cpRef)
-		totalExtra += extra
-		baseNots = append(baseNots, "^"+cpRef)
+		curSize = nextSize
 	}
 	sort.Slice(kept, func(i, j int) bool {
 		return checkpointOrdinal(kept[i]) < checkpointOrdinal(kept[j])
@@ -693,13 +728,14 @@ func SetBranchUpstream(ctx context.Context, repoPath, wtPath, branch, upstream s
 	if _, err := runGit(ctx, repoPath, nil, "remote", "get-url", remote); err != nil {
 		return
 	}
-	trackingRef := "refs/remotes/" + remote + "/" + remoteBranch
-	if _, err := runGit(ctx, repoPath, nil, "rev-parse", "--verify", "--quiet", trackingRef); err != nil {
-		// Best-effort short fetch so @{u} resolves immediately if the remote is reachable.
-		_, _ = runGitTimeout(ctx, 15*time.Second, repoPath, nil, "fetch", "--quiet", remote, "refs/heads/"+remoteBranch+":"+trackingRef)
-	}
+	// Always write local branch tracking config first (no network needed).
 	_, _ = runGit(ctx, wtPath, nil, "config", "branch."+branch+".remote", remote)
 	_, _ = runGit(ctx, wtPath, nil, "config", "branch."+branch+".merge", "refs/heads/"+remoteBranch)
+	trackingRef := "refs/remotes/" + remote + "/" + remoteBranch
+	if _, err := runGit(ctx, repoPath, nil, "rev-parse", "--verify", "--quiet", trackingRef); err != nil {
+		// Best-effort short fetch bounded by caller ctx so @{u} resolves immediately when online.
+		_, _ = runGitTimeout(ctx, 5*time.Second, repoPath, nil, "fetch", "--quiet", remote, "refs/heads/"+remoteBranch+":"+trackingRef)
+	}
 }
 
 // HaveCommits returns the candidates that are commits in repoPath.

@@ -301,6 +301,16 @@ func (tx *Tx) DeleteMigration(migrationID string, role MigrationRole) error {
 	return err
 }
 
+// DeleteMigrationRows deletes a migration record and reports whether a row existed.
+func (tx *Tx) DeleteMigrationRows(migrationID string, role MigrationRole) (bool, error) {
+	res, err := tx.tx.Exec(`DELETE FROM session_migrations WHERE migration_id = ? AND role = ?`, migrationID, int(role))
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 func scanMigration(row interface{ Scan(...any) error }) (*MigrationRecord, error) {
 	r := &MigrationRecord{}
 	var role int

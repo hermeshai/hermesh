@@ -6,12 +6,14 @@ package kernel
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -996,5 +998,132 @@ func TestReview4_TouchDoesNotResurrectAbortedMigration(t *testing.T) {
 	}
 	if _, err := w.a.Store().SessionMigration(s1, store.MigrationSource); err == nil {
 		t.Fatalf("touchMigration resurrected an aborted migration record")
+	}
+}
+
+// R5-3: orphan file sweep running concurrently while source is writing its bundle must not
+// remove the bundle (or its .lock file) before the DB record is persisted.
+func TestReview5_SweepRemovesTheBundleBeingWritten(t *testing.T) {
+	ctx := context.Background()
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	s1 := w.start(t, w.a, "say hi")
+	p := waitForSessionStatus(t, w.a, w.owner, s1, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	rv3Rand(t, filepath.Join(p.Session.GetWorkspaceStrategy().GetWorktreePath(), "build.bin"), 16<<20)
+	dry, err := w.a.PrepareMigrationSnapshot(ctx, w.owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "mig_sweep", SessionId: s1, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt, err := w.b.PrepareMigrationTarget(ctx, w.owner, &sessionv1.PrepareMigrationTargetRequest{MigrationId: "mig_sweep", TargetProjectId: "hermesh", IsGitRepo: true, SourceSessionId: s1, BaseCandidates: dry.BaseCandidates})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(15 * time.Millisecond):
+			}
+			w.a.sweepMigrations(time.Now())
+		}
+	}()
+	_, snapErr := w.a.PrepareMigrationSnapshot(ctx, w.owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "mig_sweep", SessionId: s1, HaveOids: tgt.HaveOids})
+	close(stop)
+	wg.Wait()
+	if snapErr != nil {
+		t.Fatalf("PrepareMigrationSnapshot failed under concurrent sweep: %v", snapErr)
+	}
+	if err := w.a.GitSendPack(ctx, w.owner, &sessionv1.GitSendPackRequest{MigrationId: "mig_sweep", SessionId: s1}, func(*sessionv1.GitWireChunk) error { return nil }); err != nil {
+		t.Fatalf("GitSendPack failed after concurrent sweep: %v", err)
+	}
+}
+
+// R5-4: checkpoint budget is measured by compressed bundle size, so editing a few lines
+// of a large text file (like package-lock.json) across turns keeps all rollback checkpoints.
+func TestReview5_CheckpointBudgetDropsOrdinaryTurns(t *testing.T) {
+	ctx := context.Background()
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	lockfile := func(rev int) []byte {
+		var b strings.Builder
+		for i := 0; i < 14000; i++ {
+			v := 1
+			if i < rev*3 {
+				v = 2
+			}
+			fmt.Fprintf(&b, "    \"node_modules/pkg-%05d\": { \"version\": \"%d.0.%d\", \"resolved\": \"https://registry.example/pkg-%05d.tgz\" },\n", i, v, i%7, i)
+		}
+		return []byte(b.String())
+	}
+	s1 := w.start(t, w.a, "write one.txt first")
+	p := waitForSessionStatus(t, w.a, w.owner, s1, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	wt := p.Session.GetWorkspaceStrategy().GetWorktreePath()
+	for rev := 1; rev <= 3; rev++ {
+		if err := os.WriteFile(filepath.Join(wt, "package-lock.json"), lockfile(rev), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rvSay(t, w.a, w.owner, s1, fmt.Sprintf("write turn-%d.txt x", rev+1))
+	}
+	withTree := func(e *Engine, sid string) (n int) {
+		pr, _ := e.GetSession(ctx, w.owner, sid)
+		for _, c := range pr.Checkpoints {
+			if c.GitTreeOid != "" {
+				n++
+			}
+		}
+		return
+	}
+	before := withTree(w.a, s1)
+	s2, err := rv3Migrate(t, w.owner, w.a, w.b, "m_bbbb2222", s1, "mig_rv5_budget", rv3Opts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := withTree(w.b, s2.SessionId)
+	if after < before {
+		t.Fatalf("checkpoints dropped for lockfile edits: got %d of %d", after, before)
+	}
+	pr, _ := w.b.GetSession(ctx, w.owner, s2.SessionId)
+	var cp2 *sessionv1.Checkpoint
+	for _, c := range pr.Checkpoints {
+		if c.RunOrdinal == 2 {
+			cp2 = c
+		}
+	}
+	if cp2 == nil {
+		t.Fatalf("missing turn 2 checkpoint after move")
+	}
+	if _, err := w.b.RollbackCheckpoint(ctx, w.owner, &sessionv1.RollbackCheckpointRequest{
+		CommandId: "rb_turn2", SessionId: s2.SessionId, CheckpointId: cp2.CheckpointId, RestoreFiles: true,
+	}); err != nil {
+		t.Fatalf("rollback to turn 2 failed: %v", err)
+	}
+}
+
+// R5-5: aborting a losing migration (with its own migration_id) must not cancel another
+// active migration on the same session.
+func TestReview5_AbortOfOneMoveCancelsAnother(t *testing.T) {
+	ctx := context.Background()
+	w := rvNewWorld(t, identityv1.Workspace_WORKSPACE_WORKTREE)
+	s1 := w.start(t, w.a, "say hi")
+	waitForSessionStatus(t, w.a, w.owner, s1, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	dry, _ := w.a.PrepareMigrationSnapshot(ctx, w.owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "mig_first", SessionId: s1, DryRun: true})
+	tgt, _ := w.b.PrepareMigrationTarget(ctx, w.owner, &sessionv1.PrepareMigrationTargetRequest{MigrationId: "mig_first", TargetProjectId: "hermesh", IsGitRepo: true, SourceSessionId: s1, BaseCandidates: dry.BaseCandidates})
+	if _, err := w.a.PrepareMigrationSnapshot(ctx, w.owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "mig_first", SessionId: s1, HaveOids: tgt.HaveOids}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.a.PrepareMigrationSnapshot(ctx, w.owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "mig_second", SessionId: s1, HaveOids: tgt.HaveOids}); err == nil {
+		t.Fatalf("expected second concurrent migration to be refused")
+	}
+	if _, err := w.a.AbortSessionMigration(ctx, w.owner, &sessionv1.AbortSessionMigrationRequest{MigrationId: "mig_second", SessionId: s1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.a.Store().Migration("mig_first", store.MigrationSource); err != nil {
+		t.Fatalf("aborting mig_second deleted mig_first: %v", err)
+	}
+	if err := w.a.GitSendPack(ctx, w.owner, &sessionv1.GitSendPackRequest{MigrationId: "mig_first", SessionId: s1}, func(*sessionv1.GitWireChunk) error { return nil }); err != nil {
+		t.Fatalf("mig_first bundle broken after aborting mig_second: %v", err)
 	}
 }

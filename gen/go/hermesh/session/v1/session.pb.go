@@ -3011,8 +3011,11 @@ type SessionLineage struct {
 	PendingMigrationId              string                 `protobuf:"bytes,10,opt,name=pending_migration_id,json=pendingMigrationId,proto3" json:"pending_migration_id,omitempty"`
 	PendingMigrationTargetMachineId string                 `protobuf:"bytes,11,opt,name=pending_migration_target_machine_id,json=pendingMigrationTargetMachineId,proto3" json:"pending_migration_target_machine_id,omitempty"`
 	PendingMigrationOutcomeUnknown  bool                   `protobuf:"varint,12,opt,name=pending_migration_outcome_unknown,json=pendingMigrationOutcomeUnknown,proto3" json:"pending_migration_outcome_unknown,omitempty"`
-	unknownFields                   protoimpl.UnknownFields
-	sizeCache                       protoimpl.SizeCache
+	// Number of runs copied from the source session at migration time (clock-free
+	// divergence check during self-heal).
+	MigratedFromRunCount uint32 `protobuf:"varint,13,opt,name=migrated_from_run_count,json=migratedFromRunCount,proto3" json:"migrated_from_run_count,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SessionLineage) Reset() {
@@ -3127,6 +3130,13 @@ func (x *SessionLineage) GetPendingMigrationOutcomeUnknown() bool {
 		return x.PendingMigrationOutcomeUnknown
 	}
 	return false
+}
+
+func (x *SessionLineage) GetMigratedFromRunCount() uint32 {
+	if x != nil {
+		return x.MigratedFromRunCount
+	}
+	return 0
 }
 
 type ContextWindowUsage struct {
@@ -15234,7 +15244,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\vfrom_remote\x18\x05 \x01(\bR\n" +
 	"fromRemote\x126\n" +
 	"\x17archive_cleanup_pending\x18\x06 \x01(\bR\x15archiveCleanupPending\x12#\n" +
-	"\rworktree_kept\x18\a \x01(\bR\fworktreeKept\"\x9f\x05\n" +
+	"\rworktree_kept\x18\a \x01(\bR\fworktreeKept\"\xd6\x05\n" +
 	"\x0eSessionLineage\x12*\n" +
 	"\x11parent_session_id\x18\x01 \x01(\tR\x0fparentSessionId\x125\n" +
 	"\x17forked_from_run_ordinal\x18\x02 \x01(\rR\x14forkedFromRunOrdinal\x12\"\n" +
@@ -15248,7 +15258,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x14pending_migration_id\x18\n" +
 	" \x01(\tR\x12pendingMigrationId\x12L\n" +
 	"#pending_migration_target_machine_id\x18\v \x01(\tR\x1fpendingMigrationTargetMachineId\x12I\n" +
-	"!pending_migration_outcome_unknown\x18\f \x01(\bR\x1ependingMigrationOutcomeUnknown\"\xea\x01\n" +
+	"!pending_migration_outcome_unknown\x18\f \x01(\bR\x1ependingMigrationOutcomeUnknown\x125\n" +
+	"\x17migrated_from_run_count\x18\r \x01(\rR\x14migratedFromRunCount\"\xea\x01\n" +
 	"\x12ContextWindowUsage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x04R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x04R\foutputTokens\x12*\n" +

@@ -48,7 +48,7 @@ const (
 	migrationTouchInterval            = time.Minute
 	migrationTouchBytes               = 4 << 20
 	migrationMaxCheckpointPerRefBytes = 512 << 10
-	migrationMaxCheckpointTotalBytes  = 4 << 20
+	migrationMaxCheckpointTotalBytes  = 768 << 10
 )
 
 func requireOwnerPrincipal(p *Principal) error {
@@ -212,6 +212,21 @@ func (e *Engine) hasActiveTargetMigration() bool {
 	return false
 }
 
+func (e *Engine) activeMigrationIDs() []string {
+	e.activeMigMu.Lock()
+	defer e.activeMigMu.Unlock()
+	var ids []string
+	for k, n := range e.activeMigs {
+		if n <= 0 {
+			continue
+		}
+		if _, id, ok := strings.Cut(k, ":"); ok && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // putMigration inserts or replaces rec with a fresh expiry (used at creation time).
 func (e *Engine) putMigration(rec *store.MigrationRecord) error {
 	rec.ExpiresAt = time.Now().Add(migrationRecordTTL)
@@ -298,12 +313,26 @@ func (e *Engine) sweepOrphanMigrationFiles(live []*store.MigrationRecord) {
 		}
 	}
 	activeTarget := e.hasActiveTargetMigration()
+	var activePrefixes []string
+	for _, id := range e.activeMigrationIDs() {
+		activePrefixes = append(activePrefixes, migrationFileName(id, "."))
+	}
 	for _, ent := range entries {
 		name := ent.Name()
 		if keep[name] {
 			continue
 		}
 		if activeTarget && strings.HasPrefix(name, "blob-") {
+			continue
+		}
+		inUse := false
+		for _, pfx := range activePrefixes {
+			if strings.HasPrefix(name, pfx) {
+				inUse = true
+				break
+			}
+		}
+		if inUse {
 			continue
 		}
 		_ = os.Remove(filepath.Join(dir, name))
@@ -535,6 +564,10 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 	case hasSrcFree && srcFree < scan.DirtyBytes*2+migrationSourceHeadroomBytes:
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("insufficient disk space on source machine to create migration snapshot"))
 	}
+	// Mark this migration active while creating the snapshot & bundle so
+	// sweepOrphanMigrationFiles does not remove the bundle (or its .lock file) before
+	// the DB record is written.
+	defer e.enterActiveMigration(req.MigrationId, store.MigrationSource)()
 	snap, snapErr := vcs.CreateMigrationSnapshot(ctx, workdir, req.MigrationId, req.SessionId, req.ExcludePaths)
 	if snapErr != nil {
 		return nil, connect.NewError(connect.CodeInternal, snapErr)
@@ -1121,16 +1154,22 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	if rErr != nil {
 		return nil, connect.NewError(connect.CodeInternal, rErr)
 	}
-	if env.Upstream != "" {
-		vcs.SetBranchUpstream(ctx, rec.RepoPath, restoredWorktree, restoredBranch, env.Upstream)
-	}
 	// Record the restored worktree (and any newly created branch) before committing the
 	// database transaction so a crash before commit is cleaned up by rollbackTarget.
 	rec.RestoredWorktree = restoredWorktree
 	if createdBranch {
 		rec.CreatedBranch = restoredBranch
 	}
-	_, _ = e.updateMigration(rec, migrationRecordTTL)
+	if ok, uErr := e.updateMigration(rec, migrationRecordTTL); uErr != nil || !ok {
+		_ = e.vcs.RemoveWorktree(context.Background(), rec.RepoPath, restoredWorktree)
+		if createdBranch && restoredBranch != "" {
+			vcs.DeleteLocalBranch(context.Background(), rec.RepoPath, restoredBranch)
+		}
+		if uErr != nil {
+			return nil, uErr
+		}
+		return nil, connect.NewError(connect.CodeAborted, errors.New("migration was cancelled"))
+	}
 
 	// Build new session record on target machine.
 	now := timestamppb.Now()
@@ -1180,6 +1219,7 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	newSess.Lineage.PendingMigrationId = ""
 	newSess.Lineage.PendingMigrationTargetMachineId = ""
 	newSess.Lineage.PendingMigrationOutcomeUnknown = false
+	newSess.Lineage.MigratedFromRunCount = uint32(len(records.Runs))
 
 	// Runs, checkpoints and requests are keyed by their own id on every machine: the
 	// copies get new ids (a session that comes back would otherwise collide with itself).
@@ -1316,8 +1356,10 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 		}); err != nil {
 			return err
 		}
-		if err := tx.DeleteMigration(env.MigrationId, store.MigrationTarget); err != nil {
+		if existed, err := tx.DeleteMigrationRows(env.MigrationId, store.MigrationTarget); err != nil {
 			return err
+		} else if !existed {
+			return connect.NewError(connect.CodeAborted, errors.New("migration was cancelled"))
 		}
 		return tx.PutReceipt(cmdID, "CommitSessionMigration", resp)
 	})
@@ -1329,6 +1371,11 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 			vcs.DeleteLocalBranch(context.Background(), rec.RepoPath, restoredBranch)
 		}
 		return nil, connect.NewError(connect.CodeInternal, mutErr)
+	}
+	// Configure branch upstream (and best-effort fetch) only after the DB commit and
+	// receipt are durable, so a slow remote can never race with AbortSessionMigration.
+	if env.Upstream != "" {
+		vcs.SetBranchUpstream(ctx, rec.RepoPath, restoredWorktree, restoredBranch, env.Upstream)
 	}
 	e.publish(events, nil)
 	return resp, nil
@@ -1468,8 +1515,7 @@ func (e *Engine) AbortSessionMigration(ctx context.Context, p *Principal, req *s
 	var srcRec *store.MigrationRecord
 	if migID != "" {
 		srcRec, _ = e.st.Migration(migID, store.MigrationSource)
-	}
-	if srcRec == nil && sessID != "" {
+	} else if sessID != "" {
 		srcRec, _ = e.st.SessionMigration(sessID, store.MigrationSource)
 	}
 	if srcRec != nil {
@@ -1478,6 +1524,9 @@ func (e *Engine) AbortSessionMigration(ctx context.Context, p *Principal, req *s
 		unlock()
 	}
 	if migID != "" {
+		// Serialize with CommitSessionMigration for the same migration_id so Abort
+		// never reports "not committed" while Commit is still writing to SQLite.
+		defer e.lockCommand("migrate:" + migID)()
 		var committed sessionv1.CommitSessionMigrationResponse
 		if ok, _ := e.st.GetReceipt("migrate:"+migID, "CommitSessionMigration", &committed); ok {
 			return &sessionv1.AbortSessionMigrationResponse{CommittedSessionId: committed.GetSession().GetSessionId()}, nil
