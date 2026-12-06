@@ -77,6 +77,9 @@ type Config struct {
 	// OnStateChanged, when set, notifies an in-process owner screen watcher
 	// that machine agent or provider maintenance status changed.
 	OnStateChanged func()
+	// Updater manages self-updates of Hermesh on this machine; nil when
+	// unavailable (e.g. unit tests without an updater).
+	Updater Updater
 	// TestBeforeHer makes this machine act as a hermeshd from before Her
 	// (before 0.1.5), for the end-to-end tests of an app newer than its
 	// machine (docs/version-skew.md §6.7): its status carries no Her, and
@@ -248,6 +251,21 @@ func Open(cfg Config) (*Machine, error) {
 	if err := n.openProviderManager(); err != nil {
 		n.Close()
 		return nil, err
+	}
+	if n.cfg.Updater != nil {
+		n.cfg.Updater.Bind(
+			n.Busy,
+			func(ctx context.Context) {
+				n.Local().InterruptActive(ctx)
+			},
+			func() {
+				n.kickStatus()
+				n.notifyStateChanged()
+			},
+			func(errMsg string) {
+				n.machineUpdateNotice("machine_update_failed", errMsg)
+			},
+		)
 	}
 	return n, nil
 }
@@ -843,9 +861,12 @@ func (n *Machine) Status() *machinev1.MachineStatus {
 	st.Methods = adminMethods()
 	// What a hermeshd from before Her (TestBeforeHer) can't do, it doesn't say: quotes came after.
 	if !n.cfg.TestBeforeHer {
-		st.Abilities = []string{"session_quotes", "network_proxy", "session_migration"}
+		st.Abilities = []string{"session_quotes", "network_proxy", "machine_update", "session_migration"}
 		if vcs.HasGit() {
 			st.Abilities = append(st.Abilities, "git")
+		}
+		if n.cfg.Updater != nil {
+			st.Update = n.cfg.Updater.Status()
 		}
 	}
 	if free, _, ok := diskSpaceNearest(n.worktreeRoot()); ok {
