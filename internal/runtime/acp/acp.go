@@ -1627,9 +1627,9 @@ func (s *session) syncExternalTaskCompletionsLocked() []runtime.Event {
 
 func (s *session) autoSettleWakeupTasksLocked(wokeTurn uint64) []runtime.Event {
 	var out []runtime.Event
-	watchSidecars := s.canWatchSidecarsLocked()
+	hasTranscript := s.resolveTranscriptPathLocked() != ""
 	for _, bg := range s.bgTasks {
-		trackedByMsgs := bg.messagesDir() != "" || (s.agyMessagesDir != "" && bg.agentID != "") || watchSidecars
+		trackedByMsgs := bg.messagesDir() != "" || (s.agyMessagesDir != "" && bg.agentID != "") || hasTranscript
 		recurringCron := bg.kind == sessionv1.BackgroundTaskKind_BACKGROUND_TASK_KIND_SCHEDULE && bg.maxTriggers == 0
 		if bg.running && bg.awaited && bg.asyncLaunch && bg.launchedTurn < wokeTurn && !trackedByMsgs && !recurringCron {
 			bg.running = false
@@ -2209,6 +2209,9 @@ func validAntigravityTaskLogPath(rawURI string) string {
 	rawURI = strings.TrimSpace(rawURI)
 	if !strings.HasPrefix(rawURI, "file://") {
 		return ""
+	}
+	if goruntime.GOOS == "windows" {
+		rawURI = "file://" + strings.ReplaceAll(strings.TrimPrefix(rawURI, "file://"), `\`, "/")
 	}
 	u, err := url.Parse(rawURI)
 	if err != nil || u.Path == "" {

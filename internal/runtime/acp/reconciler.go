@@ -187,7 +187,7 @@ func (s *session) hasLiveTaskProcessMatching(cmd string) bool {
 // sidecar completion store and no live matching child OS process, anchoring
 // CompletedAt to the task's last real activity timestamp instead of hours later.
 func (s *session) settleStaleOpenLoopTasksLocked(now time.Time) []runtime.Event {
-	if s.canWatchSidecarsLocked() {
+	if s.resolveTranscriptPathLocked() != "" || s.defaultAntigravityMessagesDir() != "" {
 		return nil
 	}
 	var out []runtime.Event
