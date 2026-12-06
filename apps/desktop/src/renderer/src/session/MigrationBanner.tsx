@@ -99,3 +99,32 @@ export function MigrationBanner({
     </div>
   );
 }
+
+/**
+ * Shown on a session whose migration was left pending or outcome-unknown (for example,
+ * when the device that started the move vanished or the target disconnected during commit),
+ * giving the user a direct escape hatch to reconcile or abandon the move.
+ */
+export function PendingMigrationBanner({
+  targetMachineName,
+  busy,
+  onAbandon,
+}: {
+  targetMachineName: string;
+  busy: boolean;
+  onAbandon: () => void;
+}) {
+  const { t } = useTranslation("session");
+  const name = targetMachineName || t("migration.otherEnv");
+  return (
+    <div className="mig-banner failed" role="status" data-testid="pending-migration-banner">
+      <span className="mig-dot" aria-hidden="true" />
+      <span className="mig-msg">{t("migration.pendingTitle", { name })}</span>
+      <span className="mig-acts">
+        <button type="button" className="btn sm" disabled={busy} onClick={onAbandon}>
+          {t("migration.abandon")}
+        </button>
+      </span>
+    </div>
+  );
+}

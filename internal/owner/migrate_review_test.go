@@ -6,17 +6,29 @@ package owner
 import (
 	"context"
 	"crypto/rand"
+	"io"
+	"net"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	identityv1 "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
 	localv1 "github.com/hermeshai/hermesh/gen/go/hermesh/local/v1"
 	sessionv1 "github.com/hermeshai/hermesh/gen/go/hermesh/session/v1"
+	kstore "github.com/hermeshai/hermesh/internal/kernel/store"
 	"github.com/hermeshai/hermesh/internal/machine"
+	"github.com/hermeshai/hermesh/internal/runtime"
+	"github.com/hermeshai/hermesh/internal/runtime/scripted"
+	"github.com/hermeshai/hermesh/pkg/identity"
+	"github.com/hermeshai/hermesh/pkg/relay"
 )
 
 func rvStart(t *testing.T, ctx context.Context, o *Owner, m *machine.Machine, prompt string) (string, string) {
@@ -180,4 +192,257 @@ func TestReview2_InterruptNowResumesQueueOnFailure(t *testing.T) {
 	s := p.GetProjection().GetSession()
 	t.Fatalf("source queue stayed stuck after failed INTERRUPT_NOW migration: status=%s held=%v queued=%d",
 		s.GetStatus(), s.GetQueueHeld(), s.GetQueuedRunCount())
+}
+
+type rv4Proxy struct {
+	ln     net.Listener
+	target string
+	mu     sync.Mutex
+	conns  []net.Conn
+	holdUp atomic.Bool
+	down   atomic.Bool
+}
+
+func newRv4Proxy(t *testing.T, target string) *rv4Proxy {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &rv4Proxy{ln: ln, target: strings.TrimPrefix(target, "http://")}
+	t.Cleanup(func() { _ = ln.Close(); p.cut() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if p.down.Load() {
+				_ = c.Close()
+				continue
+			}
+			up, err := net.Dial("tcp", p.target)
+			if err != nil {
+				_ = c.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.conns = append(p.conns, c, up)
+			p.mu.Unlock()
+			go func() { _, _ = io.Copy(c, up); _ = c.Close() }()
+			go func() {
+				buf := make([]byte, 32<<10)
+				for {
+					n, err := c.Read(buf)
+					if n > 0 {
+						for p.holdUp.Load() && !p.down.Load() {
+							time.Sleep(2 * time.Millisecond)
+						}
+						if p.down.Load() {
+							break
+						}
+						if _, wErr := up.Write(buf[:n]); wErr != nil {
+							break
+						}
+					}
+					if err != nil {
+						break
+					}
+				}
+				_ = up.Close()
+			}()
+		}
+	}()
+	return p
+}
+
+func (p *rv4Proxy) url() string { return "http://" + p.ln.Addr().String() }
+func (p *rv4Proxy) cut() {
+	p.down.Store(true)
+	p.mu.Lock()
+	for _, c := range p.conns {
+		_ = c.Close()
+	}
+	p.conns = nil
+	p.mu.Unlock()
+}
+func (p *rv4Proxy) restore() { p.holdUp.Store(false); p.down.Store(false) }
+
+func rv4Setup(t *testing.T) (o *Owner, machA, machB *machine.Machine, proxyB *rv4Proxy) {
+	t.Helper()
+	dir := t.TempDir()
+	origin, repoA, repoB := filepath.Join(dir, "origin.git"), filepath.Join(dir, "repoA"), filepath.Join(dir, "repoB")
+	_ = os.MkdirAll(origin, 0o755)
+	runGitCmd(t, origin, "init", "--bare", "-b", "main", "-q")
+	runGitCmd(t, dir, "clone", "-q", origin, repoA)
+	runGitCmd(t, repoA, "checkout", "-B", "main")
+	runGitCmd(t, repoA, "config", "user.name", "Tester")
+	runGitCmd(t, repoA, "config", "user.email", "tester@hermesh.local")
+	_ = os.WriteFile(filepath.Join(repoA, "app.go"), []byte("package app\n"), 0o644)
+	runGitCmd(t, repoA, "add", ".")
+	runGitCmd(t, repoA, "commit", "-q", "-m", "initial")
+	runGitCmd(t, repoA, "push", "-q", "-u", "origin", "HEAD:main")
+	runGitCmd(t, dir, "clone", "-q", origin, repoB)
+	runGitCmd(t, repoB, "config", "user.name", "Tester")
+	runGitCmd(t, repoB, "config", "user.email", "tester@hermesh.local")
+
+	st, err := relay.OpenStore(filepath.Join(dir, "relay.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	root, _ := identity.GenerateKey()
+	rootPub := identity.MarshalPublicKey(root.Public())
+	ownerID := identity.OwnerID(rootPub)
+	rc, err := identity.Sign(&identityv1.RootCert{OwnerId: ownerID, Version: 1, IssuedAt: timestamppb.Now(), RootKeys: []*identityv1.RootKey{{PublicKey: rootPub, Label: "root"}}}, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := &identityv1.RootChain{Certs: []*identityv1.Signed{rc}}
+	devKey, _ := identity.GenerateKey()
+	devCert, err := identity.Sign(&identityv1.OwnerDeviceCert{OwnerId: ownerID, DevicePublicKey: identity.MarshalPublicKey(devKey.Public()), Label: "OwnerDesktop", IssuedAt: timestamppb.Now()}, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveClaim(ownerID, chain, devCert); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := relay.New(relay.Config{Backend: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rs.Close() })
+	srv := httptest.NewServer(rs.Handler())
+	t.Cleanup(srv.Close)
+	proxyB = newRv4Proxy(t, srv.URL)
+
+	startMachine := func(name, repo, relayURL string) *machine.Machine {
+		m, err := machine.Open(machine.Config{DataDir: filepath.Join(dir, "m_"+name), Drivers: map[string]runtime.Driver{"scripted": scripted.NewDriver()}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mCert, err := identity.Sign(&identityv1.MachineCert{OwnerId: ownerID, MachineId: m.MachineID(), MachinePublicKey: m.PublicKeySPKI(), IssuedAt: timestamppb.Now()}, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.PutMachineCert(ownerID, m.MachineID(), mCert); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Install(ownerID, relayURL, chain, mCert); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Sessions().SyncWorkspace("hermesh", repo, "main", identityv1.Workspace_WORKSPACE_WORKTREE, "Hermesh", nil); err != nil {
+			t.Fatal(err)
+		}
+		mCtx, mCancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); _ = m.Run(mCtx) }()
+		t.Cleanup(func() { mCancel(); <-done; m.Close() })
+		return m
+	}
+	machA = startMachine("mac-local", repoA, srv.URL)
+	machB = startMachine("cloud-vps", repoB, proxyB.url())
+
+	d, err := Open(Config{DataDir: filepath.Join(dir, "owner"), NoLocalMachine: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	o = d.owner()
+	if err := o.saveIdentity(ownerID, srv.URL, rootPub, chain, devKey, devCert, ""); err != nil {
+		t.Fatal(err)
+	}
+	rv4WaitReachable(t, o, machA.MachineID(), machB.MachineID())
+	return o, machA, machB, proxyB
+}
+
+func rv4WaitReachable(t *testing.T, o *Owner, ids ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, id := range ids {
+		for {
+			if ctx.Err() != nil {
+				t.Fatalf("machine %s not reachable", id)
+			}
+			if _, err := o.dialRemoteSessionMachine(ctx, id); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+func rv4MovedCopy(m *machine.Machine, from string) *sessionv1.Session {
+	list, _ := m.Sessions().Store().ListSessions("", true, 100)
+	for _, s := range list {
+		if s.GetLineage().GetMigratedFromSessionId() == from {
+			return s
+		}
+	}
+	return nil
+}
+
+// R4-1: target commits and its network drops before the reply gets out.
+// Owner must NOT unfreeze the source while outcome is unknown, and once the target
+// reconnects Owner must reconcile and finalize the source with zero lost turns.
+func TestReview4Owner_TargetDropsRightAfterItCommitted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	o, machA, machB, proxyB := rv4Setup(t)
+	sessA, _ := rvStart(t, ctx, o, machA, "write notes.txt first-turn-on-A")
+
+	go func() {
+		for ctx.Err() == nil {
+			if rv4MovedCopy(machB, sessA) != nil {
+				proxyB.cut()
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	_ = o.MigrateSession(ctx, &localv1.MigrateSessionRequest{SourceSessionId: sessA, TargetMachineId: machB.MachineID(), TargetProjectId: "hermesh"},
+		func(p *localv1.MigrateSessionProgress) error {
+			if p.Phase == localv1.MigrationPhase_MIGRATION_PHASE_RESTORING {
+				proxyB.holdUp.Store(true)
+			}
+			return nil
+		})
+
+	copyB := rv4MovedCopy(machB, sessA)
+	if copyB == nil {
+		t.Skip("target did not commit before its link was cut")
+	}
+	if _, recErr := machA.Sessions().Store().SessionMigration(sessA, kstore.MigrationSource); recErr != nil {
+		t.Fatalf("source was unfrozen while target outcome was unknown: %v", recErr)
+	}
+	pmA, err := o.dialRemoteSessionMachine(ctx, machA.MachineID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, sendErr := pmA.Session.DispatchMessage(ctx, &sessionv1.DispatchMessageRequest{
+		CommandId: "after_unknown", SessionId: sessA, Text: "write only-on-A.txt nope",
+	}); sendErr == nil {
+		t.Fatalf("source accepted a new turn while commit outcome was unknown (split brain)")
+	}
+
+	// Target comes back: Owner reconciles and finalizes source automatically.
+	proxyB.restore()
+	rv4WaitReachable(t, o, machB.MachineID())
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		_, _ = o.ListSessions(ctx, &localv1.ListSessionsRequest{})
+		if p, _ := machA.Sessions().Store().Projection(sessA); p.Session.Status == sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED {
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	pa, _ := machA.Sessions().Store().Projection(sessA)
+	pb, _ := machB.Sessions().Store().Projection(copyB.SessionId)
+	if pa.Session.Status != sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED || pa.Session.GetLineage().GetMigratedToSessionId() != copyB.SessionId {
+		t.Fatalf("source did not reconcile to ARCHIVED -> %s: status=%s migrated_to=%q",
+			copyB.SessionId, pa.Session.Status, pa.Session.GetLineage().GetMigratedToSessionId())
+	}
+	if len(pa.Runs) != len(pb.Runs) {
+		t.Fatalf("turn count diverged after reconciliation: A=%d B=%d", len(pa.Runs), len(pb.Runs))
+	}
 }

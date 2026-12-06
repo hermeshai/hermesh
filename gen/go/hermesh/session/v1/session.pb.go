@@ -2998,18 +2998,21 @@ func (x *WorkspaceStrategy) GetWorktreeKept() bool {
 }
 
 type SessionLineage struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	ParentSessionId         string                 `protobuf:"bytes,1,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
-	ForkedFromRunOrdinal    uint32                 `protobuf:"varint,2,opt,name=forked_from_run_ordinal,json=forkedFromRunOrdinal,proto3" json:"forked_from_run_ordinal,omitempty"`
-	Relationship            string                 `protobuf:"bytes,3,opt,name=relationship,proto3" json:"relationship,omitempty"`
-	Controllable            bool                   `protobuf:"varint,4,opt,name=controllable,proto3" json:"controllable,omitempty"`
-	MigratedFromSessionId   string                 `protobuf:"bytes,5,opt,name=migrated_from_session_id,json=migratedFromSessionId,proto3" json:"migrated_from_session_id,omitempty"`
-	MigratedFromMachineId   string                 `protobuf:"bytes,6,opt,name=migrated_from_machine_id,json=migratedFromMachineId,proto3" json:"migrated_from_machine_id,omitempty"`
-	MigratedFromMachineName string                 `protobuf:"bytes,7,opt,name=migrated_from_machine_name,json=migratedFromMachineName,proto3" json:"migrated_from_machine_name,omitempty"`
-	MigratedToSessionId     string                 `protobuf:"bytes,8,opt,name=migrated_to_session_id,json=migratedToSessionId,proto3" json:"migrated_to_session_id,omitempty"`
-	MigratedToMachineId     string                 `protobuf:"bytes,9,opt,name=migrated_to_machine_id,json=migratedToMachineId,proto3" json:"migrated_to_machine_id,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	state                           protoimpl.MessageState `protogen:"open.v1"`
+	ParentSessionId                 string                 `protobuf:"bytes,1,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
+	ForkedFromRunOrdinal            uint32                 `protobuf:"varint,2,opt,name=forked_from_run_ordinal,json=forkedFromRunOrdinal,proto3" json:"forked_from_run_ordinal,omitempty"`
+	Relationship                    string                 `protobuf:"bytes,3,opt,name=relationship,proto3" json:"relationship,omitempty"`
+	Controllable                    bool                   `protobuf:"varint,4,opt,name=controllable,proto3" json:"controllable,omitempty"`
+	MigratedFromSessionId           string                 `protobuf:"bytes,5,opt,name=migrated_from_session_id,json=migratedFromSessionId,proto3" json:"migrated_from_session_id,omitempty"`
+	MigratedFromMachineId           string                 `protobuf:"bytes,6,opt,name=migrated_from_machine_id,json=migratedFromMachineId,proto3" json:"migrated_from_machine_id,omitempty"`
+	MigratedFromMachineName         string                 `protobuf:"bytes,7,opt,name=migrated_from_machine_name,json=migratedFromMachineName,proto3" json:"migrated_from_machine_name,omitempty"`
+	MigratedToSessionId             string                 `protobuf:"bytes,8,opt,name=migrated_to_session_id,json=migratedToSessionId,proto3" json:"migrated_to_session_id,omitempty"`
+	MigratedToMachineId             string                 `protobuf:"bytes,9,opt,name=migrated_to_machine_id,json=migratedToMachineId,proto3" json:"migrated_to_machine_id,omitempty"`
+	PendingMigrationId              string                 `protobuf:"bytes,10,opt,name=pending_migration_id,json=pendingMigrationId,proto3" json:"pending_migration_id,omitempty"`
+	PendingMigrationTargetMachineId string                 `protobuf:"bytes,11,opt,name=pending_migration_target_machine_id,json=pendingMigrationTargetMachineId,proto3" json:"pending_migration_target_machine_id,omitempty"`
+	PendingMigrationOutcomeUnknown  bool                   `protobuf:"varint,12,opt,name=pending_migration_outcome_unknown,json=pendingMigrationOutcomeUnknown,proto3" json:"pending_migration_outcome_unknown,omitempty"`
+	unknownFields                   protoimpl.UnknownFields
+	sizeCache                       protoimpl.SizeCache
 }
 
 func (x *SessionLineage) Reset() {
@@ -3103,6 +3106,27 @@ func (x *SessionLineage) GetMigratedToMachineId() string {
 		return x.MigratedToMachineId
 	}
 	return ""
+}
+
+func (x *SessionLineage) GetPendingMigrationId() string {
+	if x != nil {
+		return x.PendingMigrationId
+	}
+	return ""
+}
+
+func (x *SessionLineage) GetPendingMigrationTargetMachineId() string {
+	if x != nil {
+		return x.PendingMigrationTargetMachineId
+	}
+	return ""
+}
+
+func (x *SessionLineage) GetPendingMigrationOutcomeUnknown() bool {
+	if x != nil {
+		return x.PendingMigrationOutcomeUnknown
+	}
+	return false
 }
 
 type ContextWindowUsage struct {
@@ -13392,9 +13416,12 @@ type PrepareMigrationSnapshotRequest struct {
 	DryRun bool `protobuf:"varint,4,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
 	// Commits the target already has (PrepareMigrationTargetResponse.have_oids): the
 	// real snapshot's bundle leaves out everything reachable from them.
-	HaveOids      []string `protobuf:"bytes,5,rep,name=have_oids,json=haveOids,proto3" json:"have_oids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	HaveOids []string `protobuf:"bytes,5,rep,name=have_oids,json=haveOids,proto3" json:"have_oids,omitempty"`
+	// Target environment receiving this migration (recorded so any Owner device can
+	// reconcile an outcome-unknown migration).
+	TargetMachineId string `protobuf:"bytes,6,opt,name=target_machine_id,json=targetMachineId,proto3" json:"target_machine_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *PrepareMigrationSnapshotRequest) Reset() {
@@ -13460,6 +13487,13 @@ func (x *PrepareMigrationSnapshotRequest) GetHaveOids() []string {
 		return x.HaveOids
 	}
 	return nil
+}
+
+func (x *PrepareMigrationSnapshotRequest) GetTargetMachineId() string {
+	if x != nil {
+		return x.TargetMachineId
+	}
+	return ""
 }
 
 type PrepareMigrationSnapshotResponse struct {
@@ -14187,8 +14221,10 @@ type MigrationSessionEnvelope struct {
 	SkippedLargeFiles   []string               `protobuf:"bytes,14,rep,name=skipped_large_files,json=skippedLargeFiles,proto3" json:"skipped_large_files,omitempty"`
 	Session             *Session               `protobuf:"bytes,15,opt,name=session,proto3" json:"session,omitempty"`
 	AllowRuleKeys       []string               `protobuf:"bytes,16,rep,name=allow_rule_keys,json=allowRuleKeys,proto3" json:"allow_rule_keys,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Upstream tracking ref of the source branch (e.g. "origin/hermesh/s_..."), if pushed.
+	Upstream      string `protobuf:"bytes,17,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MigrationSessionEnvelope) Reset() {
@@ -14331,6 +14367,13 @@ func (x *MigrationSessionEnvelope) GetAllowRuleKeys() []string {
 		return x.AllowRuleKeys
 	}
 	return nil
+}
+
+func (x *MigrationSessionEnvelope) GetUpstream() string {
+	if x != nil {
+		return x.Upstream
+	}
+	return ""
 }
 
 // A bounded slice of the session's records; ExportSessionRecords sends as many as it takes.
@@ -14650,8 +14693,11 @@ type FinalizeSessionMigrationRequest struct {
 	SessionId           string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	MigratedToSessionId string                 `protobuf:"bytes,3,opt,name=migrated_to_session_id,json=migratedToSessionId,proto3" json:"migrated_to_session_id,omitempty"`
 	MigratedToMachineId string                 `protobuf:"bytes,4,opt,name=migrated_to_machine_id,json=migratedToMachineId,proto3" json:"migrated_to_machine_id,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// When > 0 and no source migration record remains, Finalize refuses to archive
+	// if the source has more runs than this (detects split-brain divergence).
+	ExpectedRunCount uint32 `protobuf:"varint,5,opt,name=expected_run_count,json=expectedRunCount,proto3" json:"expected_run_count,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *FinalizeSessionMigrationRequest) Reset() {
@@ -14710,6 +14756,13 @@ func (x *FinalizeSessionMigrationRequest) GetMigratedToMachineId() string {
 		return x.MigratedToMachineId
 	}
 	return ""
+}
+
+func (x *FinalizeSessionMigrationRequest) GetExpectedRunCount() uint32 {
+	if x != nil {
+		return x.ExpectedRunCount
+	}
+	return 0
 }
 
 type FinalizeSessionMigrationResponse struct {
@@ -15180,7 +15233,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\vfrom_remote\x18\x05 \x01(\bR\n" +
 	"fromRemote\x126\n" +
 	"\x17archive_cleanup_pending\x18\x06 \x01(\bR\x15archiveCleanupPending\x12#\n" +
-	"\rworktree_kept\x18\a \x01(\bR\fworktreeKept\"\xd4\x03\n" +
+	"\rworktree_kept\x18\a \x01(\bR\fworktreeKept\"\x9f\x05\n" +
 	"\x0eSessionLineage\x12*\n" +
 	"\x11parent_session_id\x18\x01 \x01(\tR\x0fparentSessionId\x125\n" +
 	"\x17forked_from_run_ordinal\x18\x02 \x01(\rR\x14forkedFromRunOrdinal\x12\"\n" +
@@ -15190,7 +15243,11 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x18migrated_from_machine_id\x18\x06 \x01(\tR\x15migratedFromMachineId\x12;\n" +
 	"\x1amigrated_from_machine_name\x18\a \x01(\tR\x17migratedFromMachineName\x123\n" +
 	"\x16migrated_to_session_id\x18\b \x01(\tR\x13migratedToSessionId\x123\n" +
-	"\x16migrated_to_machine_id\x18\t \x01(\tR\x13migratedToMachineId\"\xea\x01\n" +
+	"\x16migrated_to_machine_id\x18\t \x01(\tR\x13migratedToMachineId\x120\n" +
+	"\x14pending_migration_id\x18\n" +
+	" \x01(\tR\x12pendingMigrationId\x12L\n" +
+	"#pending_migration_target_machine_id\x18\v \x01(\tR\x1fpendingMigrationTargetMachineId\x12I\n" +
+	"!pending_migration_outcome_unknown\x18\f \x01(\bR\x1ependingMigrationOutcomeUnknown\"\xea\x01\n" +
 	"\x12ContextWindowUsage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x04R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x04R\foutputTokens\x12*\n" +
@@ -16267,14 +16324,15 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
 	"\tmime_type\x18\x03 \x01(\tR\bmimeType\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x04 \x01(\x04R\tsizeBytes\"\xbe\x01\n" +
+	"size_bytes\x18\x04 \x01(\x04R\tsizeBytes\"\xea\x01\n" +
 	"\x1fPrepareMigrationSnapshotRequest\x12!\n" +
 	"\fmigration_id\x18\x01 \x01(\tR\vmigrationId\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12#\n" +
 	"\rexclude_paths\x18\x03 \x03(\tR\fexcludePaths\x12\x17\n" +
 	"\adry_run\x18\x04 \x01(\bR\x06dryRun\x12\x1b\n" +
-	"\thave_oids\x18\x05 \x03(\tR\bhaveOids\"\xa9\b\n" +
+	"\thave_oids\x18\x05 \x03(\tR\bhaveOids\x12*\n" +
+	"\x11target_machine_id\x18\x06 \x01(\tR\x0ftargetMachineId\"\xa9\b\n" +
 	" PrepareMigrationSnapshotResponse\x12K\n" +
 	"\fsession_kind\x18\x01 \x01(\x0e2(.hermesh.session.v1.MigrationSessionKindR\vsessionKind\x12\x1d\n" +
 	"\n" +
@@ -16347,7 +16405,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12!\n" +
 	"\fblob_sha256s\x18\x03 \x03(\tR\vblobSha256s\x12.\n" +
 	"\x13include_scratch_tar\x18\x04 \x01(\bR\x11includeScratchTar\x12#\n" +
-	"\rexclude_paths\x18\x05 \x03(\tR\fexcludePaths\"\xe1\x05\n" +
+	"\rexclude_paths\x18\x05 \x03(\tR\fexcludePaths\"\xfd\x05\n" +
 	"\x18MigrationSessionEnvelope\x12!\n" +
 	"\fmigration_id\x18\x01 \x01(\tR\vmigrationId\x12K\n" +
 	"\fsession_kind\x18\x02 \x01(\x0e2(.hermesh.session.v1.MigrationSessionKindR\vsessionKind\x12*\n" +
@@ -16366,7 +16424,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x15skipped_ignored_files\x18\r \x03(\tR\x13skippedIgnoredFiles\x12.\n" +
 	"\x13skipped_large_files\x18\x0e \x03(\tR\x11skippedLargeFiles\x125\n" +
 	"\asession\x18\x0f \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\x12&\n" +
-	"\x0fallow_rule_keys\x18\x10 \x03(\tR\rallowRuleKeys\"\x88\x02\n" +
+	"\x0fallow_rule_keys\x18\x10 \x03(\tR\rallowRuleKeys\x12\x1a\n" +
+	"\bupstream\x18\x11 \x01(\tR\bupstream\"\x88\x02\n" +
 	"\x14MigrationRecordBatch\x12+\n" +
 	"\x04runs\x18\x01 \x03(\v2\x17.hermesh.session.v1.RunR\x04runs\x122\n" +
 	"\x05items\x18\x02 \x03(\v2\x1c.hermesh.session.v1.TurnItemR\x05items\x12@\n" +
@@ -16387,13 +16446,14 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\arecords\x18\x04 \x01(\v2(.hermesh.session.v1.MigrationRecordBatchH\x00R\arecordsB\t\n" +
 	"\apayload\"W\n" +
 	"\x1eCommitSessionMigrationResponse\x125\n" +
-	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\"\xcd\x01\n" +
+	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\"\xfb\x01\n" +
 	"\x1fFinalizeSessionMigrationRequest\x12!\n" +
 	"\fmigration_id\x18\x01 \x01(\tR\vmigrationId\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x123\n" +
 	"\x16migrated_to_session_id\x18\x03 \x01(\tR\x13migratedToSessionId\x123\n" +
-	"\x16migrated_to_machine_id\x18\x04 \x01(\tR\x13migratedToMachineId\"\"\n" +
+	"\x16migrated_to_machine_id\x18\x04 \x01(\tR\x13migratedToMachineId\x12,\n" +
+	"\x12expected_run_count\x18\x05 \x01(\rR\x10expectedRunCount\"\"\n" +
 	" FinalizeSessionMigrationResponse\"`\n" +
 	"\x1cAbortSessionMigrationRequest\x12!\n" +
 	"\fmigration_id\x18\x01 \x01(\tR\vmigrationId\x12\x1d\n" +

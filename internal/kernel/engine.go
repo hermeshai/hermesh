@@ -11053,6 +11053,7 @@ func (e *Engine) GetSession(_ context.Context, p *Principal, sessionID string) (
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 	}
 	normalizeLegacyQuotaItems(proj)
+	e.annotatePendingMigration(proj.Session)
 	for _, ps := range proj.ProviderSessions {
 		ps.ProcessAlive = e.sup.Get(ps.ProviderSessionId) != nil
 	}
@@ -11590,6 +11591,7 @@ func (e *Engine) ListSessions(_ context.Context, p *Principal, req *sessionv1.Li
 		}
 		out = slim
 	}
+	e.annotatePendingMigrations(out)
 	return &sessionv1.ListSessionsResponse{Sessions: out, Next: next}, nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -475,52 +476,230 @@ func shallowCommits(ctx context.Context, dir string) []string {
 
 // MigrationBaseCandidates lists commits the target may already have, for it to say
 // which it does (HaveCommits): HEAD's first-parent ancestry (the newest 32, then every
-// 2^k-th and the oldest), the other parents of recent merges along that line, recent
+// 2^k-th and the oldest), first-parent samples of recent merge other-parents and recent
 // remote-tracking branch tips, and a shallow clone's boundary commits.
 func MigrationBaseCandidates(ctx context.Context, workdir string) []string {
 	var out []string
 	seen := map[string]bool{}
-	add := func(oid string) {
+	add := func(oid string) bool {
 		if isOID(oid) && !seen[oid] {
 			seen[oid] = true
 			out = append(out, oid)
+			return true
 		}
+		return false
 	}
-	if revs, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "rev-list", "--first-parent", "--max-count=65536", "HEAD"); err == nil {
+	sampleLine := func(tip string, dense, maxCount int, includeOldest bool) {
+		if !isOID(tip) && tip != "HEAD" {
+			return
+		}
+		if tip != "HEAD" && seen[tip] {
+			return
+		}
+		revs, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "rev-list", "--first-parent", fmt.Sprintf("--max-count=%d", maxCount), tip)
+		if err != nil {
+			return
+		}
 		lines := strings.Fields(revs)
 		for i, oid := range lines {
-			if i < 32 || i&(i-1) == 0 {
+			if i > 0 && seen[oid] {
+				break
+			}
+			if i < dense || i&(i-1) == 0 {
 				add(oid)
 			}
 		}
-		if len(lines) > 0 {
+		if includeOldest && len(lines) > 0 {
 			add(lines[len(lines)-1])
 		}
 	}
+
+	sampleLine("HEAD", 32, 65536, true)
+
 	// Non-first parents of recent merges along HEAD's first-parent line
-	// (e.g. a feature branch that merged origin/main).
-	if parents, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "rev-list", "--first-parent", "--merges", "--max-count=64", "--format=%P", "HEAD"); err == nil {
+	// (e.g. a feature branch that merged origin/main), sampled along their own
+	// first-parent ancestry so a target slightly behind main still matches.
+	if parents, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "rev-list", "--first-parent", "--merges", "--max-count=16", "--format=%P", "HEAD"); err == nil {
 		for line := range strings.SplitSeq(parents, "\n") {
 			if strings.HasPrefix(line, "commit ") {
 				continue
 			}
 			fields := strings.Fields(line)
 			for i := 1; i < len(fields); i++ {
-				add(fields[i])
+				sampleLine(fields[i], 16, 4096, false)
 			}
 		}
 	}
-	// Recent remote-tracking branch tips: anything already on a shared remote that
-	// the target has fetched does not need to travel again.
-	if tips, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "for-each-ref", "--sort=-committerdate", "--count=64", "--format=%(objectname)", "refs/remotes/"); err == nil {
+	// Recent remote-tracking branch tips and their recent first-parent ancestry.
+	if tips, err := runGitTimeout(ctx, migrationGitTimeout, workdir, nil, "for-each-ref", "--sort=-committerdate", "--count=16", "--format=%(objectname)", "refs/remotes/"); err == nil {
 		for _, oid := range strings.Fields(tips) {
-			add(oid)
+			sampleLine(oid, 16, 4096, false)
 		}
 	}
 	for _, oid := range shallowCommits(ctx, workdir) {
 		add(oid)
 	}
 	return out
+}
+
+func pathMatchesExcluded(p string, excluded []string) bool {
+	if p == "" || len(excluded) == 0 {
+		return false
+	}
+	for _, ex := range excluded {
+		if p == ex || strings.HasPrefix(p, ex+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func checkpointOrdinal(ref string) int {
+	if idx := strings.LastIndex(ref, "/"); idx >= 0 {
+		if n, err := strconv.Atoi(ref[idx+1:]); err == nil {
+			return n
+		}
+	}
+	return -1
+}
+
+// FilterMigrationCheckpoints returns the subset of cpRefs that are safe and within budget
+// to include in the migration bundle alongside snapRef:
+//   - any checkpoint that introduces a blob at an excluded path (not already in snapRef/haves)
+//     is dropped so skipped files never travel via older checkpoints;
+//   - any checkpoint that adds more than perRefMaxBytes of extra blobs (e.g. large artifacts
+//     that were deleted before migration), or pushes total extra checkpoint bytes over
+//     totalMaxBytes, is dropped (newest checkpoints are prioritized).
+func FilterMigrationCheckpoints(ctx context.Context, repoPath, snapRef string, cpRefs, haves, excludePaths []string, perRefMaxBytes, totalMaxBytes uint64) []string {
+	if len(cpRefs) == 0 {
+		return nil
+	}
+	excluded := cleanExcludes(excludePaths)
+	baseNots := []string{"^" + snapRef}
+	for _, h := range HaveCommits(ctx, repoPath, haves) {
+		baseNots = append(baseNots, "^"+h)
+	}
+
+	// Process newest checkpoints first so recent rollback points take priority.
+	ordered := append([]string(nil), cpRefs...)
+	sort.Slice(ordered, func(i, j int) bool {
+		return checkpointOrdinal(ordered[i]) > checkpointOrdinal(ordered[j])
+	})
+
+	var kept []string
+	var totalExtra uint64
+	for _, cpRef := range ordered {
+		args := append([]string{"rev-list", "--objects", cpRef}, baseNots...)
+		out, err := runGitTimeout(ctx, migrationGitTimeout, repoPath, nil, args...)
+		if err != nil {
+			continue
+		}
+		var oids strings.Builder
+		hasExcluded := false
+		for line := range strings.SplitSeq(out, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			oid, path, _ := strings.Cut(line, " ")
+			if pathMatchesExcluded(path, excluded) {
+				hasExcluded = true
+				break
+			}
+			if isOID(oid) {
+				oids.WriteString(oid)
+				oids.WriteByte('\n')
+			}
+		}
+		if hasExcluded {
+			continue
+		}
+		var extra uint64
+		if oids.Len() > 0 {
+			sizesOut, sErr := runGitWithStdin(ctx, repoPath, nil, oids.String(), "cat-file", "--batch-check=%(objecttype) %(objectsize)")
+			if sErr != nil {
+				continue
+			}
+			for line := range strings.SplitSeq(sizesOut, "\n") {
+				typ, szStr, ok := strings.Cut(strings.TrimSpace(line), " ")
+				if !ok || typ != "blob" {
+					continue
+				}
+				if sz, pErr := strconv.ParseUint(szStr, 10, 64); pErr == nil {
+					extra += sz
+				}
+			}
+		}
+		if (perRefMaxBytes > 0 && extra > perRefMaxBytes) || (totalMaxBytes > 0 && totalExtra+extra > totalMaxBytes) {
+			continue
+		}
+		kept = append(kept, cpRef)
+		totalExtra += extra
+		baseNots = append(baseNots, "^"+cpRef)
+	}
+	sort.Slice(kept, func(i, j int) bool {
+		return checkpointOrdinal(kept[i]) < checkpointOrdinal(kept[j])
+	})
+	return kept
+}
+
+// IsIgnoredUntrackedPath reports whether relPath is untracked in workdir's git index
+// AND matched by git's ignore rules (e.g. .gitignore).
+func IsIgnoredUntrackedPath(ctx context.Context, workdir, relPath string) bool {
+	if workdir == "" || relPath == "" {
+		return false
+	}
+	slash := filepath.ToSlash(relPath)
+	if _, err := runGit(ctx, workdir, nil, "ls-files", "--error-unmatch", "--", ":(literal)"+slash); err == nil {
+		return false // tracked in git index
+	}
+	// git check-ignore takes plain paths (not pathspec magic like :(literal)).
+	_, err := runGit(ctx, workdir, nil, "check-ignore", "-q", "--", slash)
+	return err == nil
+}
+
+// BranchUpstream returns the upstream remote-tracking ref (e.g. "origin/hermesh/s_123")
+// configured for branch in workdir, or "" if none is configured.
+func BranchUpstream(ctx context.Context, workdir, branch string) string {
+	if workdir == "" || strings.TrimSpace(branch) == "" {
+		return ""
+	}
+	remote, err := runGit(ctx, workdir, nil, "config", "--get", "branch."+branch+".remote")
+	if err != nil {
+		return ""
+	}
+	mergeRef, err := runGit(ctx, workdir, nil, "config", "--get", "branch."+branch+".merge")
+	if err != nil {
+		return ""
+	}
+	remote = strings.TrimSpace(remote)
+	mergeRef = strings.TrimSpace(mergeRef)
+	remoteBranch, ok := strings.CutPrefix(mergeRef, "refs/heads/")
+	if !ok || remote == "" || remoteBranch == "" {
+		return ""
+	}
+	return remote + "/" + remoteBranch
+}
+
+// SetBranchUpstream configures branch in repoPath/wtPath to track upstream
+// (formatted as "<remote>/<remoteBranch>"). It does a short best-effort fetch of
+// the remote-tracking ref if missing so @{u} resolves immediately when online.
+func SetBranchUpstream(ctx context.Context, repoPath, wtPath, branch, upstream string) {
+	remote, remoteBranch, ok := strings.Cut(strings.TrimSpace(upstream), "/")
+	if !ok || remote == "" || remoteBranch == "" || strings.TrimSpace(branch) == "" {
+		return
+	}
+	// Only configure if this remote exists in the target repository.
+	if _, err := runGit(ctx, repoPath, nil, "remote", "get-url", remote); err != nil {
+		return
+	}
+	trackingRef := "refs/remotes/" + remote + "/" + remoteBranch
+	if _, err := runGit(ctx, repoPath, nil, "rev-parse", "--verify", "--quiet", trackingRef); err != nil {
+		// Best-effort short fetch so @{u} resolves immediately if the remote is reachable.
+		_, _ = runGitTimeout(ctx, 15*time.Second, repoPath, nil, "fetch", "--quiet", remote, "refs/heads/"+remoteBranch+":"+trackingRef)
+	}
+	_, _ = runGit(ctx, wtPath, nil, "config", "branch."+branch+".remote", remote)
+	_, _ = runGit(ctx, wtPath, nil, "config", "branch."+branch+".merge", "refs/heads/"+remoteBranch)
 }
 
 // HaveCommits returns the candidates that are commits in repoPath.

@@ -394,3 +394,47 @@ func TestReview2_BranchThatMergedMainSendsMainAgain(t *testing.T) {
 		t.Errorf("bundle is %d bytes although target has main's tip (haves=%d of %d)", n, len(haves), len(cands))
 	}
 }
+
+// R4-4: the session's branch merged main, and the target last fetched one small commit
+// earlier (so it already has main's 4 MiB commit, just not main's newest tip).
+func TestReview4_MergedMainNewerThanTheTargetHas(t *testing.T) {
+	ctx := context.Background()
+	src, dst := setupOriginAndClones(t)
+	origin := rvGit(t, src, "remote", "get-url", "origin")
+	commit := func(dir, msg string) {
+		rvGit(t, dir, "add", "-A")
+		rvGit(t, dir, "-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "-m", msg)
+	}
+	rvGit(t, src, "checkout", "-q", "-b", "feature")
+	_ = os.WriteFile(filepath.Join(src, "feature.txt"), []byte("f1\n"), 0o644)
+	commit(src, "feature work")
+
+	other := filepath.Join(t.TempDir(), "other")
+	rvGit(t, t.TempDir(), "clone", "-q", origin, other)
+	rvRandFile(t, filepath.Join(other, "assets.bin"), 4<<20)
+	commit(other, "main: 4 MiB of assets")
+	rvGit(t, other, "push", "-q", "origin", "HEAD")
+	mainBranch := rvGit(t, other, "branch", "--show-current")
+	rvGit(t, dst, "pull", "-q", "origin", mainBranch)
+	_ = os.WriteFile(filepath.Join(other, "typo.txt"), []byte("one more small commit\n"), 0o644)
+	commit(other, "main: a typo fix")
+	rvGit(t, other, "push", "-q", "origin", "HEAD")
+
+	rvGit(t, src, "fetch", "-q", "origin")
+	rvGit(t, src, "-c", "user.name=x", "-c", "user.email=x@example.com", "merge", "-q", "--no-edit", "origin/"+mainBranch)
+	_ = os.WriteFile(filepath.Join(src, "wip.txt"), []byte("24 bytes of real change\n"), 0o644)
+
+	cands := MigrationBaseCandidates(ctx, src)
+	haves := HaveCommits(ctx, dst, cands)
+	snap, err := CreateMigrationSnapshot(ctx, src, "mig_r4", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := CreateMigrationBundle(ctx, src, filepath.Join(t.TempDir(), "b.bundle"), []string{snap.SnapshotRef}, haves)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n > 1<<20 {
+		t.Errorf("bundle is %d bytes although target has the 4 MiB commit (haves=%d of %d)", n, len(haves), len(cands))
+	}
+}

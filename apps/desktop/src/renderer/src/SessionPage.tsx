@@ -91,7 +91,7 @@ import { errorText, useStore, type RewindTurnChoice } from "./store";
 import { importAgent, importsFrom, useImportables, waiting } from "./importJobs";
 import { Background, BackgroundLine, openBackground } from "./session/Background";
 import { ChatFrame, Failed, PromptNote, QuoteShow, Row, Stale, Unread, UserBubble, rowHeights, rowsOf, type ChatRow } from "./session/Chat";
-import { MigrationBanner } from "./session/MigrationBanner";
+import { MigrationBanner, PendingMigrationBanner } from "./session/MigrationBanner";
 import { addQuote, flashWords, MarkedWords, QuotesTray, SelectionPill, sendsAlone, type Quote } from "./quoting";
 import type { VirtualRows } from "./session/useVirtualRows";
 import { keepAttachmentBlob } from "./session/attachments";
@@ -2489,6 +2489,12 @@ export function SessionPage() {
 
   const activeMigration = activeSessionId ? st.migrations[activeSessionId] : undefined;
   const isMigratingNow = isMigrationActivePhase(activeMigration?.phase);
+  const [abandoningMove, setAbandoningMove] = useState(false);
+  const pendingMigId = currentSession?.lineage?.pendingMigrationId || "";
+  const pendingMigTargetId = currentSession?.lineage?.pendingMigrationTargetMachineId || "";
+  const pendingMigTargetName =
+    st.machines.find((m) => m.machineId === pendingMigTargetId)?.machineName ||
+    pendingMigTargetId;
 
   return (
     <div className={`spage ${filesOpen || background ? "bgopen" : ""}`}>
@@ -2512,6 +2518,18 @@ export function SessionPage() {
               });
             }}
             onDismiss={() => st.dismissMigration(activeSessionId!)}
+          />
+        )}
+        {!activeMigration && pendingMigId && currentSession && (
+          <PendingMigrationBanner
+            targetMachineName={pendingMigTargetName}
+            busy={abandoningMove}
+            onAbandon={() => {
+              setAbandoningMove(true);
+              void st.abortPendingMigration(currentSession.sessionId, pendingMigId)
+                .catch((e) => st.show(errorText(e)))
+                .finally(() => setAbandoningMove(false));
+            }}
           />
         )}
         {!activeSessionId && starting ? (

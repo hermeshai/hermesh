@@ -380,6 +380,9 @@ message SessionLineage {
   string migrated_from_machine_name = 7;
   string migrated_to_session_id = 8;
   string migrated_to_machine_id = 9;
+  string pending_migration_id = 10;
+  string pending_migration_target_machine_id = 11;
+  bool pending_migration_outcome_unknown = 12;
 }
 
 message ContextWindowUsage {
@@ -1813,6 +1816,9 @@ message PrepareMigrationSnapshotRequest {
   // Commits the target already has (PrepareMigrationTargetResponse.have_oids): the
   // real snapshot's bundle leaves out everything reachable from them.
   repeated string have_oids = 5;
+  // Target environment receiving this migration (recorded so any Owner device can
+  // reconcile an outcome-unknown migration).
+  string target_machine_id = 6;
 }
 
 message PrepareMigrationSnapshotResponse {
@@ -1916,6 +1922,8 @@ message MigrationSessionEnvelope {
   repeated string skipped_large_files = 14;
   Session session = 15;
   repeated string allow_rule_keys = 16;
+  // Upstream tracking ref of the source branch (e.g. "origin/hermesh/s_..."), if pushed.
+  string upstream = 17;
 }
 
 // A bounded slice of the session's records; ExportSessionRecords sends as many as it takes.
@@ -1953,6 +1961,9 @@ message FinalizeSessionMigrationRequest {
   string session_id = 2;
   string migrated_to_session_id = 3;
   string migrated_to_machine_id = 4;
+  // When > 0 and no source migration record remains, Finalize refuses to archive
+  // if the source has more runs than this (detects split-brain divergence).
+  uint32 expected_run_count = 5;
 }
 
 message FinalizeSessionMigrationResponse {}

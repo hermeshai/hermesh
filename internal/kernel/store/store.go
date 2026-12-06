@@ -236,14 +236,19 @@ type MigrationRecord struct {
 	BundleBytes    uint64   `json:"bundle_bytes,omitempty"`
 	BundleSHA256   string   `json:"bundle_sha256,omitempty"`
 
-	TargetProjectID   string `json:"target_project_id,omitempty"`
-	SourceSessionID   string `json:"source_session_id,omitempty"`
-	PreferredBranch   string `json:"preferred_branch,omitempty"`
-	CaseInsensitiveFS bool   `json:"case_insensitive_fs,omitempty"`
-	Fetched           bool   `json:"fetched,omitempty"`
-	OutcomeUnknown    bool   `json:"outcome_unknown,omitempty"`
-	RestoredWorktree  string `json:"restored_worktree,omitempty"`
-	CreatedBranch     string `json:"created_branch,omitempty"`
+	TargetProjectID     string   `json:"target_project_id,omitempty"`
+	TargetMachineID     string   `json:"target_machine_id,omitempty"`
+	SourceSessionID     string   `json:"source_session_id,omitempty"`
+	PreferredBranch     string   `json:"preferred_branch,omitempty"`
+	Upstream            string   `json:"upstream,omitempty"`
+	SkippedIgnoredFiles []string `json:"skipped_ignored_files,omitempty"`
+	CaseInsensitiveFS   bool     `json:"case_insensitive_fs,omitempty"`
+	BundleSent          bool     `json:"bundle_sent,omitempty"`
+	Exported            bool     `json:"exported,omitempty"`
+	Fetched             bool     `json:"fetched,omitempty"`
+	OutcomeUnknown      bool     `json:"outcome_unknown,omitempty"`
+	RestoredWorktree    string   `json:"restored_worktree,omitempty"`
+	CreatedBranch       string   `json:"created_branch,omitempty"`
 }
 
 func (tx *Tx) PutMigration(r *MigrationRecord) error {
@@ -257,6 +262,38 @@ func (tx *Tx) PutMigration(r *MigrationRecord) error {
 		r.MigrationID, int(r.Role), r.SessionID, r.ExpiresAt.UnixMilli(), b,
 	)
 	return err
+}
+
+// TouchMigration pushes expires_at forward only if the record still exists, so a
+// concurrent AbortSessionMigration cannot be undone by an in-flight renewal.
+func (tx *Tx) TouchMigration(migrationID string, role MigrationRole, expiresAt time.Time) (bool, error) {
+	res, err := tx.tx.Exec(
+		`UPDATE session_migrations SET expires_at = ? WHERE migration_id = ? AND role = ?`,
+		expiresAt.UnixMilli(), migrationID, int(role),
+	)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// UpdateMigration updates an existing migration record without re-inserting one
+// that was already deleted by a concurrent Abort or Finalize.
+func (tx *Tx) UpdateMigration(r *MigrationRecord) (bool, error) {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return false, err
+	}
+	res, err := tx.tx.Exec(
+		`UPDATE session_migrations SET session_id = ?, expires_at = ?, payload = ? WHERE migration_id = ? AND role = ?`,
+		r.SessionID, r.ExpiresAt.UnixMilli(), b, r.MigrationID, int(r.Role),
+	)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 func (tx *Tx) DeleteMigration(migrationID string, role MigrationRole) error {

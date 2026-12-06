@@ -119,10 +119,12 @@ type Owner struct {
 	localCancel context.CancelFunc
 	localDone   chan struct{} // closed once the local machine stopped and closed
 
-	migMu      sync.Mutex
-	migCancels map[string]context.CancelFunc // migration_id -> cancel func
-	migHealed  map[string]bool               // old_session_id -> proxy finalize in-flight or done
-	runCtx     context.Context
+	migMu          sync.Mutex
+	migCancels     map[string]context.CancelFunc // migration_id -> cancel func
+	migHealed      map[string]bool               // old_session_id -> proxy finalize in-flight or done
+	migUnknown     map[string]bool               // migration_id -> commit outcome unknown locally
+	migReconciling map[string]bool               // migration_id -> reconcile goroutine in-flight
+	runCtx         context.Context
 
 	// erasing: the erase this device started, until FinishErase (erase.go).
 	erasing *eraseRun
@@ -3706,6 +3708,7 @@ func (o *Owner) ListSessions(ctx context.Context, req *localv1.ListSessionsReque
 	if len(heals) > 0 {
 		o.healDanglingMigrations(heals)
 	}
+	o.reconcilePendingMigrations(out.Sessions)
 	if req.Limit > 0 {
 		out.Sessions, out.Next = onePage(out.Sessions, int(req.Limit), req.Before, more)
 	} else {

@@ -47,7 +47,7 @@
 | D1 | **双向对称协议**（`环境 A ↔ 环境 B`），不区分「上传云端」与「拉回本地」 | 用户工作流天然双向：出门推云端、回家拉回 Mac；对称模型让前端与内核代码量减半 |
 | D2 | **默认语义为 Move（单会话接力）**；Fork 语义仅通过菜单或后续 `Option + 拖拽` 提供 | 符合 OS 拖拽直觉，避免双向来回切换几次后侧栏堆满同名“双胞胎”会话 |
 | D3 | **目标机生成新 `session_id`，源会话成为归档会话并指向新会话** | `internal/kernel/engine.go` 的 `OwnsSession()` 通过 `s_<8位machine_id前缀>_<ulid>` 路由所有请求；换新 ID + 完整导入历史 + `SessionLineage` 互指（`migrated_from_*` / `migrated_to_*`）。run、checkpoint、runtime request 在目标机上也换新 id（它们的主键是全局的，A→B→A 往返时不能撞上自己）。源会话不隐藏、不打墓碑：目标副本有问题时用户可以取消归档作为退路 |
-| D4 | **源环境旧 worktree 保留 24 小时，之后按归档清理释放** | 被跳过的大文件与 `.env` 等忽略文件留在这里，目标机在此期间可按需补同步；24 小时后走归档会话的正常清理（重启后同样按 24 小时计） |
+| D4 | **源环境旧 worktree 按情况保留或 24 小时后释放** | 若迁移时存在未随行的大文件或 `.env` 等忽略文件，源 worktree 设为 `worktree_kept` 保留不自动删除（可在储存空间中手动释放）；无残留文件时 24 小时后走归档会话的正常清理（重启后同样按 24 小时计） |
 | D5 | **未配置同源项目视为不可投放**（与离线同级处理） | 仅 clone 裸仓库往往无法直接构建运行；把「同源项目已存在」作为前置条件可大幅收敛异常分支，保持全绿直达体验 |
 | D6 | **同源项目优先按 Git 仓库指纹匹配**（归一化 `origin` remote URL + 根 commit SHA），而非仅比对 `project_id` | 避免 Mac 上叫 `hermesh`、云端叫 `hermesh-dev` 认不出，或同名不同仓库误迁；V1 仅支持 Git 仓库项目会话，无项目（Scratch）会话因共享目录暂不支持迁移 |
 | D7 | **全绿即松手直达，仅半绿（带 `…`）弹极简 Resolver Sheet** | 遵循 macOS Direct Manipulation 原则：零风险全绿不打断心流，靠 140ms 跨组视觉防抖防误触、靠传输中可取消和队列续发兜底；只有真正需要拍板（换 Agent / Running 处理 / 大体积确认）时才问 1 个问题 |
@@ -307,9 +307,12 @@ sequenceDiagram
 ### 4.6 Owner 端零落盘流式管道、落盘状态机与故障自愈
 
 - **两端落盘状态机（`session_migrations` 表，Store v3）**：
-  - 源端与目标端各自在 SQLite 落盘一条迁移记录（`migration_id, role, session_id, expires_at, payload`），每一步推进以及流式传输过程中按进度（每 4 MiB 或每分钟）续期 30 分钟，且进程内正在传输的记录不会被清理器误杀；
-  - 源端记录从真实快照起即生效并**冻结源会话**：`DispatchMessage`、`DeliverMessage`、`UpdateSession`、`RollbackCheckpoint`、`ManageQueue` 均会拒绝修改；即使进程重启，冻结状态依然有效；
-  - 启动时及每分钟运行一次过期清理：超时未推进的目标端记录会删除临时 migrate ref、新会话 checkpoint refs、未完成 bundle，以及在事务提交前崩溃残留的 worktree 与新建分支；源端记录超时不自行解冻，而是标记 `outcome_unknown` 保持冻结直至 Owner 明确 Finalize 或 Abort。
+  - 源端与目标端各自在 SQLite 落盘一条迁移记录（`migration_id, role, session_id, expires_at, payload`），流式传输过程中通过条件 `UPDATE`（仅在记录仍存在时续期，避免与并发 Abort 竞态复活记录）按进度每 4 MiB 或每分钟续期 30 分钟，且进程内正在传输的记录不会被清理器误杀；
+  - 源端记录从真实快照起即生效并**冻结源会话**（同时在 `Session.Lineage.pending_migration_*` 上向客户端与 Owner 暴露待决状态）：`DispatchMessage`、`DeliverMessage`、`UpdateSession`、`RollbackCheckpoint`、`ManageQueue` 均会拒绝修改；即使进程重启，冻结状态依然有效；
+  - 启动时及每分钟运行一次过期清理，同时清理 `migrations/` 目录中不被任何活跃记录引用的崩溃残留文件：
+    - 目标端超时自动回滚（删除临时 migrate ref、新会话 checkpoint refs、未完成 bundle，以及事务提交前崩溃残留的 worktree 与新建分支）；
+    - 源端在 `ExportSessionRecords` 之前超时（目标绝不可能已提交）会自动回滚解冻，避免发起端消失导致永久锁死；一旦开始导出记录，超时不再自行解冻，而是标为 `outcome_unknown` 保持冻结，由任何在线 Owner 在 `ListSessions` 时向目标端 `AbortSessionMigration` 对账决定 Finalize 或 Abort，同时桌面端提供“放弃此次迁移”按钮（支持仅凭 `session_id` 中止）。
+  - 一旦进入 `CommitSessionMigration`，若目标端中途断联导致 `AbortSessionMigration` 探测不可达，Owner 不得中止源端（防止双活分叉），保持源端冻结待目标重连后自动对账；无记录自愈 Finalize 亦会比对 `expected_run_count` 防止归档已分叉的源会话。
 - **Owner 端零落盘与有界内存流式传输**：
   - Owner 端（Mac / iPhone）通过 4 槽 × 64 KiB 有界通道透传 `GitSendPack → GitReceivePack` 与 `ExportSessionRecords → CommitSessionMigration`，不落手机闪存；
   - `ExportSessionRecords` 将会话记录按约 1 MiB 切分为多条 `MigrationRecordBatch`，Blob 逐块流式读出；`CommitSessionMigration` 将 Blob 流式写入临时文件并校验 SHA-256 后原子移入 blob store，不整包攒进内存。
@@ -321,7 +324,7 @@ sequenceDiagram
   - `CommitSessionMigration` 以 `migrate:<id>` 记入 `command_receipts` 保证幂等；若提交实际已落盘但响应丢失，Owner 的 `AbortSessionMigration` 探测到目标已提交时会返回 `committed_session_id` 而不回滚，随后继续收尾；目标端也会拒绝为同一个 `source_session_id` 创建第二份活跃副本（`AlreadyExists`）；
   - 若阶段 3 `FinalizeSessionMigration` 恰逢源机掉线，写入 Owner `sessions_outbox`（[sessions.go](../internal/owner/sessions.go)）待源机恢复上线自动补尾；
   - 提交之后的非致命异常（如排队指令派发或队列恢复失败）通过 `MigrateSessionProgress.warning` 告知前端展示提示，不再静默吞错。
-- **安全基线**：所有迁移 RPC 仅限 L1 TLS 1.3 双向认证的 **Owner 设备证书** 调用，外部 Agent Grant 一律 `PermissionDenied`；Relay 全程仅见密文；目标机 `max_runtime_mode` 强制钳制迁入会话的生效权限模式；`SyncMigrationIgnoredFiles` 两端均会解析符号链接，拒绝逃逸工作区的路径。
+- **安全基线**：所有迁移 RPC 仅限 L1 TLS 1.3 双向认证的 **Owner 设备证书** 调用，外部 Agent Grant 一律 `PermissionDenied`；Relay 全程仅见密文；目标机 `max_runtime_mode` 强制钳制迁入会话的生效权限模式；`SyncMigrationIgnoredFiles` 两端解析符号链接拒绝逃逸工作区，Owner 仅转发请求白名单内的路径，目标端进一步校验路径位于本会话迁移分割线记录的 `skipped_ignored_files` 白名单且在目标 worktree 中为未跟踪的 git 忽略文件（`git ls-files` + `git check-ignore`）。
 
 ### 4.7 核心 Proto 定义
 

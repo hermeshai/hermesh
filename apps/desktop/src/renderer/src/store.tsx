@@ -178,6 +178,7 @@ export type Store = Data &
     requestMigrateSession: (session: Session, targetMachineId: string) => void;
     startMigration: (params: StartMigrationParams) => void;
     cancelMigration: (migrationId: string) => Promise<void>;
+    abortPendingMigration: (sessionId: string, migrationId?: string) => Promise<void>;
     dismissMigration: (sessionId: string) => void;
     queueMigrationPrompt: (sessionId: string, text: string) => void;
     setPendingArchived: (ids: readonly string[], archived: boolean | null) => void;
@@ -885,6 +886,14 @@ export function HermeshProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const abortPendingMigration = useCallback(async (sessionId: string, migrationId?: string) => {
+    const res = await sessionApi.abortSessionMigration({ sessionId, migrationId: migrationId || "" });
+    await refresh();
+    if (res.committedSessionId) {
+      select(res.committedSessionId);
+    }
+  }, [refresh, select]);
+
   const store = useMemo<Store>(
     () => ({
       ...data,
@@ -907,6 +916,7 @@ export function HermeshProvider({ children }: { children: ReactNode }) {
       requestMigrateSession,
       startMigration,
       cancelMigration,
+      abortPendingMigration,
       dismissMigration,
       queueMigrationPrompt,
       setPendingArchived,
@@ -914,7 +924,7 @@ export function HermeshProvider({ children }: { children: ReactNode }) {
       inspectSessionsGit,
       setVisibleSessionIds,
     }),
-    [data, sessions, unreadSessions, sessionsLoaded, world.next, world.loadOlder, world.workVersion, ui, width, set, select, refresh, run, show, migrations, requestMigrateSession, startMigration, cancelMigration, dismissMigration, queueMigrationPrompt, setPendingArchived, noteArchiveCleanup, inspectSessionsGit, setVisibleSessionIds],
+    [data, sessions, unreadSessions, sessionsLoaded, world.next, world.loadOlder, world.workVersion, ui, width, set, select, refresh, run, show, migrations, requestMigrateSession, startMigration, cancelMigration, abortPendingMigration, dismissMigration, queueMigrationPrompt, setPendingArchived, noteArchiveCleanup, inspectSessionsGit, setVisibleSessionIds],
   );
   const storeRef = useRef<Store>(store);
   storeRef.current = store;

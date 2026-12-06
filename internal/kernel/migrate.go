@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,13 +38,17 @@ const (
 	// migrationWorktreeCleanupTTL: how long a moved session's source worktree (and the
 	// git-ignored files it holds, which the target can still ask for) is kept.
 	migrationWorktreeCleanupTTL = 24 * time.Hour
-	// migrationRecordTTL: a migration target that makes no progress for this long is
-	// rolled back; an active transfer pushes it further on progress and is never swept
-	// mid-flight. A source record is never self-unfrozen on expiry (marked outcome-unknown
-	// instead) so it cannot diverge from a target that already committed.
-	migrationRecordTTL     = 30 * time.Minute
-	migrationTouchInterval = time.Minute
-	migrationTouchBytes    = 4 << 20
+	// migrationRecordTTL: a migration side that makes no progress for this long expires;
+	// active transfers push expires_at forward and are never swept mid-flight.
+	// Source sides that have not exported records yet (target cannot have committed) roll
+	// back on expiry; once records are exported, an expired source is marked outcome-unknown
+	// and stays frozen until the owner reconciles (Finalize or Abort).
+	migrationRecordTTL                = 30 * time.Minute
+	migrationPostBundleTTL            = 2 * time.Hour
+	migrationTouchInterval            = time.Minute
+	migrationTouchBytes               = 4 << 20
+	migrationMaxCheckpointPerRefBytes = 512 << 10
+	migrationMaxCheckpointTotalBytes  = 4 << 20
 )
 
 func requireOwnerPrincipal(p *Principal) error {
@@ -72,6 +77,51 @@ func (e *Engine) migrationFrozen(sessionID string) error {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("session is being moved to another environment"))
 	}
 	return nil
+}
+
+func applyPendingMigration(s *sessionv1.Session, rec *store.MigrationRecord) {
+	if s == nil || rec == nil {
+		return
+	}
+	if s.Lineage == nil {
+		s.Lineage = &sessionv1.SessionLineage{}
+	}
+	s.Lineage.PendingMigrationId = rec.MigrationID
+	s.Lineage.PendingMigrationTargetMachineId = rec.TargetMachineID
+	s.Lineage.PendingMigrationOutcomeUnknown = rec.OutcomeUnknown
+}
+
+func (e *Engine) annotatePendingMigration(s *sessionv1.Session) {
+	if s == nil {
+		return
+	}
+	if rec, err := e.st.SessionMigration(s.SessionId, store.MigrationSource); err == nil && rec != nil {
+		applyPendingMigration(s, rec)
+	}
+}
+
+func (e *Engine) annotatePendingMigrations(sessions []*sessionv1.Session) {
+	if len(sessions) == 0 {
+		return
+	}
+	recs, err := e.st.Migrations()
+	if err != nil || len(recs) == 0 {
+		return
+	}
+	bySession := make(map[string]*store.MigrationRecord)
+	for _, r := range recs {
+		if r.Role == store.MigrationSource {
+			bySession[r.SessionID] = r
+		}
+	}
+	if len(bySession) == 0 {
+		return
+	}
+	for _, s := range sessions {
+		if rec := bySession[s.GetSessionId()]; rec != nil {
+			applyPendingMigration(s, rec)
+		}
+	}
 }
 
 func (e *Engine) diskFreeBytes(path string) (uint64, bool) {
@@ -150,11 +200,48 @@ func (e *Engine) isMigrationActive(migrationID string, role store.MigrationRole)
 	return e.activeMigs[activeMigrationKey(migrationID, role)] > 0
 }
 
-// putMigration writes rec with a fresh expiry.
+func (e *Engine) hasActiveTargetMigration() bool {
+	prefix := fmt.Sprintf("%d:", store.MigrationTarget)
+	e.activeMigMu.Lock()
+	defer e.activeMigMu.Unlock()
+	for k, n := range e.activeMigs {
+		if n > 0 && strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// putMigration inserts or replaces rec with a fresh expiry (used at creation time).
 func (e *Engine) putMigration(rec *store.MigrationRecord) error {
 	rec.ExpiresAt = time.Now().Add(migrationRecordTTL)
 	_, err := e.st.Mutate(func(tx *store.Tx) error { return tx.PutMigration(rec) })
 	return err
+}
+
+// touchMigration refreshes expires_at only if the record still exists, so a concurrent
+// AbortSessionMigration can never be resurrected by an in-flight streaming renewal.
+func (e *Engine) touchMigration(migrationID string, role store.MigrationRole, ttl time.Duration) (bool, error) {
+	var updated bool
+	_, err := e.st.Mutate(func(tx *store.Tx) error {
+		var uErr error
+		updated, uErr = tx.TouchMigration(migrationID, role, time.Now().Add(ttl))
+		return uErr
+	})
+	return updated, err
+}
+
+// updateMigration persists state transitions on an existing record without re-inserting
+// one already deleted by a concurrent Abort or Finalize.
+func (e *Engine) updateMigration(rec *store.MigrationRecord, ttl time.Duration) (bool, error) {
+	rec.ExpiresAt = time.Now().Add(ttl)
+	var updated bool
+	_, err := e.st.Mutate(func(tx *store.Tx) error {
+		var uErr error
+		updated, uErr = tx.UpdateMigration(rec)
+		return uErr
+	})
+	return updated, err
 }
 
 // rollbackSource undoes a source side that did not finish: the snapshot ref and the
@@ -192,33 +279,77 @@ func (e *Engine) rollbackTarget(ctx context.Context, rec *store.MigrationRecord)
 	_, _ = e.st.Mutate(func(tx *store.Tx) error { return tx.DeleteMigration(rec.MigrationID, store.MigrationTarget) })
 }
 
-// sweepMigrations cleans up target sides that expired without progress before now.
-// Active transfers in this process are skipped. Source sides are never self-unfrozen:
-// the target may already have committed, so an expired source is marked outcome-unknown
-// and stays frozen until the owner explicitly finalizes or aborts it.
+// sweepOrphanMigrationFiles removes leftover files in <DataDir>/migrations/ (such as
+// .bundle, .in.bundle, or blob-* files from a previous crash) that are not referenced
+// by any live migration record.
+func (e *Engine) sweepOrphanMigrationFiles(live []*store.MigrationRecord) {
+	dir := filepath.Join(e.cfg.DataDir, "migrations")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{}
+	for _, rec := range live {
+		if rec.BundlePath != "" {
+			keep[filepath.Base(rec.BundlePath)] = true
+		}
+		if rec.Role == store.MigrationTarget {
+			keep[migrationFileName(rec.MigrationID, ".in.bundle")] = true
+		}
+	}
+	activeTarget := e.hasActiveTargetMigration()
+	for _, ent := range entries {
+		name := ent.Name()
+		if keep[name] {
+			continue
+		}
+		if activeTarget && strings.HasPrefix(name, "blob-") {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+}
+
+// sweepMigrations cleans up migration sides that expired without progress before now,
+// plus any orphaned files left in migrations/ by a crash. Active transfers in this
+// process are skipped. A source side that has not yet exported session records cannot
+// have committed on the target and rolls back cleanly; once records were exported, the
+// target may have committed so the source is marked outcome-unknown and stays frozen
+// until the owner reconciles (Finalize or Abort).
 func (e *Engine) sweepMigrations(now time.Time) {
 	recs, err := e.st.Migrations()
 	if err != nil {
 		return
 	}
+	var surviving []*store.MigrationRecord
 	for _, rec := range recs {
-		if rec.ExpiresAt.After(now) {
-			continue
-		}
-		if e.isMigrationActive(rec.MigrationID, rec.Role) {
+		if rec.ExpiresAt.After(now) || e.isMigrationActive(rec.MigrationID, rec.Role) {
+			surviving = append(surviving, rec)
 			continue
 		}
 		if rec.Role == store.MigrationSource {
-			if !rec.OutcomeUnknown {
-				e.log.Warn("session migration source timed out; keeping session frozen until owner finalizes or aborts", "migration_id", rec.MigrationID, "session_id", rec.SessionID)
-				rec.OutcomeUnknown = true
-				_, _ = e.st.Mutate(func(tx *store.Tx) error { return tx.PutMigration(rec) })
+			if !rec.Exported {
+				e.log.Info("rolling back expired pre-export session migration source", "migration_id", rec.MigrationID, "session_id", rec.SessionID)
+				unlock := e.lockSession(rec.SessionID)
+				e.rollbackSource(e.bgCtx, rec)
+				unlock()
+				continue
 			}
+			if !rec.OutcomeUnknown {
+				e.log.Warn("session migration source timed out after export; keeping session frozen until owner reconciles", "migration_id", rec.MigrationID, "session_id", rec.SessionID)
+				rec.OutcomeUnknown = true
+				_, _ = e.st.Mutate(func(tx *store.Tx) error {
+					_, uErr := tx.UpdateMigration(rec)
+					return uErr
+				})
+			}
+			surviving = append(surviving, rec)
 			continue
 		}
 		e.log.Info("rolling back expired session migration target", "migration_id", rec.MigrationID, "session_id", rec.SessionID)
 		e.rollbackTarget(e.bgCtx, rec)
 	}
+	e.sweepOrphanMigrationFiles(surviving)
 }
 
 func (e *Engine) migrationSweepLoop() {
@@ -339,6 +470,17 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 	if !isGit {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository can be moved; this project folder is not a git repository"))
 	}
+	// An in-place session edits the project folder directly: if the folder was switched
+	// to another branch, its current HEAD and uncommitted files belong to that branch,
+	// not this session. Refuse rather than moving another branch under this session's name.
+	mode := cmp.Or(sess.Workspace, sess.GetWorkspaceStrategy().GetMode())
+	if mode == identityv1.Workspace_WORKSPACE_IN_PLACE {
+		if wantBranch := strings.TrimSpace(cmp.Or(sess.GetWorkspaceStrategy().GetBranch(), sess.Branch)); wantBranch != "" {
+			if curBranch := vcs.CurrentBranch(ctx, workdir); curBranch != wantBranch {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("project folder is currently on branch %q, not the session's branch %q; switch back to %q before moving", cmp.Or(curBranch, "detached HEAD"), wantBranch, wantBranch))
+			}
+		}
+	}
 	blobs, historyBytes := e.collectSessionBlobsAndHistoryBytes(req.SessionId)
 	srcFree, hasSrcFree := e.diskFreeBytes(workdir)
 
@@ -353,13 +495,14 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 		SrcWorkdir:       workdir,
 	}
 	rec := &store.MigrationRecord{
-		MigrationID:  req.MigrationId,
-		Role:         store.MigrationSource,
-		SessionID:    req.SessionId,
-		RepoPath:     repoPath,
-		Workdir:      workdir,
-		IsGit:        isGit,
-		ExcludePaths: slices.Clone(req.ExcludePaths),
+		MigrationID:     req.MigrationId,
+		Role:            store.MigrationSource,
+		SessionID:       req.SessionId,
+		RepoPath:        repoPath,
+		Workdir:         workdir,
+		IsGit:           isGit,
+		TargetMachineID: strings.TrimSpace(req.TargetMachineId),
+		ExcludePaths:    slices.Clone(req.ExcludePaths),
 	}
 
 	scan, sErr := vcs.ScanWorktreeForMigration(ctx, workdir, req.ExcludePaths)
@@ -396,13 +539,17 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 	if snapErr != nil {
 		return nil, connect.NewError(connect.CodeInternal, snapErr)
 	}
+	keptCheckpoints := vcs.FilterMigrationCheckpoints(
+		ctx, workdir, snap.SnapshotRef, snap.CheckpointRefs, req.HaveOids, req.ExcludePaths,
+		migrationMaxCheckpointPerRefBytes, migrationMaxCheckpointTotalBytes,
+	)
 	dir, err := e.migrationsDir()
 	if err != nil {
 		vcs.DeleteMigrationRef(ctx, workdir, req.MigrationId)
 		return nil, err
 	}
 	bundlePath := filepath.Join(dir, migrationFileName(req.MigrationId, ".bundle"))
-	n, sum, bErr := vcs.CreateMigrationBundle(ctx, workdir, bundlePath, append([]string{snap.SnapshotRef}, snap.CheckpointRefs...), req.HaveOids)
+	n, sum, bErr := vcs.CreateMigrationBundle(ctx, workdir, bundlePath, append([]string{snap.SnapshotRef}, keptCheckpoints...), req.HaveOids)
 	if bErr != nil {
 		vcs.DeleteMigrationRef(ctx, workdir, req.MigrationId)
 		_ = os.Remove(bundlePath)
@@ -412,10 +559,12 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 		return nil, connect.NewError(connect.CodeInternal, bErr)
 	}
 	rec.SnapshotRef = snap.SnapshotRef
-	rec.CheckpointRefs = snap.CheckpointRefs
+	rec.CheckpointRefs = keptCheckpoints
 	rec.BundlePath = bundlePath
 	rec.BundleBytes = n
 	rec.BundleSHA256 = sum
+	rec.Upstream = vcs.BranchUpstream(ctx, workdir, snap.Branch)
+	rec.SkippedIgnoredFiles = slices.Clone(scan.SkippedIgnoredFiles)
 	// From here the session is frozen: nothing it does now would be in either copy.
 	if err := e.putMigration(rec); err != nil {
 		vcs.DeleteMigrationRef(ctx, workdir, req.MigrationId)
@@ -425,7 +574,7 @@ func (e *Engine) PrepareMigrationSnapshot(ctx context.Context, p *Principal, req
 	resp.SnapshotRef = snap.SnapshotRef
 	resp.Branch = snap.Branch
 	resp.HeadOid = snap.HeadOID
-	resp.CheckpointRefs = snap.CheckpointRefs
+	resp.CheckpointRefs = keptCheckpoints
 	resp.HasCaseCollision = snap.HasCaseCollision
 	resp.CaseCollisionDetail = snap.CaseCollisionDetail
 	resp.BundleBytes = n
@@ -541,9 +690,10 @@ func (e *Engine) GitSendPack(ctx context.Context, p *Principal, req *sessionv1.G
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("migration snapshot not prepared"))
 	}
 	defer e.enterActiveMigration(rec.MigrationID, store.MigrationSource)()
-	rec.OutcomeUnknown = false
-	if err := e.putMigration(rec); err != nil {
+	if ok, err := e.touchMigration(rec.MigrationID, store.MigrationSource, migrationRecordTTL); err != nil {
 		return err
+	} else if !ok {
+		return connect.NewError(connect.CodeAborted, errors.New("migration was cancelled"))
 	}
 	f, err := os.Open(rec.BundlePath)
 	if err != nil {
@@ -567,13 +717,14 @@ func (e *Engine) GitSendPack(ctx context.Context, p *Principal, req *sessionv1.G
 			}
 			sinceTouch += uint64(n)
 			if sinceTouch >= migrationTouchBytes || time.Since(lastTouch) >= migrationTouchInterval {
-				_ = e.putMigration(rec)
+				_, _ = e.touchMigration(rec.MigrationID, store.MigrationSource, migrationRecordTTL)
 				lastTouch = time.Now()
 				sinceTouch = 0
 			}
 		}
 		if errors.Is(rErr, io.EOF) {
-			_ = e.putMigration(rec)
+			rec.BundleSent = true
+			_, _ = e.updateMigration(rec, migrationPostBundleTTL)
 			return nil
 		}
 		if rErr != nil {
@@ -607,8 +758,10 @@ func (e *Engine) GitReceivePack(ctx context.Context, p *Principal, recv func() (
 	if free, ok := e.diskFreeBytes(rec.RepoPath); ok && free < declared*2+migrationMinReserveBytes {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("insufficient disk space on target machine to receive the git data"))
 	}
-	if err := e.putMigration(rec); err != nil {
+	if ok, err := e.touchMigration(rec.MigrationID, store.MigrationTarget, migrationRecordTTL); err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, connect.NewError(connect.CodeAborted, errors.New("migration was cancelled"))
 	}
 	dir, err := e.migrationsDir()
 	if err != nil {
@@ -635,7 +788,7 @@ func (e *Engine) GitReceivePack(ctx context.Context, p *Principal, recv func() (
 		}
 		sinceTouch += uint64(len(b))
 		if sinceTouch >= migrationTouchBytes || time.Since(lastTouch) >= migrationTouchInterval {
-			_ = e.putMigration(rec)
+			_, _ = e.touchMigration(rec.MigrationID, store.MigrationTarget, migrationRecordTTL)
 			lastTouch = time.Now()
 			sinceTouch = 0
 		}
@@ -666,8 +819,10 @@ func (e *Engine) GitReceivePack(ctx context.Context, p *Principal, recv func() (
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	rec.Fetched = true
-	if err := e.putMigration(rec); err != nil {
+	if ok, err := e.updateMigration(rec, migrationRecordTTL); err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, connect.NewError(connect.CodeAborted, errors.New("migration was cancelled"))
 	}
 	return &sessionv1.GitReceivePackResponse{BytesReceived: got}, nil
 }
@@ -681,9 +836,14 @@ func (e *Engine) ExportSessionRecords(ctx context.Context, p *Principal, req *se
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("migration snapshot not prepared"))
 	}
 	defer e.enterActiveMigration(rec.MigrationID, store.MigrationSource)()
+	// Once records begin leaving the source, the target may commit at any moment:
+	// mark Exported so expiry will never self-unfreeze the source.
+	rec.Exported = true
 	rec.OutcomeUnknown = false
-	if err := e.putMigration(rec); err != nil {
+	if ok, err := e.updateMigration(rec, migrationRecordTTL); err != nil {
 		return err
+	} else if !ok {
+		return connect.NewError(connect.CodeAborted, errors.New("migration was cancelled"))
 	}
 	proj, err := e.st.Projection(req.SessionId)
 	if errors.Is(err, store.ErrNotFound) {
@@ -709,9 +869,20 @@ func (e *Engine) ExportSessionRecords(ctx context.Context, p *Principal, req *se
 		Branch:        proj.Session.GetWorkspaceStrategy().GetBranch(),
 		Session:       proj.Session,
 		AllowRuleKeys: allowKeys,
+		Upstream:      rec.Upstream,
 	}
 	if err := send(&sessionv1.SessionRecordChunk{Payload: &sessionv1.SessionRecordChunk_Envelope{Envelope: env}}); err != nil {
 		return err
+	}
+
+	// Only export checkpoints whose git tree refs actually travelled in the bundle.
+	keptOrdinals := map[uint32]bool{}
+	for _, ref := range rec.CheckpointRefs {
+		if idx := strings.LastIndex(ref, "/"); idx >= 0 {
+			if n, pErr := strconv.ParseUint(ref[idx+1:], 10, 32); pErr == nil {
+				keptOrdinals[uint32(n)] = true
+			}
+		}
 	}
 
 	// The records, in batches of about migrationRecordBatchBytes each.
@@ -740,6 +911,9 @@ func (e *Engine) ExportSessionRecords(ctx context.Context, p *Principal, req *se
 		}
 	}
 	for _, c := range proj.Checkpoints {
+		if c.GitTreeOid != "" && !keptOrdinals[c.RunOrdinal] {
+			continue
+		}
 		batch.Checkpoints = append(batch.Checkpoints, c)
 		size += proto.Size(c)
 		if err := flush(false); err != nil {
@@ -761,7 +935,7 @@ func (e *Engine) ExportSessionRecords(ctx context.Context, p *Principal, req *se
 		if err := e.sendBlob(sha, send); err != nil {
 			return err
 		}
-		_ = e.putMigration(rec)
+		_, _ = e.touchMigration(rec.MigrationID, store.MigrationSource, migrationRecordTTL)
 	}
 	return nil
 }
@@ -853,8 +1027,10 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	if !rec.Fetched {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the session's git data has not arrived"))
 	}
-	if err := e.putMigration(rec); err != nil {
+	if ok, err := e.touchMigration(rec.MigrationID, store.MigrationTarget, migrationRecordTTL); err != nil {
 		return nil, err
+	} else if !ok {
+		return nil, connect.NewError(connect.CodeAborted, errors.New("migration was cancelled"))
 	}
 	newSessionID := rec.SessionID
 	targetProjectID := rec.TargetProjectID
@@ -924,7 +1100,7 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 			}
 		}
 		if sinceTouch >= migrationTouchBytes || time.Since(lastTouch) >= migrationTouchInterval {
-			_ = e.putMigration(rec)
+			_, _ = e.touchMigration(rec.MigrationID, store.MigrationTarget, migrationRecordTTL)
 			lastTouch = time.Now()
 			sinceTouch = 0
 		}
@@ -934,14 +1110,19 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	if env.SnapshotRef == "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("only sessions in a git repository can be moved"))
 	}
-	// The session's own branch is named after it; the new session gets its own name.
+	// Rename an unpushed hermesh/<old> branch to hermesh/<new>; if the branch was pushed
+	// with an upstream (e.g. an open PR), keep its original name and restore its upstream.
 	preferred := cmp.Or(env.Branch, rec.PreferredBranch, env.Session.GetWorkspaceStrategy().GetBranch())
-	if preferred == "hermesh/"+oldSessionID {
+	hasDedicatedUpstream := env.Upstream != "" && strings.HasSuffix(env.Upstream, "/"+preferred)
+	if preferred == "hermesh/"+oldSessionID && !hasDedicatedUpstream {
 		preferred = "hermesh/" + newSessionID
 	}
 	restoredWorktree, restoredBranch, createdBranch, rErr := vcs.RestoreMigrationWorktree(ctx, e.vcs, rec.RepoPath, newSessionID, env.MigrationId, preferred)
 	if rErr != nil {
 		return nil, connect.NewError(connect.CodeInternal, rErr)
+	}
+	if env.Upstream != "" {
+		vcs.SetBranchUpstream(ctx, rec.RepoPath, restoredWorktree, restoredBranch, env.Upstream)
 	}
 	// Record the restored worktree (and any newly created branch) before committing the
 	// database transaction so a crash before commit is cleaned up by rollbackTarget.
@@ -949,7 +1130,7 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	if createdBranch {
 		rec.CreatedBranch = restoredBranch
 	}
-	_ = e.putMigration(rec)
+	_, _ = e.updateMigration(rec, migrationRecordTTL)
 
 	// Build new session record on target machine.
 	now := timestamppb.Now()
@@ -996,6 +1177,9 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 	newSess.Lineage.MigratedFromMachineName = env.FromMachineName
 	newSess.Lineage.MigratedToSessionId = ""
 	newSess.Lineage.MigratedToMachineId = ""
+	newSess.Lineage.PendingMigrationId = ""
+	newSess.Lineage.PendingMigrationTargetMachineId = ""
+	newSess.Lineage.PendingMigrationOutcomeUnknown = false
 
 	// Runs, checkpoints and requests are keyed by their own id on every machine: the
 	// copies get new ids (a session that comes back would otherwise collide with itself).
@@ -1014,6 +1198,12 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 			return n
 		}
 		return id
+	}
+	remapCheckpoint := func(id string) string {
+		if id == "" {
+			return ""
+		}
+		return cpIDs[id] // omitted checkpoints become "" rather than dangling old IDs
 	}
 
 	var maxSeq uint64
@@ -1070,7 +1260,7 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 			rc := proto.Clone(r).(*sessionv1.Run)
 			rc.RunId = runIDs[r.RunId]
 			rc.SessionId = newSessionID
-			rc.CheckpointId = remap(cpIDs, r.CheckpointId)
+			rc.CheckpointId = remapCheckpoint(r.CheckpointId)
 			if rc.Status == sessionv1.RunStatus_RUN_STATUS_RUNNING {
 				rc.Status = sessionv1.RunStatus_RUN_STATUS_INTERRUPTED
 			}
@@ -1087,7 +1277,7 @@ func (e *Engine) CommitSessionMigration(ctx context.Context, p *Principal, recv 
 			ic.SessionId = newSessionID
 			ic.RunId = remap(runIDs, it.RunId)
 			ic.RequestId = remap(reqIDs, it.RequestId)
-			ic.CheckpointId = remap(cpIDs, it.CheckpointId)
+			ic.CheckpointId = remapCheckpoint(it.CheckpointId)
 			ic.Streaming = false
 			if err := tx.PutTurnItem(ic); err != nil {
 				return err
@@ -1180,9 +1370,17 @@ func (e *Engine) FinalizeSessionMigration(ctx context.Context, p *Principal, req
 		return &sessionv1.FinalizeSessionMigrationResponse{}, nil
 	}
 	// Without a record (a heal from another device), the session may have run since.
-	if rec == nil && (sess.ActiveRunId != "" || sess.PendingRequestId != "" || sess.ActiveBackgroundCount > 0) {
-		unlock()
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("session is running; finalize it once the turn ends"))
+	if rec == nil {
+		if sess.ActiveRunId != "" || sess.PendingRequestId != "" || sess.ActiveBackgroundCount > 0 {
+			unlock()
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("session is running; finalize it once the turn ends"))
+		}
+		if req.ExpectedRunCount > 0 {
+			if runs, rErr := e.st.Runs(req.SessionId); rErr == nil && uint32(len(runs)) > req.ExpectedRunCount {
+				unlock()
+				return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("source session has %d turns (target started with %d); refusing to archive diverged session", len(runs), req.ExpectedRunCount))
+			}
+		}
 	}
 
 	e.cancelTitleGen(req.SessionId)
@@ -1201,13 +1399,25 @@ func (e *Engine) FinalizeSessionMigration(ctx context.Context, p *Principal, req
 	if sess.WorkspaceStrategy == nil {
 		sess.WorkspaceStrategy = &sessionv1.WorkspaceStrategy{}
 	}
-	sess.WorkspaceStrategy.ArchiveCleanupPending = true
-	sess.WorkspaceStrategy.WorktreeKept = false
+	// If skipped large files or git-ignored files (like .env) stayed only on this machine,
+	// keep the source worktree instead of auto-deleting them after 24 h; the owner can
+	// still release it manually in Storage settings.
+	hasLeftBehindFiles := rec != nil && (len(rec.ExcludePaths) > 0 || len(rec.SkippedIgnoredFiles) > 0)
+	if hasLeftBehindFiles {
+		sess.WorkspaceStrategy.ArchiveCleanupPending = false
+		sess.WorkspaceStrategy.WorktreeKept = true
+	} else {
+		sess.WorkspaceStrategy.ArchiveCleanupPending = true
+		sess.WorkspaceStrategy.WorktreeKept = false
+	}
 	if sess.Lineage == nil {
 		sess.Lineage = &sessionv1.SessionLineage{}
 	}
 	sess.Lineage.MigratedToSessionId = req.MigratedToSessionId
 	sess.Lineage.MigratedToMachineId = req.MigratedToMachineId
+	sess.Lineage.PendingMigrationId = ""
+	sess.Lineage.PendingMigrationTargetMachineId = ""
+	sess.Lineage.PendingMigrationOutcomeUnknown = false
 
 	events, mutErr := e.st.Mutate(func(tx *store.Tx) error {
 		if err := putSessionSynced(tx, sess); err != nil {
@@ -1236,31 +1446,45 @@ func (e *Engine) FinalizeSessionMigration(ctx context.Context, p *Principal, req
 			_ = os.Remove(rec.BundlePath)
 		}
 	}
-	e.scheduleArchiveCleanup(req.SessionId, migrationWorktreeCleanupTTL)
+	if !hasLeftBehindFiles {
+		e.scheduleArchiveCleanup(req.SessionId, migrationWorktreeCleanupTTL)
+	}
 	e.publish(events, nil)
 	return &sessionv1.FinalizeSessionMigrationResponse{}, nil
 }
 
 // AbortSessionMigration undoes whichever side of the migration this machine holds. A
-// target that already committed it undoes nothing and says so.
+// target that already committed it undoes nothing and says so. When migration_id is
+// omitted and session_id is set, any active/stuck source migration for that session is aborted.
 func (e *Engine) AbortSessionMigration(ctx context.Context, p *Principal, req *sessionv1.AbortSessionMigrationRequest) (*sessionv1.AbortSessionMigrationResponse, error) {
 	if err := requireOwnerPrincipal(p); err != nil {
 		return nil, err
 	}
-	if req.MigrationId == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("migration_id is required"))
+	migID := strings.TrimSpace(req.MigrationId)
+	sessID := strings.TrimSpace(req.SessionId)
+	if migID == "" && sessID == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("migration_id or session_id is required"))
 	}
-	if rec, err := e.st.Migration(req.MigrationId, store.MigrationSource); err == nil {
-		unlock := e.lockSession(rec.SessionID)
-		e.rollbackSource(ctx, rec)
+	var srcRec *store.MigrationRecord
+	if migID != "" {
+		srcRec, _ = e.st.Migration(migID, store.MigrationSource)
+	}
+	if srcRec == nil && sessID != "" {
+		srcRec, _ = e.st.SessionMigration(sessID, store.MigrationSource)
+	}
+	if srcRec != nil {
+		unlock := e.lockSession(srcRec.SessionID)
+		e.rollbackSource(ctx, srcRec)
 		unlock()
 	}
-	var committed sessionv1.CommitSessionMigrationResponse
-	if ok, _ := e.st.GetReceipt("migrate:"+req.MigrationId, "CommitSessionMigration", &committed); ok {
-		return &sessionv1.AbortSessionMigrationResponse{CommittedSessionId: committed.GetSession().GetSessionId()}, nil
-	}
-	if rec, err := e.st.Migration(req.MigrationId, store.MigrationTarget); err == nil {
-		e.rollbackTarget(ctx, rec)
+	if migID != "" {
+		var committed sessionv1.CommitSessionMigrationResponse
+		if ok, _ := e.st.GetReceipt("migrate:"+migID, "CommitSessionMigration", &committed); ok {
+			return &sessionv1.AbortSessionMigrationResponse{CommittedSessionId: committed.GetSession().GetSessionId()}, nil
+		}
+		if rec, err := e.st.Migration(migID, store.MigrationTarget); err == nil {
+			e.rollbackTarget(ctx, rec)
+		}
 	}
 	return &sessionv1.AbortSessionMigrationResponse{}, nil
 }
@@ -1376,6 +1600,20 @@ func (e *Engine) SyncMigrationIgnoredFiles(ctx context.Context, p *Principal, re
 	if err != nil {
 		return nil, err
 	}
+	// Only paths explicitly recorded as skipped ignored files on this session's
+	// migration divider — AND genuinely git-ignored & untracked on this worktree —
+	// may be written by ignored-file sync.
+	items, _ := e.st.TurnItems(req.SessionId)
+	allowedPaths := map[string]bool{}
+	for _, it := range items {
+		if it.Kind == sessionv1.TurnItemKind_TURN_ITEM_KIND_ENVIRONMENT_MIGRATION && it.Migration != nil {
+			for _, p := range it.Migration.SkippedIgnoredFiles {
+				if norm, _, vErr := validateRelativeWorkspacePath(workdir, p); vErr == nil {
+					allowedPaths[norm] = true
+				}
+			}
+		}
+	}
 	syncedPaths := map[string]bool{}
 	var count uint32
 	for _, f := range req.Files {
@@ -1385,6 +1623,12 @@ func (e *Engine) SyncMigrationIgnoredFiles(ctx context.Context, p *Principal, re
 		rel, full, vErr := validateRelativeWorkspacePath(workdir, f.Path)
 		if vErr != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, vErr)
+		}
+		if !allowedPaths[rel] {
+			return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("file %q was not recorded as a skipped ignored file for this migration", rel))
+		}
+		if !vcs.IsIgnoredUntrackedPath(ctx, workdir, rel) {
+			return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("file %q is tracked or not git-ignored on target", rel))
 		}
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			return nil, connect.NewError(connect.CodeInternal, err)
@@ -1414,7 +1658,6 @@ func (e *Engine) SyncMigrationIgnoredFiles(ctx context.Context, p *Principal, re
 
 	// Update any ENVIRONMENT_MIGRATION divider item to remove the now-synced paths.
 	if count > 0 {
-		items, _ := e.st.TurnItems(req.SessionId)
 		var updatedItems []*sessionv1.TurnItem
 		for _, it := range items {
 			if it.Kind == sessionv1.TurnItemKind_TURN_ITEM_KIND_ENVIRONMENT_MIGRATION && it.Migration != nil && len(it.Migration.SkippedIgnoredFiles) > 0 {

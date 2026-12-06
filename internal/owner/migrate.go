@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,29 @@ func (o *Owner) healDanglingMigrations(heals []migrationFinalizeHeal) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
+			// Determine how many runs existed on the target when it was migrated, so
+			// a no-record Finalize on the source refuses if the source diverged.
+			var expectedRuns uint32
+			if dstEp, _, dErr := o.migrationEndpointFor(ctx, heal.NewMachineID); dErr == nil {
+				if proj, pErr := dstEp.GetSession(ctx, heal.NewSessionID); pErr == nil && proj != nil {
+					var migAt time.Time
+					for i := len(proj.Items) - 1; i >= 0; i-- {
+						if proj.Items[i].Kind == sessionv1.TurnItemKind_TURN_ITEM_KIND_ENVIRONMENT_MIGRATION && proj.Items[i].CreatedAt != nil {
+							migAt = proj.Items[i].CreatedAt.AsTime()
+							break
+						}
+					}
+					if !migAt.IsZero() {
+						for _, r := range proj.Runs {
+							if r.CreatedAt == nil || !r.CreatedAt.AsTime().After(migAt) {
+								expectedRuns++
+							}
+						}
+					} else {
+						expectedRuns = uint32(len(proj.Runs))
+					}
+				}
+			}
 			ep, _, err := o.migrationEndpointFor(ctx, heal.OldMachineID)
 			if err == nil {
 				err = ep.FinalizeSessionMigration(ctx, &sessionv1.FinalizeSessionMigrationRequest{
@@ -96,11 +120,91 @@ func (o *Owner) healDanglingMigrations(heals []migrationFinalizeHeal) {
 					SessionId:           heal.OldSessionID,
 					MigratedToSessionId: heal.NewSessionID,
 					MigratedToMachineId: heal.NewMachineID,
+					ExpectedRunCount:    expectedRuns,
 				})
 			}
 			if err != nil {
 				o.migMu.Lock()
 				delete(o.migHealed, heal.OldSessionID)
+				o.migMu.Unlock()
+			}
+		}()
+	}
+}
+
+// reconcilePendingMigrations resolves any frozen source session whose migration outcome
+// is unknown (either flagged outcome_unknown on the source after expiry, or recorded
+// locally when the target dropped during CommitSessionMigration): it asks the target's
+// AbortSessionMigration(id) whether the move committed, and either finalizes or aborts
+// the source accordingly.
+func (o *Owner) reconcilePendingMigrations(sessions []*sessionv1.Session) {
+	for _, s := range sessions {
+		if s == nil || s.Status == sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED {
+			continue
+		}
+		lin := s.GetLineage()
+		migID := strings.TrimSpace(lin.GetPendingMigrationId())
+		dstMachineID := strings.TrimSpace(lin.GetPendingMigrationTargetMachineId())
+		if migID == "" || dstMachineID == "" || s.MachineId == "" {
+			continue
+		}
+		o.migMu.Lock()
+		inFlight := o.migCancels[migID] != nil
+		locallyUnknown := o.migUnknown[migID]
+		alreadyReconciling := o.migReconciling[migID]
+		shouldReconcile := !inFlight && !alreadyReconciling && (lin.GetPendingMigrationOutcomeUnknown() || locallyUnknown)
+		if shouldReconcile {
+			if o.migReconciling == nil {
+				o.migReconciling = map[string]bool{}
+			}
+			o.migReconciling[migID] = true
+		}
+		o.migMu.Unlock()
+		if !shouldReconcile {
+			continue
+		}
+
+		srcSessionID, srcMachineID := s.SessionId, s.MachineId
+		go func() {
+			defer func() {
+				o.migMu.Lock()
+				delete(o.migReconciling, migID)
+				o.migMu.Unlock()
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			dstEp, _, err := o.migrationEndpointFor(ctx, dstMachineID)
+			if err != nil {
+				return // target still unreachable; retry on next ListSessions
+			}
+			ab, err := dstEp.AbortSessionMigration(ctx, &sessionv1.AbortSessionMigrationRequest{MigrationId: migID})
+			if err != nil {
+				return // target unreachable; keep source frozen
+			}
+			srcEp, _, err := o.migrationEndpointFor(ctx, srcMachineID)
+			if err != nil {
+				return
+			}
+			if committedID := ab.GetCommittedSessionId(); committedID != "" {
+				if err := srcEp.FinalizeSessionMigration(ctx, &sessionv1.FinalizeSessionMigrationRequest{
+					MigrationId:         migID,
+					SessionId:           srcSessionID,
+					MigratedToSessionId: committedID,
+					MigratedToMachineId: dstMachineID,
+				}); err == nil {
+					o.migMu.Lock()
+					delete(o.migUnknown, migID)
+					o.migMu.Unlock()
+				}
+				return
+			}
+			// Target explicitly confirmed it did NOT commit this migration: safe to unfreeze source.
+			if _, err := srcEp.AbortSessionMigration(ctx, &sessionv1.AbortSessionMigrationRequest{
+				MigrationId: migID,
+				SessionId:   srcSessionID,
+			}); err == nil {
+				o.migMu.Lock()
+				delete(o.migUnknown, migID)
 				o.migMu.Unlock()
 			}
 		}()
@@ -543,9 +647,10 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 
 	// Handle running source session according to running_policy.
 	committed := false
+	outcomeUnknown := false
 	heldByMigration := false
 	defer func() {
-		if committed || !heldByMigration {
+		if committed || outcomeUnknown || !heldByMigration {
 			return
 		}
 		resCtx, resCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -626,8 +731,10 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 	}
 
 	// Registered after the unhold defer so LIFO aborts (unfreezing source) before resuming the queue.
+	// When outcomeUnknown is true (target unreachable during commit), source MUST stay frozen
+	// until reconciliation confirms whether the target committed.
 	defer func() {
-		if committed {
+		if committed || outcomeUnknown {
 			return
 		}
 		abCtx, abCancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -711,10 +818,11 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 
 	// Stage 1: the real snapshot, bundled without what the target already has.
 	snap, err := srcEp.PrepareMigrationSnapshot(mCtx, &sessionv1.PrepareMigrationSnapshotRequest{
-		MigrationId:  migrationID,
-		SessionId:    req.SourceSessionId,
-		ExcludePaths: req.ExcludePaths,
-		HaveOids:     tgtPrep.HaveOids,
+		MigrationId:     migrationID,
+		SessionId:       req.SourceSessionId,
+		ExcludePaths:    req.ExcludePaths,
+		HaveOids:        tgtPrep.HaveOids,
+		TargetMachineId: dstMachineID,
 	})
 	if err != nil {
 		return fail(err)
@@ -785,11 +893,23 @@ func (o *Owner) MigrateSession(ctx context.Context, req *localv1.MigrateSessionR
 	})
 	newSessionID := tgtPrep.NewSessionId
 	if err != nil {
-		// The commit may have landed with its reply lost: the target says so instead of undoing it.
+		// Once CommitSessionMigration has started, only an explicit "not committed"
+		// answer from the target makes it safe to unfreeze the source. If the target
+		// is unreachable, keep the source frozen until reconciliation settles the outcome.
 		abCtx, abCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		ab, abErr := dstEp.AbortSessionMigration(abCtx, &sessionv1.AbortSessionMigrationRequest{MigrationId: migrationID})
 		abCancel()
-		if abErr != nil || ab.GetCommittedSessionId() == "" {
+		if abErr != nil {
+			outcomeUnknown = true
+			o.migMu.Lock()
+			if o.migUnknown == nil {
+				o.migUnknown = map[string]bool{}
+			}
+			o.migUnknown[migrationID] = true
+			o.migMu.Unlock()
+			return fail(fmt.Errorf("lost connection to %s during commit; keeping source session paused until %s reconnects to confirm: %w", dstMachineName, dstMachineName, err))
+		}
+		if ab.GetCommittedSessionId() == "" {
 			return fail(err)
 		}
 		newSessionID = ab.GetCommittedSessionId()
@@ -1060,15 +1180,100 @@ func (o *Owner) SyncMigrationIgnoredFiles(ctx context.Context, req *sessionv1.Sy
 	if err != nil {
 		return nil, err
 	}
-	if len(exported.Files) == 0 {
+	wantPaths := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		if norm := strings.TrimPrefix(path.Clean(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")), "./"); norm != "" && norm != "." {
+			wantPaths[norm] = true
+		}
+	}
+	filtered := make([]*sessionv1.SyncedIgnoredFile, 0, len(exported.Files))
+	for _, f := range exported.Files {
+		if f == nil {
+			continue
+		}
+		norm := strings.TrimPrefix(path.Clean(strings.ReplaceAll(strings.TrimSpace(f.Path), "\\", "/")), "./")
+		if !wantPaths[norm] {
+			continue
+		}
+		filtered = append(filtered, f)
+	}
+	if len(filtered) == 0 {
 		return &sessionv1.SyncMigrationIgnoredFilesResponse{}, nil
 	}
 	return dstEp.SyncMigrationIgnoredFiles(ctx, &sessionv1.SyncMigrationIgnoredFilesRequest{
 		SessionId:     req.SessionId,
 		FromMachineId: fromMachineID,
 		FromSessionId: fromSessionID,
-		Files:         exported.Files,
+		Files:         filtered,
 	})
+}
+
+// AbortSessionMigration reconciles or abandons a pending/stuck migration on a session.
+// If the target environment is reachable and already committed the migration, it
+// finalizes the source instead of unfreezing it and returns CommittedSessionId.
+func (o *Owner) AbortSessionMigration(ctx context.Context, req *sessionv1.AbortSessionMigrationRequest) (*sessionv1.AbortSessionMigrationResponse, error) {
+	if req == nil || (strings.TrimSpace(req.SessionId) == "" && strings.TrimSpace(req.MigrationId) == "") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("session_id or migration_id is required"))
+	}
+	sessID := strings.TrimSpace(req.SessionId)
+	migID := strings.TrimSpace(req.MigrationId)
+	if sessID == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("session_id is required"))
+	}
+	srcEng, srcMachineID, err := o.resolveMachineForSession(ctx, sessID)
+	if err != nil {
+		return nil, err
+	}
+	var srcEp migrationEndpoint
+	if srcEng != nil {
+		srcEp = &localMigrationEndpoint{machineID: srcMachineID, eng: srcEng, p: o.ownerPrincipal()}
+	} else {
+		srcEp, srcMachineID, err = o.migrationEndpointFor(ctx, srcMachineID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var dstMachineID string
+	if proj, gErr := srcEp.GetSession(ctx, sessID); gErr == nil && proj != nil && proj.Session != nil {
+		if migID == "" {
+			migID = strings.TrimSpace(proj.Session.GetLineage().GetPendingMigrationId())
+		}
+		dstMachineID = strings.TrimSpace(proj.Session.GetLineage().GetPendingMigrationTargetMachineId())
+	}
+	if migID != "" {
+		_, _ = o.CancelSessionMigration(ctx, &localv1.CancelSessionMigrationRequest{MigrationId: migID})
+	}
+	if migID != "" && dstMachineID != "" {
+		if dstEp, _, dErr := o.migrationEndpointFor(ctx, dstMachineID); dErr == nil {
+			abCtx, abCancel := context.WithTimeout(ctx, 5*time.Second)
+			ab, abErr := dstEp.AbortSessionMigration(abCtx, &sessionv1.AbortSessionMigrationRequest{MigrationId: migID})
+			abCancel()
+			if abErr == nil && ab.GetCommittedSessionId() != "" {
+				if fErr := srcEp.FinalizeSessionMigration(ctx, &sessionv1.FinalizeSessionMigrationRequest{
+					MigrationId:         migID,
+					SessionId:           sessID,
+					MigratedToSessionId: ab.GetCommittedSessionId(),
+					MigratedToMachineId: dstMachineID,
+				}); fErr != nil {
+					return nil, fErr
+				}
+				o.migMu.Lock()
+				delete(o.migUnknown, migID)
+				o.migMu.Unlock()
+				return &sessionv1.AbortSessionMigrationResponse{CommittedSessionId: ab.GetCommittedSessionId()}, nil
+			}
+		}
+	}
+	res, err := srcEp.AbortSessionMigration(ctx, &sessionv1.AbortSessionMigrationRequest{
+		MigrationId: migID,
+		SessionId:   sessID,
+	})
+	if err == nil && migID != "" {
+		o.migMu.Lock()
+		delete(o.migUnknown, migID)
+		o.migMu.Unlock()
+	}
+	return res, err
 }
 
 // ---------------------------------------------------------------------------
@@ -1106,6 +1311,6 @@ func (s *ownerSessionService) FinalizeSessionMigration(context.Context, *session
 	return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("use LocalService.MigrateSession"))
 }
 
-func (s *ownerSessionService) AbortSessionMigration(context.Context, *sessionv1.AbortSessionMigrationRequest) (*sessionv1.AbortSessionMigrationResponse, error) {
-	return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("use LocalService.MigrateSession"))
+func (s *ownerSessionService) AbortSessionMigration(ctx context.Context, req *sessionv1.AbortSessionMigrationRequest) (*sessionv1.AbortSessionMigrationResponse, error) {
+	return s.o().AbortSessionMigration(ctx, req)
 }
