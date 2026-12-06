@@ -1506,6 +1506,12 @@ func removeVerifiedWorktree(ctx context.Context, repo, path string) error {
 		return nil
 	})
 	rmErr := os.RemoveAll(path)
+	// Windows refuses to delete a directory another process holds open for a
+	// moment (a git command finishing in it, an antivirus scan); try again briefly.
+	for i := 1; rmErr != nil && runtime.GOOS == "windows" && i <= 10; i++ {
+		time.Sleep(time.Duration(i) * 50 * time.Millisecond)
+		rmErr = os.RemoveAll(path)
+	}
 	_, _ = gitUnlimited(ctx, repo, "worktree", "prune")
 	return rmErr
 }
