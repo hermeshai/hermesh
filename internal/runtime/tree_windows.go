@@ -179,9 +179,112 @@ func extraRootProcs(rootPid int) []procInfo {
 	return out
 }
 
-// listProcs snapshots the process tree via Toolhelp32 and queries start times
-// only for processes reachable from active tracked roots, job objects, or self.
+func procInfoOf(pid, fallbackPPID int) (procInfo, bool) {
+	if pid <= 0 {
+		return procInfo{}, false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return procInfo{}, false
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if windows.GetExitCodeProcess(h, &code) != nil || code != winProcessStillActive {
+		return procInfo{}, false
+	}
+	var creation, exit, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &creation, &exit, &kernel, &user) != nil {
+		return procInfo{}, false
+	}
+	st := int64(uint64(creation.HighDateTime)<<32 | uint64(creation.LowDateTime))
+	if st <= 0 {
+		return procInfo{}, false
+	}
+	ppid := fallbackPPID
+	var pbi windows.PROCESS_BASIC_INFORMATION
+	var retLen uint32
+	if windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&pbi), uint32(unsafe.Sizeof(pbi)), &retLen) == nil && pbi.InheritedFromUniqueProcessId > 0 {
+		ppid = int(pbi.InheritedFromUniqueProcessId)
+	}
+	return procInfo{pid: pid, ppid: ppid, start: st}, true
+}
+
+// listProcs queries active tracked Job Objects directly in O(k) without taking
+// a system-wide Toolhelp32 snapshot when every tracked root runs in a Job
+// Object (all StartProc agents on Windows), falling back to Toolhelp32 only for
+// external non-job roots.
 func listProcs() []procInfo {
+	var rootPIDs []int
+	knownPIDs := map[int]int{} // pid -> rootPid
+	tracker.mu.Lock()
+	for t := range tracker.roots {
+		if t.root.pid > 0 {
+			rootPIDs = append(rootPIDs, t.root.pid)
+			for pid := range t.known {
+				knownPIDs[pid] = t.root.pid
+			}
+		}
+	}
+	tracker.mu.Unlock()
+
+	if len(rootPIDs) == 0 {
+		if self, ok := procInfoOf(os.Getpid(), 0); ok {
+			return []procInfo{self}
+		}
+		return nil
+	}
+
+	allHaveJobs := true
+	rootJobs := make([]windows.Handle, len(rootPIDs))
+	for i, rpid := range rootPIDs {
+		j, ok := jobs.Load(rpid)
+		if !ok {
+			allHaveJobs = false
+			break
+		}
+		rootJobs[i] = j.(windows.Handle)
+	}
+
+	if allHaveJobs {
+		seen := map[int]procInfo{}
+		for i, rpid := range rootPIDs {
+			pids := jobProcessIDs(rootJobs[i])
+			inJob := make(map[int]bool, len(pids)+1)
+			inJob[rpid] = true
+			for _, pid := range pids {
+				inJob[pid] = true
+			}
+			if rootInfo, ok := procInfoOf(rpid, 0); ok {
+				seen[rpid] = rootInfo
+			}
+			for _, pid := range pids {
+				if pid == rpid {
+					continue
+				}
+				info, ok := procInfoOf(pid, rpid)
+				if !ok {
+					continue
+				}
+				if info.ppid != rpid && !inJob[info.ppid] {
+					info.ppid = rpid
+				}
+				seen[pid] = info
+			}
+		}
+		for pid, rpid := range knownPIDs {
+			if _, ok := seen[pid]; !ok {
+				if info, ok := procInfoOf(pid, rpid); ok {
+					seen[pid] = info
+				}
+			}
+		}
+		ps := make([]procInfo, 0, len(seen))
+		for _, info := range seen {
+			ps = append(ps, info)
+		}
+		return ps
+	}
+
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil
@@ -210,36 +313,16 @@ func listProcs() []procInfo {
 
 	interest := map[int]struct{}{os.Getpid(): {}}
 	var queue []int
-	tracker.mu.Lock()
-	for t := range tracker.roots {
-		if t.root.pid > 0 {
-			interest[t.root.pid] = struct{}{}
-			queue = append(queue, t.root.pid)
-		}
-		for pid := range t.known {
-			if _, seen := interest[pid]; !seen {
-				interest[pid] = struct{}{}
-				queue = append(queue, pid)
-			}
+	for _, rpid := range rootPIDs {
+		interest[rpid] = struct{}{}
+		queue = append(queue, rpid)
+	}
+	for pid := range knownPIDs {
+		if _, seen := interest[pid]; !seen {
+			interest[pid] = struct{}{}
+			queue = append(queue, pid)
 		}
 	}
-	tracker.mu.Unlock()
-
-	jobs.Range(func(k, v any) bool {
-		rootPid, _ := k.(int)
-		if rootPid > 0 {
-			interest[rootPid] = struct{}{}
-			queue = append(queue, rootPid)
-		}
-		for _, pid := range jobProcessIDs(v.(windows.Handle)) {
-			if _, seen := interest[pid]; !seen {
-				interest[pid] = struct{}{}
-				queue = append(queue, pid)
-			}
-		}
-		return true
-	})
-
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]

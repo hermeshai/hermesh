@@ -192,7 +192,7 @@ func TestQoderACPBackgroundTasksAndTranscriptCompletion(t *testing.T) {
 		transcriptFile := filepath.Join(projDir, "sess-qoder-2.jsonl")
 
 		drv := NewDriver("")
-		drv.TaskLogPollInterval = 15 * time.Millisecond
+		drv.TaskLogPollInterval = time.Hour
 		s := &session{
 			drv:       drv,
 			bin:       "/usr/local/bin/qoder",

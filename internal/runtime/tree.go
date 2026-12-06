@@ -470,9 +470,11 @@ func (t *tracked) snapshotNow() {
 
 // stop kills every remembered descendant still alive and stops tracking.
 func (t *tracked) stop() int {
-	tracker.mu.Lock()
-	delete(tracker.roots, t)
-	tracker.mu.Unlock()
+	defer func() {
+		tracker.mu.Lock()
+		delete(tracker.roots, t)
+		tracker.mu.Unlock()
+	}()
 	killed := 0
 	for i := 0; i < 3; i++ { // catch processes forked meanwhile
 		snap := scanProcs()
@@ -501,7 +503,13 @@ func KillTree(pgid int) {
 	if pgid <= 1 {
 		return
 	}
-	t := &tracked{root: procInfo{pid: pgid}, known: map[int]int64{}}
+	t := &tracked{root: procInfo{pid: pgid}, known: map[int]int64{}, ppids: map[int]int{}}
+	tracker.mu.Lock()
+	if tracker.roots == nil {
+		tracker.roots = map[*tracked]struct{}{}
+	}
+	tracker.roots[t] = struct{}{}
+	tracker.mu.Unlock()
 	snap := scanProcs()
 	for _, p := range snap.procs {
 		if p.pid == pgid {
