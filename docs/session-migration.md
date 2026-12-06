@@ -2,7 +2,7 @@
 
 状态：v3（2026-12-05，按 PR #128 评审改为 git bundle 传输 + 落盘迁移状态机；源会话迁走后成为普通归档会话）。交互原型见 [session-migration-demo.html](session-migration-demo.html)。
 
-相关文档：[state-sync.md](state-sync.md)（状态同步与单机权威副本）、[settings-environments.md](settings-environments.md)（环境、项目与储存空间）、[trusted-devices.md](trusted-devices.md)（Owner 可信设备与执行环境角色）、[technical-design.md](technical-design.md)（不可信中继与安全基线）、[agent-provider-lifecycle.md](agent-provider-lifecycle.md)（Agent 提供方探测与维护）、[session-files.md](session-files.md)（Checkpoint 历史文件回看）。
+本文档定义 Hermesh 跨环境会话迁移（Session Migration）的端到端技术方案、交互体验与安全边界。相关实现位于 `internal/kernel/vcs/migrate.go`、`internal/kernel/migrate.go`、`internal/owner/migrate.go`、`packages/core/src/migration.ts` 与 `apps/desktop/src/renderer/src/migration.ts`。
 
 ---
 
@@ -35,7 +35,7 @@
 
 - **不自动在云端 clone 未配置的仓库**：未 clone 的仓库通常缺少依赖、环境变量与构建工具链，擅自 clone 并注册反而不可用；V1 视为硬前置条件直接拦截。
 - **不将未提交草稿默认 push 到 GitHub/GitLab `origin`**：避免公开仓库草稿泄露、触发 CI/Push Protection 或因只读/国内网络导致失败。
-- **不迁移 Her 对话（及嵌套子任务树）**：Her 会话强绑定各自 Her Server 的独立记忆、技能与连接器（见 [her-server.md](her-server.md)），V1 预留协议与分发扩展点，界面提示暂不支持。
+- **不迁移 Her 对话（及嵌套子任务树）**：Her 会话强绑定各自 Her Server 的独立记忆、技能与连接器，V1 预留协议与分发扩展点，界面提示暂不支持。
 - **不做 OS 进程热迁移**：不尝试跨机迁移正在执行的工具子进程或后台 dev server；运行中的会话通过「等本轮完成再迁 / 立即中断并迁移」显式处理。
 
 ---
@@ -47,7 +47,7 @@
 | D1 | **双向对称协议**（`环境 A ↔ 环境 B`），不区分「上传云端」与「拉回本地」 | 用户工作流天然双向：出门推云端、回家拉回 Mac；对称模型让前端与内核代码量减半 |
 | D2 | **默认语义为 Move（单会话接力）**；Fork 语义仅通过菜单或后续 `Option + 拖拽` 提供 | 符合 OS 拖拽直觉，避免双向来回切换几次后侧栏堆满同名“双胞胎”会话 |
 | D3 | **目标机生成新 `session_id`，源会话成为归档会话并指向新会话** | `internal/kernel/engine.go` 的 `OwnsSession()` 通过 `s_<8位machine_id前缀>_<ulid>` 路由所有请求；换新 ID + 完整导入历史 + `SessionLineage` 互指（`migrated_from_*` / `migrated_to_*`）。run、checkpoint、runtime request 在目标机上也换新 id（它们的主键是全局的，A→B→A 往返时不能撞上自己）。源会话不隐藏、不打墓碑：目标副本有问题时用户可以取消归档作为退路 |
-| D4 | **源环境旧 worktree 保留 24 小时，之后按归档清理释放** | 被跳过的大文件与 `.env` 等忽略文件留在这里，目标机在此期间可按需补同步；24 小时后走归档会话的正常清理（重启后同样按 24 小时计），沿用 [settings-environments.md](settings-environments.md) D7/D8 |
+| D4 | **源环境旧 worktree 保留 24 小时，之后按归档清理释放** | 被跳过的大文件与 `.env` 等忽略文件留在这里，目标机在此期间可按需补同步；24 小时后走归档会话的正常清理（重启后同样按 24 小时计） |
 | D5 | **未配置同源项目视为不可投放**（与离线同级处理） | 仅 clone 裸仓库往往无法直接构建运行；把「同源项目已存在」作为前置条件可大幅收敛异常分支，保持全绿直达体验 |
 | D6 | **同源项目优先按 Git 仓库指纹匹配**（归一化 `origin` remote URL + 根 commit SHA），而非仅比对 `project_id` | 避免 Mac 上叫 `hermesh`、云端叫 `hermesh-dev` 认不出，或同名不同仓库误迁；V1 仅支持 Git 仓库项目会话，无项目（Scratch）会话因共享目录暂不支持迁移 |
 | D7 | **全绿即松手直达，仅半绿（带 `…`）弹极简 Resolver Sheet** | 遵循 macOS Direct Manipulation 原则：零风险全绿不打断心流，靠 140ms 跨组视觉防抖防误触、靠传输中可取消和队列续发兜底；只有真正需要拍板（换 Agent / Running 处理 / 大体积确认）时才问 1 个问题 |
@@ -149,7 +149,7 @@
 
 ### 4.1 架构约束与总体数据流
 
-依据 [state-sync.md](state-sync.md) 与现有 `internal/owner/` 实现，Hermesh 的会话同步遵循三项既定事实：
+依据现有 `internal/owner/` 与 `internal/kernel/` 实现，Hermesh 的会话同步遵循三项既定事实：
 1. **单机 SQLite 权威**：每台 `hermeshd` 独立存储自己的会话表与 worktree，执行机之间互不直连。
 2. **Relay 不可信**：Relay 只维护在线列表并盲转发密文，绝不落盘或解密会话内容。
 3. **`session_id` 携带机器路由前缀**：`internal/kernel/engine.go` 的 `OwnsSession(machineID, sessionID)` 依赖 `s_<8位machine_id前缀>_<ulid>` 路由 RPC。
