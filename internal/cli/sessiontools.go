@@ -483,4 +483,3 @@ func (a *app) toolMessageSend(cmd *cobra.Command, to, body, subject, replyTo str
 		Delivered: "queued",
 	})
 }
-

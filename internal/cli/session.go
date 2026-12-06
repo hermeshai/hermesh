@@ -1611,7 +1611,7 @@ func buildRawProjectionEvents(proj *sessionv1.SessionProjection) []rawSynthEvent
 				at: t, ord: 2, turn: turn, evType: "tool_call", isRoutineTool: true,
 				render: func(seq uint64, _ eventViewMode) (object, string) {
 					return object{{"seq", seq}, {"ts", tsJSON(it.CreatedAt)}, {"turn", turn}, {"type", "tool_call"},
-						{"call_id", it.ItemId}, {"kind", "edit"}, {"name", "Write"}, {"summary", summary}, {"decision", "allow"}, {"reason", ""}},
+							{"call_id", it.ItemId}, {"kind", "edit"}, {"name", "Write"}, {"summary", summary}, {"decision", "allow"}, {"reason", ""}},
 						fmt.Sprintf("[#%d] • %s\n", seq, summary)
 				},
 			})
@@ -1626,7 +1626,7 @@ func buildRawProjectionEvents(proj *sessionv1.SessionProjection) []rawSynthEvent
 				render: func(seq uint64, mode eventViewMode) (object, string) {
 					summary, _ := clipForMode(baseSummary, mode, 300, 2000)
 					return object{{"seq", seq}, {"ts", tsJSON(it.CreatedAt)}, {"turn", turn}, {"type", "tool_call"},
-						{"call_id", it.ItemId}, {"kind", "command"}, {"name", cmp.Or(it.ToolName, "bash")}, {"summary", summary}, {"decision", "allow"}, {"reason", ""}},
+							{"call_id", it.ItemId}, {"kind", "command"}, {"name", cmp.Or(it.ToolName, "bash")}, {"summary", summary}, {"decision", "allow"}, {"reason", ""}},
 						fmt.Sprintf("[#%d] • %s: %s\n", seq, cmp.Or(it.ToolName, "bash"), oneLine(summary, 200))
 				},
 			})
@@ -1638,7 +1638,7 @@ func buildRawProjectionEvents(proj *sessionv1.SessionProjection) []rawSynthEvent
 						trunc := it.OutputTruncated || clipped
 						txtOut, txtClip := clipForMode(it.Output, mode, 400, 2000)
 						return object{{"seq", seq}, {"ts", tsJSON(cmp.Or(it.UpdatedAt, it.CreatedAt))}, {"turn", turn}, {"type", "tool_result"},
-							{"call_id", it.ItemId}, {"summary", outTxt}, {"is_error", isErr}, {"truncated", trunc}},
+								{"call_id", it.ItemId}, {"summary", outTxt}, {"is_error", isErr}, {"truncated", trunc}},
 							fmt.Sprintf("[#%d]   %s\n", seq, txtWithTruncHint(txtOut, it.OutputTruncated || txtClip, seq))
 					},
 				})

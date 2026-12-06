@@ -395,7 +395,9 @@ func newStubFullSocket(t *testing.T, svc *stubFullSessionSvc) string {
 
 func TestEventsStableSeqSingleDrillDownAndFilters(t *testing.T) {
 	base := time.Date(2026, 4, 15, 11, 0, 0, 0, time.UTC)
-	ts := func(sec int) *timestamppb.Timestamp { return timestamppb.New(base.Add(time.Duration(sec) * time.Second)) }
+	ts := func(sec int) *timestamppb.Timestamp {
+		return timestamppb.New(base.Add(time.Duration(sec) * time.Second))
+	}
 	hugeReply := strings.Repeat("A", 3500) + "UNTRUNCATED_SINGLE_SEQ_TAIL"
 	hugeToolOut := strings.Repeat("B", 8500) + "HUGE_TOOL_STDOUT_TAIL"
 
