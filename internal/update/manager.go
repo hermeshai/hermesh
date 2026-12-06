@@ -7,9 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -114,26 +112,12 @@ func (m *Manager) detectMode() {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
-	if runtime.GOOS == "darwin" {
-		if idx := strings.Index(exe, ".app/Contents/"); idx > 0 {
-			appPath := exe[:idx+4]
-			if !strings.HasPrefix(appPath, "/Volumes/") && dirProbeWritable(filepath.Dir(appPath)) {
-				m.mode = modeApp
-				m.appPath = appPath
-			}
-			return
+	if appPath, managed := detectDesktopApp(exe); managed {
+		if appPath != "" {
+			m.mode = modeApp
+			m.appPath = appPath
 		}
-	}
-	if runtime.GOOS == "windows" {
-		appRoot := filepath.Join(os.Getenv("LOCALAPPDATA"), "HermeshApp")
-		if _, err := os.Stat(filepath.Join(appRoot, "Update.exe")); err == nil {
-			stub := filepath.Join(appRoot, "Hermesh.exe")
-			if _, err := os.Stat(stub); err == nil {
-				m.mode = modeApp
-				m.appPath = stub
-			}
-			return
-		}
+		return
 	}
 	dir, err := Dir()
 	if err != nil {
@@ -510,23 +494,6 @@ func (m *Manager) runAppUpdate(ctx context.Context, reqID string) {
 	if err := launch(appPath); err != nil {
 		m.log.Warn("launching desktop app for update", "app", appPath, "err", err)
 	}
-}
-
-func launchDesktopApp(appPath string) error {
-	if appPath == "" {
-		return nil
-	}
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", "-gj", "-a", appPath, "--args", "--login").Run()
-	case "windows":
-		cmd := exec.Command(appPath, "--hermesh-at-login")
-		if err := cmd.Start(); err != nil {
-			return err
-		}
-		return cmd.Process.Release()
-	}
-	return nil
 }
 
 func (m *Manager) ReportLocal(availableVersion, requestID, phase, errMsg string) {
