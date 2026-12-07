@@ -19,6 +19,7 @@ use crate::cdp::Conn;
 /// How long one CDP command may take before it counts as lost.
 pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 /// Maximum bytes of child stderr kept for startup diagnostics.
+#[cfg(unix)]
 const STDERR_TAIL_MAX: usize = 4096;
 
 #[derive(Clone, Debug)]
@@ -159,13 +160,13 @@ pub fn launch_user_browser(browser_label: Option<&str>) -> bool {
     #[cfg(target_os = "macos")]
     {
         let app = macos_app_name(browser_label);
-        return std::process::Command::new("/usr/bin/open")
+        std::process::Command::new("/usr/bin/open")
             .args(["-g", "-a", &app])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .is_ok();
+            .is_ok()
     }
     #[cfg(not(target_os = "macos"))]
     {
