@@ -30,7 +30,7 @@ const SKIP_TEXT_SCAN = new Set([
   "her/Cargo.lock",
   "her/tools/check-public.sh",
   "scripts/ci/check-repo-hygiene.mjs",
-  "apps/desktop/scripts/eslint-rules.test.mjs",
+  "scripts/ci/eslint-rules.test.mjs",
 ]);
 
 export function checkShellPortability(rel, content) {

@@ -5,17 +5,17 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Linter } from "eslint";
 import tseslint from "typescript-eslint";
-import { checkRepoHygiene, checkShellPortability, checkTextHygiene } from "../../../scripts/ci/check-repo-hygiene.mjs";
-import { compareBaselines } from "../../../scripts/ci/eslint-baseline.mjs";
-import { hermeshPlugin } from "../../../scripts/ci/eslint-hermesh-plugin.mjs";
+import { checkRepoHygiene, checkShellPortability, checkTextHygiene } from "./check-repo-hygiene.mjs";
+import { compareBaselines } from "./eslint-baseline.mjs";
+import { hermeshPlugin } from "./eslint-hermesh-plugin.mjs";
 import {
   checkSwiftFile,
   checkXcstringsCompletenessAndSpecifiers,
   findMissingSwiftLiterals,
   lintSwiftRepo,
-} from "../../../scripts/ci/lint-swift.mjs";
+} from "./lint-swift.mjs";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function lintTsx(code) {
   const linter = new Linter({ configType: "flat" });

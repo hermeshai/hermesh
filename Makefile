@@ -28,7 +28,7 @@ lint-js:
 	pnpm install --frozen-lockfile
 	pnpm -r typecheck
 	pnpm lint
-	node --test apps/desktop/src/main/arch.test.ts apps/desktop/src/shared/locales.test.ts apps/desktop/scripts/eslint-rules.test.mjs
+	node --test apps/desktop/src/main/arch.test.ts apps/desktop/src/shared/locales.test.ts scripts/ci/eslint-rules.test.mjs
 
 # her's clippy.toml and [workspace.lints], as her-ci.yml runs them.
 lint-rust:
@@ -55,6 +55,7 @@ test-app-js:
 	pnpm --filter @hermesh/her-protocol test
 	pnpm --filter @hermesh/her-client test
 	pnpm --filter @hermesh/desktop test
+	node --test scripts/ci/eslint-rules.test.mjs
 
 test-app: test-app-js
 	cd packages/HermeshKit && swift test
