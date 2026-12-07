@@ -182,7 +182,7 @@ pub fn launch_user_browser(browser_label: Option<&str>) -> bool {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "called on macOS only"))]
 fn macos_app_name(browser_label: Option<&str>) -> String {
     let lower = browser_label.unwrap_or("").trim().to_ascii_lowercase();
     if lower.contains("canary") {

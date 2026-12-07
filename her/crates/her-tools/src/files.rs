@@ -22,7 +22,7 @@ pub struct FileStamp {
 
 impl FileStamp {
     pub fn of(meta: &std::fs::Metadata) -> Self {
-        #[cfg_attr(not(unix), allow(unused_mut))]
+        #[cfg_attr(not(unix), allow(unused_mut, reason = "changed on Unix only"))]
         let mut stamp = Self {
             size: meta.len(),
             mtime: meta.modified().ok(),
