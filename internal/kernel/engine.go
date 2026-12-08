@@ -10249,12 +10249,37 @@ func (e *Engine) runArchiveCleanup(sessionID string) {
 // ClearWorktreeKeptLocked clears WorktreeKept on an archived session once its
 // worktree is released later (caller must already hold WithSessionLock).
 func (e *Engine) ClearWorktreeKeptLocked(sessionID string) {
+	e.SyncReleasedWorktreeLocked(sessionID, "")
+}
+
+// SyncReleasedWorktreeLocked clears WorktreeKept and, when actualBranch is
+// non-empty and differs from the recorded session branch (for example after an
+// agent created a feature/PR branch inside the worktree), updates the session's
+// recorded branch so future turns restore that branch. Caller must hold WithSessionLock.
+func (e *Engine) SyncReleasedWorktreeLocked(sessionID, actualBranch string) {
 	events, err := e.st.Mutate(func(tx *store.Tx) error {
 		sNow, err := tx.GetSession(sessionID)
-		if err != nil || !sNow.GetWorkspaceStrategy().GetWorktreeKept() {
+		if err != nil || sNow == nil {
 			return nil
 		}
-		sNow.WorkspaceStrategy.WorktreeKept = false
+		changed := false
+		if sNow.GetWorkspaceStrategy().GetWorktreeKept() {
+			sNow.WorkspaceStrategy.WorktreeKept = false
+			changed = true
+		}
+		if actualBranch != "" {
+			if sNow.Branch != actualBranch {
+				sNow.Branch = actualBranch
+				changed = true
+			}
+			if sNow.WorkspaceStrategy != nil && sNow.WorkspaceStrategy.Branch != actualBranch {
+				sNow.WorkspaceStrategy.Branch = actualBranch
+				changed = true
+			}
+		}
+		if !changed {
+			return nil
+		}
 		syncSessionSummary(sNow)
 		if err := tx.PutSessionPreserveUpdatedAt(sNow); err != nil {
 			return err
