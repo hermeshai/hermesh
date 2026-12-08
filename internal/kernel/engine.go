@@ -3856,7 +3856,9 @@ func (e *Engine) resolveWorkdirCtx(ctx context.Context, sess *sessionv1.Session)
 		if needsRestore {
 			if ckpts, cErr := e.st.Checkpoints(sess.SessionId); cErr == nil && len(ckpts) > 0 {
 				if latest := ckpts[len(ckpts)-1]; latest.GitTreeOid != "" {
-					_ = e.vcs.RestoreTree(ctx, restored, latest.GitTreeOid)
+					if rErr := e.vcs.RestoreTree(ctx, restored, latest.GitTreeOid); rErr != nil {
+						e.log.Warn("restore worktree checkpoint failed", "session", sess.SessionId, "err", rErr)
+					}
 				}
 			}
 		}
@@ -10048,7 +10050,9 @@ func (e *Engine) UpdateSession(ctx context.Context, p *Principal, req *sessionv1
 			}
 		}
 		if res != nil && res.Session != nil {
-			_, _ = e.resolveWorkdirCtx(ctx, res.Session)
+			if _, rErr := e.resolveWorkdirCtx(ctx, res.Session); rErr != nil {
+				e.log.Warn("unarchive workdir restore failed", "session", res.Session.SessionId, "err", rErr)
+			}
 		}
 	}
 	e.publish(events, nil)
