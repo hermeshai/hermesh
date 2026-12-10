@@ -71,7 +71,6 @@ export async function installer(
   move: "success" | "cancel" | "error" = "success",
   // prefs: preferences.json as an older app left it (no stayOnline: migrated when the app starts); stayOnline off otherwise.
   options: {
-    autoDownload?: boolean;
     checkedAt?: number;
     failures?: number;
     attemptedAt?: number;

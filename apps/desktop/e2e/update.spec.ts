@@ -72,9 +72,6 @@ test("the app finds, downloads and installs a new version, and restarts into it 
   test.skip(!bundle, "set HERMESH_UPDATE_APP (TestDesktopUpdate)");
   test.setTimeout(5 * 60_000);
   expect(bundleVersion()).toBe(from);
-  // 自动下载更新 off, so each step shows: available, downloading, ready.
-  fs.mkdirSync(path.join(data, "desktop"), { recursive: true });
-  fs.writeFileSync(path.join(data, "desktop", "updates.json"), JSON.stringify({ autoDownload: false }));
 
   const a = await start();
   const updates = await openUpdates(a.browser, a.main);

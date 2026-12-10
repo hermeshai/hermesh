@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "homepage-demo",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", ".claude/worktrees/homepage-story/docs"],
+      "port": 4173
+    },
+    {
+      "name": "website",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "/Users/yipengfei/CodeSpace/hermesh-cloud/.claude/worktrees/homepage-story/web/console", "exec", "next", "dev", "-p", "3100"],
+      "port": 3100
+    }
+  ]
+}

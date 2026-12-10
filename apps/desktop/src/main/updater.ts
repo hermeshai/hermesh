@@ -35,6 +35,8 @@ declare const __HERMESH_UPDATE_FEED__: string;
 declare const __HERMESH_RELEASE_VERSION__: string;
 declare const __HERMESH_RELEASE_PUBKEY__: string;
 const feedURL = `${__HERMESH_UPDATE_FEED__ || "https://github.com/hermeshai/hermesh/releases/latest/download"}/RELEASES-${process.platform}-${process.arch}.json`;
+// Test-build hook for scripts/check-windows-update.ps1 (constant false in release builds).
+const testAutoDownload = Boolean(__HERMESH_UPDATE_FEED__) && process.env.HERMESH_TEST_AUTO_DOWNLOAD === "1";
 // The Windows app installed by its Setup.exe only (not development and test runs).
 const supported = app.isPackaged && (platform.token === "mac" || platform.installed);
 /** The Windows feed's package: where, its SHA-256, and Squirrel's RELEASES line for it. */
@@ -51,7 +53,6 @@ const bundled = releaseCatalog(enNotes, zhNotes, __HERMESH_RELEASE_VERSION__, ja
 let notes: ReleaseNote[] = bundled;
 
 type Settings = {
-  autoDownload: boolean;
   checkedAt: number | null;
   attemptedAt: number | null;
   failures: number;
@@ -68,7 +69,6 @@ function prefs(): Settings {
       if (value && typeof value === "object") saved = value;
     } catch { /* First launch. */ }
     settings = {
-      autoDownload: saved.autoDownload !== false,
       checkedAt: typeof saved.checkedAt === "number" ? saved.checkedAt : null,
       attemptedAt: typeof saved.attemptedAt === "number" ? saved.attemptedAt : null,
       failures: typeof saved.failures === "number" ? Math.max(0, saved.failures) : 0,
@@ -85,14 +85,6 @@ function save() {
   } catch (e) { console.warn("could not save update preferences:", e); }
 }
 
-export function setAutoDownload(on: boolean): UpdateInfo {
-  prefs().autoDownload = on;
-  save();
-  if (on && update.state === "available") download();
-  else changed();
-  return updateInfo();
-}
-
 export function snooze() {
   if (update.state !== "ready" && update.state !== "available") return;
   prefs().snoozedVersion = update.version;
@@ -105,7 +97,7 @@ const approvalBusy = () => signerBusy() || world.pairings.length > 0 || signInPe
 
 export function updateInfo(): UpdateInfo {
   const p = prefs();
-  return { version: app.getVersion(), autoDownload: p.autoDownload, checkedAt: p.checkedAt,
+  return { version: app.getVersion(), checkedAt: p.checkedAt,
     attemptedAt: p.attemptedAt, snoozedVersion: p.snoozedVersion, snoozedUntil: p.snoozedUntil,
     approvalPending: approvalBusy(), notes, update };
 }
@@ -268,7 +260,7 @@ export async function check(forceDownload = false) {
     const remoteNotes = feedNotes(feed.hermeshNotes);
     notes = [...remoteNotes, ...bundled.filter((n) => !remoteNotes.some((r) => r.version === n.version))];
     prefs().checkedAt = Date.now();
-    const next = apply({ type: "feed", latest: feed.currentRelease, current: app.getVersion(), autoDownload: forceDownload || Boolean(remoteRequestId) || prefs().autoDownload });
+    const next = apply({ type: "feed", latest: feed.currentRelease, current: app.getVersion(), download: forceDownload || Boolean(remoteRequestId) || testAutoDownload });
     if (next.state !== "downloading") prefs().failures = 0;
     save();
     if (next.state === "downloading") {
@@ -379,9 +371,7 @@ async function downloadPackage(): Promise<string> {
 }
 export function download() {
   if (update.state !== "available") return;
-  clearTimeout(timer);
-  apply({ type: "download" });
-  startDownload();
+  void check(true);
 }
 export function openUpdates(manual = false) {
   showUpdates();

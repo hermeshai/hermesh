@@ -93,11 +93,6 @@
     "menuBadgeTitle_win": "通知区域图标显示圆点",
     "menuBadgeTitle_linux": "系统托盘图标显示圆点"
   },
-  "update": {
-    "title": "更新",
-    "autoDownload": "自动下载更新",
-    "autoDownloadDesc": "下载好后，退出或重新启动 Hermesh 时安装"
-  },
   "account": {
     "removeDeviceMessage": "该设备将立即失去批准权限，其关联的执行环境也会一并移除。此前由该设备批准的环境和个人 Agent 将改由这台 Mac 重新签发，照常可用（需要 Touch ID）。",
     "removeDeviceMessage_win": "该设备将立即失去批准权限，其关联的执行环境也会一并移除。此前由该设备批准的环境和个人 Agent 将改由这台电脑重新签发，照常可用（需要 Windows Hello）。",

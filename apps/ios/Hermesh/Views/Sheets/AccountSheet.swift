@@ -190,7 +190,7 @@ struct AccountView: View {
             Section {
                 ForEach(model.devices.sorted { $0.thisDevice && !$1.thisDevice }, id: \.keyID) { d in
                     HStack(spacing: 12) {
-                        Image(systemName: d.platform == "ios" ? "iphone" : "laptopcomputer").frame(width: 28, height: 28).foregroundStyle(.secondary)
+                        Image(systemName: d.platform == "ios" || d.platform == "android" ? "iphone" : "laptopcomputer").frame(width: 28, height: 28).foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.thisDevice ? String(localized: "This iPhone") : d.label)
                             Text(d.machineID.isEmpty ? String(localized: "Approves; doesn’t run tasks") : String(localized: "Also runs tasks · \(model.machines.first { $0.machineID == d.machineID }?.online == true ? String(localized: "Online") : String(localized: "Offline"))"))

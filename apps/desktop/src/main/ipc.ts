@@ -12,7 +12,7 @@ import { platform } from "./platform";
 import { cancelSignIn, completeResume, completeSignIn, connectURL, errorMessage, signIn, signInPending, takeLinks } from "./signin";
 import { checkGitHubStar, starGitHubRepo } from "./star";
 import { refreshTrayLid } from "./tray";
-import { catchUp, check, download, install, openUpdates, returnToApproval, setAutoDownload, snooze, updateInfo } from "./updater";
+import { catchUp, check, download, install, openUpdates, returnToApproval, snooze, updateInfo } from "./updater";
 import { mainWindow, ours, setMode, setNoticeTarget, settingsWindow, showHerConsole, showMain, showScreenWindow, showSettings, showWhatsNew, sizeUpdates } from "./windows";
 
 const allowedSFSymbols = new Set([
@@ -411,7 +411,6 @@ export function registerIPC() {
   ipcMain.on("check-for-updates", (e) => trusted(e) && check());
   ipcMain.on("download-update", (e) => trusted(e) && download());
   ipcMain.on("install-update", (e) => trusted(e) && install());
-  ipcMain.handle("set-auto-download", (e, on: unknown) => (trusted(e) && typeof on === "boolean" ? setAutoDownload(on) : null));
   ipcMain.handle("github-star-check", (e) => (trusted(e) ? checkGitHubStar() : "offline"));
   ipcMain.handle("github-star-put", (e, preferWeb: unknown) => (trusted(e) ? starGitHubRepo(preferWeb === true) : "opened"));
 

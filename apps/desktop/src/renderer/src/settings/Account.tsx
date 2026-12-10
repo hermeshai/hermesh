@@ -123,7 +123,7 @@ export function Account() {
           </div>
           {others.map((d) => (
             <div className="frow" role="listitem" key={d.keyId}>
-              <span className="acct-tile"><Icon name={d.platform === "ios" ? "phone" : "laptop"} /></span>
+              <span className="acct-tile"><Icon name={d.platform === "ios" || d.platform === "android" ? "phone" : "laptop"} /></span>
               <div className="ft">
                 <div className="fn">{d.label}</div>
                 <div className="fdesc">{t("account.viaAccount")}</div>

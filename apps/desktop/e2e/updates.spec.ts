@@ -39,8 +39,8 @@ async function holdWorkArea(app: ElectronApplication, route: string) {
   }, route);
 }
 
-test("background discovery stays quiet; details, snooze and automatic download share one window", async () => {
-  const app = await installer(true, "success", { autoDownload: false });
+test("background discovery notifies without downloading; details, snooze and explicit download share one window", async () => {
+  const app = await installer(true);
   const main = await app.firstWindow();
   await expect((await sessionList(main))).toContainText("写 hello");
   // The overview leaves room for the sidebar reminder even on CI's small display.
@@ -49,6 +49,7 @@ test("background discovery stays quiet; details, snooze and automatic download s
   await app.evaluate(() => { (globalThis as unknown as Hook).installTest.latest = "1.2.0"; });
   await advance(app, 30_000);
   await expect(main.getByRole("button", { name: /有可用更新/ })).toBeVisible();
+  expect(await app.evaluate(() => (globalThis as unknown as Hook).installTest.downloads)).toBe(0);
   expect(app.windows()).toHaveLength(1);
   const [updates] = await Promise.all([app.waitForEvent("window"), main.getByRole("button", { name: /有可用更新/ }).click()]);
   await expect(updates.getByRole("status")).toHaveText("有可用更新");
@@ -66,14 +67,16 @@ test("background discovery stays quiet; details, snooze and automatic download s
   await settings.getByRole("navigation", { name: "设置" }).getByRole("button", { name: "通用" }).click();
   await expect(settings.getByRole("main", { name: "通用" })).toBeVisible();
   await expect(settings.getByRole("status", { name: "更新状态" })).toHaveCount(0);
+  await expect(settings.getByRole("switch", { name: "自动下载更新" })).toHaveCount(0);
   await expect(settings.getByRole("button", { name: /检查更新|下载更新|重新启动以更新/ })).toHaveCount(0);
-  await settings.getByRole("switch", { name: "自动下载更新" }).click();
-  await expect.poll(() => app.evaluate(() => (globalThis as unknown as Hook).installTest.downloads)).toBe(1);
   const progress = await open(app, main);
+  await progress.getByRole("button", { name: "下载更新", exact: true }).click();
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as Hook).installTest.downloads)).toBe(1);
   await expect(progress.getByRole("status")).toContainText("正在下载 1.2.0");
   await expect(progress.getByRole("progressbar")).toBeVisible();
+  const requestsDuringDownload = await requests(app);
   await clickMenu(app, "checkForUpdates");
-  expect(await requests(app)).toBe(2);
+  expect(await requests(app)).toBe(requestsDuringDownload);
   await progress.getByRole("button", { name: "关闭", exact: true }).click();
   // Gone first: a window still closing is the one the menu would show, and it then closes.
   await expect.poll(() => app.windows().filter((p) => p.url().endsWith("#updates")).length).toBe(0);
@@ -108,6 +111,9 @@ test("approval protection covers the window and fast menu command; returning nev
   await clickMenu(app, "overview");
   await app.evaluate(() => { (globalThis as unknown as Hook).installTest.latest = "1.2.0"; });
   await advance(app, 30_000);
+  await expect(main.getByRole("button", { name: /有可用更新/ })).toBeVisible();
+  await main.evaluate(() => window.hermesh?.downloadUpdate());
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as Hook).installTest.downloads)).toBe(1);
   await app.evaluate(({ autoUpdater }) => autoUpdater.emit("update-downloaded", {}, "", "1.2.0"));
   await expect(main.getByRole("button", { name: /更新已就绪/ })).toBeVisible();
   await snap(main, "updates-sidebar");
@@ -205,7 +211,7 @@ test("About and Help lead to updates and readable history", async () => {
 });
 
 test("release history fits short content and keeps its actions visible with long notes", async () => {
-  const app = await installer(true, "success", { autoDownload: false });
+  const app = await installer(true);
   const main = await app.firstWindow();
   const [history] = await Promise.all([app.waitForEvent("window"), clickMenu(app, "whatsNew")]);
   await expect(history.getByRole("heading", { name: "版本 0.1.0-rc7" })).toBeVisible();
@@ -324,8 +330,8 @@ test("a restart restores the selected session, layout and unfinished answer", as
 });
 
 
-test("snooze survives relaunch, a later version reminds again, and missing notes never block download", async () => {
-  let app = await installer(true, "success", { autoDownload: false });
+test("snooze survives relaunch, a later version reminds again, clicking Download skips intermediate releases, and missing notes never block download", async () => {
+  let app = await installer(true);
   let main = await app.firstWindow();
   await app.evaluate(() => { const s = (globalThis as unknown as Hook).installTest; s.latest = "1.2.0"; s.badNotes = true; });
   await advance(app, 30_000);
@@ -343,16 +349,18 @@ test("snooze survives relaunch, a later version reminds again, and missing notes
   await app.evaluate(() => { const s = (globalThis as unknown as Hook).installTest; s.latest = "1.3.0"; s.badNotes = true; });
   await again.evaluate(() => window.hermesh?.checkForUpdates());
   await expect(main.getByRole("button", { name: /有可用更新/ })).toBeVisible();
+  // Even if another release lands before the user clicks Download, Download refreshes the feed and skips 1.3.0.
+  await app.evaluate(() => { const s = (globalThis as unknown as Hook).installTest; s.latest = "1.4.0"; s.badNotes = true; });
   await again.getByRole("button", { name: "下载更新" }).click();
-  await expect(again.getByRole("status")).toContainText("正在下载 1.3.0");
-  await app.evaluate(({ autoUpdater }) => autoUpdater.emit("update-downloaded", {}, "", "1.3.0"));
+  await expect(again.getByRole("status")).toContainText("正在下载 1.4.0");
+  await app.evaluate(({ autoUpdater }) => autoUpdater.emit("update-downloaded", {}, "", "1.4.0"));
   await expect(again.getByRole("button", { name: "重新启动以更新" })).toBeVisible();
   await expect(main.getByRole("button", { name: /更新已就绪/ })).toBeVisible();
 });
 
 
 test("update windows fit their content with balanced action spacing and scroll long notes", async () => {
-  const app = await installer(true, "success", { autoDownload: false });
+  const app = await installer(true);
   const main = await app.firstWindow();
   const updates = await open(app, main);
   const status = updates.getByRole("status", { name: "更新状态" });

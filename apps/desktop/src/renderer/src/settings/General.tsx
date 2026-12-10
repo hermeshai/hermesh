@@ -4,7 +4,6 @@ import { pickLanguage } from "@hermesh/core";
 import type { Appearance, Preferences } from "../../../shared/bridge";
 import { languages, resolveLanguage, type LanguageChoice } from "../../../shared/i18n";
 import { useIsDark } from "../appearance";
-import { useUpdate } from "../update";
 import { SRow, Switch } from "./common";
 
 /** The preferences that are switches. */
@@ -31,7 +30,7 @@ function MiniAnatomy() {
   );
 }
 
-/** General: the appearance and language, and updates (docs/settings-environments.md §5.8). */
+/** General: the appearance and language (docs/settings-environments.md §5.8). */
 export function General() {
   const { t } = useTranslation("settings");
   const isDark = useIsDark();
@@ -87,7 +86,6 @@ export function General() {
         </div>
         <Language prefs={prefs} setPrefs={setPrefs} />
       </div>
-      <Updates />
     </div>
   );
 }
@@ -170,15 +168,4 @@ function Language({ prefs, setPrefs }: { prefs?: Preferences; setPrefs: (p: Pref
           </select>
         </SRow>
   );
-}
-
-/** Update status lives in its own window; General keeps only the download preference. */
-function Updates() {
-  const { t } = useTranslation("settings");
-  const info = useUpdate();
-  return <div><div className="fgroup">
-    <SRow title={t("update.autoDownload")}>
-      <Switch label={t("update.autoDownload")} on={info?.autoDownload ?? true} disabled={!info || info.update.state === "unsupported"} set={(on) => { void window.hermesh?.setAutoDownload(on); }} />
-    </SRow>
-  </div><p className="set-foot">{t("update.autoDownloadDesc")}</p></div>;
 }

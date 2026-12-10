@@ -93,11 +93,6 @@
     "menuBadgeTitle_win": "Show a Dot on the Notification Area Icon",
     "menuBadgeTitle_linux": "Show a Dot on the Tray Icon"
   },
-  "update": {
-    "title": "Updates",
-    "autoDownload": "Download updates automatically",
-    "autoDownloadDesc": "Once downloaded, they install when Hermesh quits or restarts"
-  },
   "account": {
     "removeDeviceMessage": "This device will lose approval permissions immediately, and its machine will be removed too. Any machines and personal agents it approved will be re-signed by this Mac and continue working (requires Touch ID).",
     "removeDeviceMessage_win": "This device will lose approval permissions immediately, and its machine will be removed too. Any machines and personal agents it approved will be re-signed by this PC and continue working (requires Windows Hello).",

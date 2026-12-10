@@ -93,11 +93,6 @@
     "menuBadgeTitle_win": "通知領域アイコンにドットを表示",
     "menuBadgeTitle_linux": "システムトレイアイコンにドットを表示"
   },
-  "update": {
-    "title": "アップデート",
-    "autoDownload": "アップデートを自動的にダウンロード",
-    "autoDownloadDesc": "ダウンロード完了後、Hermesh の終了時または再起動時にインストールされます"
-  },
   "account": {
     "removeDeviceMessage": "このデバイスは直ちに承認権限を失い、紐づく実行環境も削除されます。このデバイスが承認した環境やパーソナルエージェントはこの Mac で再署名され、引き続き動作します（Touch ID が必要です）。",
     "removeDeviceMessage_win": "このデバイスは直ちに承認権限を失い、紐づく実行環境も削除されます。このデバイスが承認した環境やパーソナルエージェントはこの PC で再署名され、引き続き動作します（Windows Hello が必要です）。",
