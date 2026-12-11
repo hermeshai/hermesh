@@ -192,5 +192,12 @@
     "ja": "%lld バイト",
     "ko": "%lld바이트",
     "de": "%lld Byte"
+  },
+  "This iPhone does not have that owner key": {
+    "en": "This phone does not have that owner key",
+    "zh-Hans": "这部手机上没有这把所有者密钥",
+    "ja": "このスマートフォンにはそのオーナーキーがありません",
+    "ko": "이 휴대폰에는 해당 소유자 키가 없습니다",
+    "de": "Dieses Telefon hat diesen Eigentümerschlüssel nicht"
   }
 }
