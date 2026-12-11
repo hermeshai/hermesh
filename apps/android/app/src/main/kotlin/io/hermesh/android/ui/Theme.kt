@@ -23,7 +23,10 @@ import io.hermesh.android.AppPrefs
 // The app's look, as iOS draws it: the system's colours (light and dark), its text styles at the default size, and
 // the brand's accent. Compose's Material defaults are not used (docs/android-plan.md §3.1).
 
-/** The colours a page draws with: iOS's semantic colours, resolved for light or dark. */
+/**
+ * The colours a page draws with: iOS's semantic colours, resolved for light or dark, as iOS 26 and 27 have them
+ * (UIColor's, read on their simulators: red, orange, blue, purple and the separator changed in iOS 26).
+ */
 @Immutable
 data class Palette(
     val dark: Boolean,
@@ -95,19 +98,19 @@ data class Palette(
             groupedBackground = rgba(242, 242, 247),
             secondaryGroupedBackground = Color.White,
             tertiaryGroupedBackground = rgba(242, 242, 247),
-            separator = rgba(60, 60, 67, 0.29f),
+            separator = rgba(60, 60, 67, 0.12f),
             opaqueSeparator = rgba(198, 198, 200),
             systemFill = rgba(120, 120, 128, 0.2f),
             secondaryFill = rgba(120, 120, 128, 0.16f),
             tertiaryFill = rgba(118, 118, 128, 0.12f),
             quaternaryFill = rgba(116, 116, 128, 0.08f),
             gray5 = rgba(229, 229, 234),
-            orange = rgba(255, 149, 0),
-            red = rgba(255, 59, 48),
+            orange = rgba(255, 141, 40),
+            red = rgba(255, 56, 60),
             green = rgba(52, 199, 89),
-            blue = rgba(0, 122, 255),
+            blue = rgba(0, 136, 255),
             yellow = rgba(255, 204, 0),
-            purple = rgba(175, 82, 222),
+            purple = rgba(203, 48, 224),
             gray = rgba(142, 142, 147),
             fill = Color.Black.copy(alpha = 0.045f),
             fill2 = Color.Black.copy(alpha = 0.075f),
@@ -141,19 +144,19 @@ data class Palette(
             groupedBackground = Color.Black,
             secondaryGroupedBackground = rgba(28, 28, 30),
             tertiaryGroupedBackground = rgba(44, 44, 46),
-            separator = rgba(84, 84, 88, 0.6f),
+            separator = rgba(84, 84, 88, 0.5f),
             opaqueSeparator = rgba(56, 56, 58),
             systemFill = rgba(120, 120, 128, 0.36f),
             secondaryFill = rgba(120, 120, 128, 0.32f),
             tertiaryFill = rgba(118, 118, 128, 0.24f),
             quaternaryFill = rgba(118, 118, 128, 0.18f),
             gray5 = rgba(44, 44, 46),
-            orange = rgba(255, 159, 10),
-            red = rgba(255, 69, 58),
+            orange = rgba(255, 146, 48),
+            red = rgba(255, 66, 69),
             green = rgba(48, 209, 88),
-            blue = rgba(10, 132, 255),
-            yellow = rgba(255, 214, 10),
-            purple = rgba(191, 90, 242),
+            blue = rgba(0, 145, 255),
+            yellow = rgba(255, 214, 0),
+            purple = rgba(219, 52, 242),
             gray = rgba(142, 142, 147),
             fill = Color.White.copy(alpha = 0.045f),
             fill2 = Color.White.copy(alpha = 0.075f),
