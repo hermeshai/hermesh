@@ -127,7 +127,7 @@ fun HerMemoryPage(chat: HerChat, bot: String) {
             m != null -> {
                 if (m.text.isNotBlank()) {
                     section("text", footer = L("This is what Her reads. To change something, tell her.")) {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp).testTag("her-memory-text")) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 17.dp).testTag("her-memory-text")) {
                             SelectionContainer { MarkdownText(m.text, Modifier.fillMaxWidth()) }
                         }
                     }

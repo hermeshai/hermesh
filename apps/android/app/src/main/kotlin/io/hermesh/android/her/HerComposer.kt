@@ -316,7 +316,7 @@ private fun HerPopoverRow(title: String, symbol: String, id: String, action: () 
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Sym(symbol, 17.dp, color = colors.accent)
+        Sym(symbol, 17.dp, color = colors.label)
         T(title, style = Type.body)
     }
 }
@@ -422,7 +422,8 @@ fun HerApprovalPanel(chat: HerChat, approval: HerApproval, agent: HerAgent?, wai
         if (agent != null) T(L("Sub-agent · %@", agent.description.ifEmpty { agent.name }), Modifier.padding(horizontal = 2.dp), style = Type.caption, color = p.secondaryLabel)
         approval.reason?.let { T(it, Modifier.padding(horizontal = 2.dp), style = Type.caption, color = p.secondaryLabel) }
         Box(
-            Modifier.fillMaxWidth().heightIn(max = 132.dp).background(p.code, Rounded(14.dp)).border(0.5.dp, p.separator, Rounded(14.dp))
+            // 132 for what scrolls, as iOS's frame, and its padding round it.
+            Modifier.fillMaxWidth().heightIn(max = 150.dp).background(p.code, Rounded(14.dp)).border(0.5.dp, p.separator, Rounded(14.dp))
                 .verticalScroll(rememberScrollState()).padding(horizontal = 11.dp, vertical = 9.dp),
         ) {
             val mono = Type.footnote.monospaced

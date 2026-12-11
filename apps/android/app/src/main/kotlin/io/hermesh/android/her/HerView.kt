@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -199,7 +199,7 @@ private fun HerStage(chat: HerChat, header: Dp, team: Boolean, closeTeam: () -> 
             Box(Modifier.fillMaxWidth().height(fade).background(Brush.verticalGradient(listOf(p.background, p.background.copy(alpha = 0f)))))
         }
         // Over the conversation and its composer, under the capsule, not dimming them: the list grows from the capsule.
-        HerTaskListOverlay(team, chat, header - 6.dp, closeTeam)
+        HerTaskListOverlay(team, chat, header + 6.dp, closeTeam)
     }
 }
 
@@ -222,9 +222,9 @@ private fun HerHeader(
             Spacer(Modifier.weight(1f))
             trailing()
         }
-        Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.TopCenter), verticalArrangement = Arrangement.spacedBy((-16).dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.zIndex(1f).tap(
+                Modifier.zIndex(1f).size(72.dp).tap(
                     id = "her-avatar",
                     label = chat.bot?.name ?: "Her",
                 ) {
@@ -239,7 +239,7 @@ private fun HerHeader(
                 HerArrival()
                 HerAvatar(72.dp, busy = chat.live?.let(::herBusy) ?: false, greet = true)
             }
-            HerCapsule(chat, machine, chat.bot?.name ?: "Her", team, setTeam, Modifier.offset(y = (-16).dp))
+            HerCapsule(chat, machine, chat.bot?.name ?: "Her", team, setTeam)
         }
     }
 }
@@ -569,7 +569,8 @@ private fun HerArrival() {
         delay(1200)
         model.arrived = false
     }
-    Box(Modifier.size(180.dp), contentAlignment = Alignment.Center) {
+    // Behind her, as a background: it takes no room of its own, and the rings start at her size.
+    Box(Modifier.requiredSize(180.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(180.dp).alpha(alpha).drawBehind {
                 for (i in 0..1) {
@@ -579,7 +580,7 @@ private fun HerArrival() {
                 }
             },
         )
-        Ripple(Color(0.8f, 0.83f, 0.98f), delay = 0.4)
+        Ripple(Color(0.8f, 0.83f, 0.98f), Modifier.size(72.dp), delay = 0.4)
     }
 }
 

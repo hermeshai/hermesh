@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.hermesh.android.onboarding.openURL
 import io.hermesh.android.ui.ButtonLook
 import io.hermesh.android.ui.Capsule
@@ -136,7 +137,7 @@ fun HerOnboardingView(chat: HerChat, flow: HerOnboarding, machine: HerMachine) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HerSide {
                             Column(Modifier.herReply().padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                T(text(s), style = Type.body)
+                                T(text(s), style = Type.body.copy(lineHeight = 25.sp))
                                 detail(s)?.let { SelectionContainer { T(it, style = Type.caption, color = p.secondaryLabel, maxLines = 4) } }
                             }
                         }
