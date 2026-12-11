@@ -156,5 +156,12 @@
     "ja": "スペルを確認するか、新しい検索を試してください。",
     "ko": "철자를 확인하거나 새로운 검색을 시도하십시오.",
     "de": "Überprüfe die Schreibweise oder versuche eine neue Suche."
+  },
+  "This iPhone does not have that owner key": {
+    "en": "This phone does not have that owner key",
+    "zh-Hans": "这部手机上没有这把所有者密钥",
+    "ja": "このスマートフォンにはそのオーナーキーがありません",
+    "ko": "이 휴대폰에는 해당 소유자 키가 없습니다",
+    "de": "Dieses Telefon hat diesen Eigentümerschlüssel nicht"
   }
 }
