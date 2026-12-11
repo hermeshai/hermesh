@@ -659,28 +659,42 @@ fun PromptBubble(
             }
             if (hasText || quotes.isNotEmpty()) {
                 val shape = Rounded(18.dp)
-                ContextMenu(menu) {
-                    Box {
-                        Column(
-                            Modifier
-                                .background(if (from == null) p.bubble else p.fill2, shape)
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            val ink = if (from == null) p.bubbleText else p.label
-                            Styled(color = ink) {
-                                if (quotes.isNotEmpty() && quoting != null) {
-                                    QuotedInBubble(quotes.map { QuoteDraft(it) }, quoting.name, wholeAsReply = false, onBlue = from == null, show = quoting.show)
+                // No menu of its own, as on iOS: touch and hold selects in its words, and the selection's menu has
+                // Reply and 标记, and Copy, Rewind and Fork for the whole message.
+                Box {
+                    Column(
+                        Modifier
+                            .background(if (from == null) p.bubble else p.fill2, shape)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        val ink = if (from == null) p.bubbleText else p.label
+                        Styled(color = ink) {
+                            if (quotes.isNotEmpty() && quoting != null) {
+                                QuotedInBubble(quotes.map { QuoteDraft(it) }, quoting.name, wholeAsReply = false, onBlue = from == null, show = quoting.show)
+                            }
+                            if (text.isNotEmpty()) {
+                                val marks = quoting?.marks?.get(seq) ?: emptyList()
+                                val flash = quoting?.flash?.takeIf { it.seq == seq }?.text
+                                val ref = quoting?.takeIf { seq > 0 && it.canQuote }?.itemID?.invoke(seq)
+                                fun quote(words: String, partial: Boolean, mark: Boolean) {
+                                    val to = quoting ?: return
+                                    val q = QuoteDraft(ref = ref ?: return, own = true, text = words, partial = partial, mark = mark)
+                                    if (mark) to.mark(q) else to.reply(q)
                                 }
-                                if (text.isNotEmpty()) {
-                                    val marks = quoting?.marks?.get(seq) ?: emptyList()
-                                    val flash = quoting?.flash?.takeIf { it.seq == seq }?.text
+                                io.hermesh.android.QuotingSelection(
+                                    whole = text,
+                                    reply = ref?.let { { w: String, partial: Boolean -> quote(w, partial, false) } },
+                                    mark = ref?.let { { w: String, partial: Boolean -> quote(w, partial, true) } },
+                                    message = promptWholeMessage(context, model, text, attachments, turn, turnActions),
+                                    tint = if (from == null) Color.White else null,
+                                ) {
                                     T(markedWords(text, marks, flash, p.mark, p.markLine), style = Type.body.copy(lineHeight = 25.sp), color = ink)
                                 }
                             }
                         }
-                        if (from != null) SenderBadge(from, Modifier.offset((-10).dp, (-10).dp))
                     }
+                    if (from != null) SenderBadge(from, Modifier.offset((-10).dp, (-10).dp))
                 }
             }
         }
@@ -689,6 +703,23 @@ fun PromptBubble(
 }
 
 private fun Modifier.alphaIf(on: Boolean, alpha: Float) = if (on) this.alpha(alpha) else this
+
+/** 整条消息 › of the owner's message: Copy, and from a turn's own message, Rewind to Here… and Fork from Here. */
+private fun promptWholeMessage(
+    context: android.content.Context,
+    model: io.hermesh.android.AppModel,
+    text: String,
+    attachments: List<AttachmentRef>,
+    turn: Int,
+    turnActions: PromptTurnActions?,
+): List<io.hermesh.android.MessageAction> {
+    val out = mutableListOf(io.hermesh.android.MessageAction(L("Copy Whole Message")) { copyText(context, text, model) })
+    if (turnActions != null && turn > 0) {
+        out += io.hermesh.android.MessageAction(L("Rewind to Here…")) { turnActions.rewind(turn, text, attachments) }
+        out += io.hermesh.android.MessageAction(L("Fork from Here")) { turnActions.fork(turn, text, attachments) }
+    }
+    return out
+}
 
 /** The long-press menu of a message: Copy, who sent it when it isn't the owner, and when. */
 fun copyMenu(context: android.content.Context, model: io.hermesh.android.AppModel, text: String, sent: Instant?, from: String?): List<MenuItem> {

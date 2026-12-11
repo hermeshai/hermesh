@@ -25,7 +25,9 @@ import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
@@ -99,7 +102,8 @@ private enum class QuoteMenuKey { Reply, Mark, Copy, SelectAll }
 /**
  * Words selectable where they are, the selection's menu as iOS's edit menu: Reply and 标记 (where given) on the
  * selected words, Copy, Select All, then what is done to the whole message. whole: the message as written, to tell a
- * selection of all of it from part of it.
+ * selection of all of it from part of it. tint: the handles' and the selection's color where not the app's (white on
+ * the owner's bubble, as iOS's).
  */
 @Composable
 fun QuotingSelection(
@@ -107,6 +111,7 @@ fun QuotingSelection(
     reply: ((words: String, partial: Boolean) -> Unit)?,
     mark: ((words: String, partial: Boolean) -> Unit)?,
     message: List<MessageAction> = emptyList(),
+    tint: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val real = LocalClipboard.current
@@ -119,7 +124,8 @@ fun QuotingSelection(
         copy.onClick(session)
         session.close()
     }
-    CompositionLocalProvider(LocalClipboard provides clipboard) {
+    val selectionColors = tint?.let { TextSelectionColors(it, it.copy(alpha = 0.35f)) } ?: LocalTextSelectionColors.current
+    CompositionLocalProvider(LocalClipboard provides clipboard, LocalTextSelectionColors provides selectionColors) {
         SelectionContainer(
             Modifier
                 .filterTextContextMenuComponents { c ->
