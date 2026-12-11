@@ -629,7 +629,7 @@ fun HerBubble(
         }
         if (text.isNotEmpty() || quotes?.list?.isNotEmpty() == true) {
             HerSwipeToReply(replying?.reply) {
-                HerSelectable(text, replying) {
+                HerSelectable(text, replying, tint = Color.White) {
                     Column(
                         Modifier.background(p.bubble, Rounded(18.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -662,7 +662,13 @@ fun HerBubble(
  * message, part of it a quote. message: what is done to the whole message besides.
  */
 @Composable
-private fun HerSelectable(text: String, r: HerReplying?, message: List<io.hermesh.android.MessageAction> = emptyList(), content: @Composable () -> Unit) {
+private fun HerSelectable(
+    text: String,
+    r: HerReplying?,
+    message: List<io.hermesh.android.MessageAction> = emptyList(),
+    tint: Color? = null,
+    content: @Composable () -> Unit,
+) {
     if (r == null) {
         content()
         return
@@ -672,6 +678,7 @@ private fun HerSelectable(text: String, r: HerReplying?, message: List<io.hermes
         reply = { w, partial -> if (partial) r.quote(w, true, false) else r.reply() },
         mark = { w, partial -> r.quote(w, partial, true) },
         message = message,
+        tint = tint,
         content = content,
     )
 }
