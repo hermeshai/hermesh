@@ -136,7 +136,7 @@ func TestAndroid(t *testing.T) {
 		d.wait(t, 30*time.Second, "the result as a message", byText("Command result (exit code 0):"))
 	})
 
-	t.Run("replies to and marks words selected in a reply", func(t *testing.T) {
+	t.Run("replies to and marks words selected in a reply or in one's own message", func(t *testing.T) {
 		controlCall(t, control, "POST", "start?title="+url.QueryEscape("引用")+"&say="+url.QueryEscape("alpha beta gamma\\n\\ndelta epsilon zeta"), nil)
 		d.openSession(t, "引用")
 
@@ -161,6 +161,19 @@ func TestAndroid(t *testing.T) {
 		d.tap(t, byID("thread-send"))
 		d.gone(t, 10*time.Second, "the marks above the composer", byID("quote-tray"))
 		d.wait(t, 30*time.Second, "the line in the sent bubble", byText("why this"))
+
+		// The owner's own bubble selects in place too, as on iOS: the selection's menu has Reply and Mark, then the
+		// bubble's own actions, where it used to have only the bubble's.
+		d.hold(t, byText("say got it"))
+		d.wait(t, 10*time.Second, "Mark in the selection's menu", byExactText("Mark"))
+		// What the system's toolbar has no room for is under its overflow button.
+		d.tap(t, byID("android:id/overflow"))
+		for _, item := range []string{"Copy Whole Message", "Fork from Here"} {
+			d.wait(t, 10*time.Second, item+" in the selection's menu", byExactText(item))
+		}
+		d.tap(t, byID("android:id/overflow"))
+		d.tap(t, byExactText("Reply"))
+		d.wait(t, 10*time.Second, "the reply bar for one's own words", byID("quote-bar"))
 	})
 
 	// The timed checks on the overview: its sync line is the one the app traces (HermeshSync).
