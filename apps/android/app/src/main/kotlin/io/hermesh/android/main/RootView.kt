@@ -1,6 +1,7 @@
 package io.hermesh.android.main
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -47,7 +48,7 @@ fun RootView() {
         if (was == AppModel.Phase.Onboarding && now == AppModel.Phase.Ready) {
             ink.snapTo(1f)
             delay(100)
-            ink.animateTo(0f, tween(900))
+            ink.animateTo(0f, tween(900, easing = CubicBezierEasing(0f, 0f, 0.58f, 1f))) // iOS's easeOut
             // Her's arrival is for the first page only: met later, she is not arriving.
             delay(3000)
             model.arrived = false

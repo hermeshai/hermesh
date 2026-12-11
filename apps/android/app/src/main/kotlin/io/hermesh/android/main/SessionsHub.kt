@@ -118,7 +118,7 @@ fun SessionsHubView(isRoot: Boolean) {
                     item(key = "banner") { Banner(banner, paused) { diagnose(selectedMachine) } }
                 }
                 if (model.machines.isNotEmpty()) {
-                    item(key = "environments") { EnvironmentStrip(selected, paused, set = { selected = it }, diagnose = diagnose) }
+                    item(key = "environments") { EnvironmentStrip(selected, paused, top = isRoot || banner == null, set = { selected = it }, diagnose = diagnose) }
                 }
                 selectedNotice(model, selectedMachine)?.let { (m, offline) ->
                     item(key = "notice/${m.machineId}") { MachineNotice(m, offline) { diagnose(m) } }
@@ -222,7 +222,7 @@ private fun byTierThenName(model: AppModel) = Comparator<Local.Machine> { a, b -
 
 /** The environments over the list: All, then each by how it stands (held steady by EnvironmentOrderStabilizer). */
 @Composable
-private fun EnvironmentStrip(selected: String?, paused: Boolean, set: (String?) -> Unit, diagnose: (Local.Machine) -> Unit) {
+private fun EnvironmentStrip(selected: String?, paused: Boolean, top: Boolean, set: (String?) -> Unit, diagnose: (Local.Machine) -> Unit) {
     val model = LocalModel.current
     val scroll = rememberScrollState()
     val stabilizer = remember { EnvironmentOrderStabilizer() }
@@ -248,7 +248,8 @@ private fun EnvironmentStrip(selected: String?, paused: Boolean, set: (String?) 
         known + model.machines.filter { it.machineId !in ordered }.sortedWith(byTierThenName(model))
     }
     val dark = colors.dark
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Under the banner, its own bottom padding is the gap (iOS: 8 only when pushed without the banner).
+    Column(Modifier.fillMaxWidth().padding(top = if (top) 8.dp else 0.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             T(
                 L("Environments"), Modifier.weight(1f),

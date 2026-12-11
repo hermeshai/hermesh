@@ -85,6 +85,7 @@ import io.hermesh.android.ui.tap
 import io.hermesh.her.herEnvironments
 import io.hermesh.her.herUnread
 import io.hermesh.kit.L
+import io.hermesh.kit.localizedStandardCompare
 import io.hermesh.sessions.ContinueOnDisabledReason
 import io.hermesh.sessions.ContinueOnMenuState
 import io.hermesh.sessions.GitMark
@@ -340,7 +341,7 @@ private val menuState = MenuState()
 fun LazyListScope.menuSessions(model: AppModel, isHub: Boolean = false, machineFilter: String? = null, metadataOverride: Boolean? = null) {
     val st = menuState
     val machines = model.machines.sortedWith { a, b ->
-        if (a.local != b.local) (if (a.local) -1 else 1) else a.machineName.compareTo(b.machineName, ignoreCase = true)
+        if (a.local != b.local) (if (a.local) -1 else 1) else localizedStandardCompare(a.machineName, b.machineName)
     }.map { it.machineId }
     val filteredMachines = machineFilter?.let { listOf(it) } ?: machines
     val zone = ZoneId.systemDefault()
@@ -370,7 +371,7 @@ fun LazyListScope.menuSessions(model: AppModel, isHub: Boolean = false, machineF
         item(key = "h/${section.id}") {
             val target = remember { DropTarget.Section(section) }
             target.section = section
-            SectionHeading(section, open, collapsedMark, topPad, machineFilter, Modifier.sessionDropTarget(target))
+            SectionHeading(section, open, collapsedMark, topPad, machineFilter, isHub, Modifier.sessionDropTarget(target))
         }
         if (open) {
             val incoming = if (section.grouping == SessionGrouping.Machine) {
@@ -496,7 +497,7 @@ private fun sectionRows(model: AppModel, slice: SectionSlice, trees: Map<String,
 
 /** A group's heading: recessed, smaller type, keeping the group's most pressing mark in sight when collapsed. */
 @Composable
-private fun SectionHeading(section: SessionSection, open: Boolean, collapsedMark: Any?, topPad: Int, machineFilter: String?, modifier: Modifier = Modifier) {
+private fun SectionHeading(section: SessionSection, open: Boolean, collapsedMark: Any?, topPad: Int, machineFilter: String?, isHub: Boolean, modifier: Modifier = Modifier) {
     val model = LocalModel.current
     val dark = colors.dark
     val tone = colors.label.copy(alpha = if (dark) 0.40f else 0.44f)
@@ -544,7 +545,8 @@ private fun SectionHeading(section: SessionSection, open: Boolean, collapsedMark
                 Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
                 when (collapsedMark) {
                     is TreeMark -> Box(Modifier.size(8.dp).background(treeMarkColor(collapsedMark), CircleShape))
-                    else -> RunningWaveDots(compact = true, paused = !model.drawerOpen)
+                    // Still while its list is out of sight: the hub's, or the menu's.
+                    else -> RunningWaveDots(compact = true, paused = if (isHub) model.drawerOpen || !model.hubInView else !(model.drawerOpen || model.menuInView))
                 }
             }
         }
@@ -582,13 +584,16 @@ private fun sectionTitle(model: AppModel, s: SessionSection): String = when (s.g
 
 @Composable
 private fun ShowMore(hidden: Int, child: Boolean, id: String, onClick: () -> Unit) {
+    val line = colors.label.copy(alpha = 0.12f)
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(start = if (child) 26.dp else 0.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+            // The tree's line, 18 in from the row's edge, ending 6 short of its foot (as the children's rows draw it).
+            .then(if (child) Modifier.drawBehind { drawRect(line, Offset(18.dp.toPx(), 0f), Size(1.5.dp.toPx(), size.height - 6.dp.toPx())) } else Modifier)
+            .padding(start = if (child) 26.dp else 0.dp)
             .heightIn(min = if (child) 34.dp else 36.dp).tap(id = id, pressedAlpha = 0.6f, onClick = onClick)
             .padding(start = if (child) 12.dp else 16.dp, end = 16.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (child) Box(Modifier.align(Alignment.CenterStart).padding(start = 0.dp).width(1.5.dp).height(34.dp).background(colors.label.copy(alpha = 0.12f)))
         T(L("Show more (%lld)", hidden), style = Type.footnote, color = colors.secondaryLabel)
     }
 }
@@ -636,8 +641,20 @@ fun SessionListRow(
     target.visibleTopIDs = visibleTopIDs
     target.dayMidpoint = dayMidpoint
     val accent = colors.accent
+    val treeLine = colors.label.copy(alpha = 0.12f)
     Row(
-        Modifier.padding(horizontal = 10.dp).padding(start = if (isChild) 26.dp else 0.dp).fillMaxWidth()
+        Modifier.padding(horizontal = 10.dp)
+            // A child's tree line, 18 in from the row's edge; the first starts 6 lower, the last ends 6 higher.
+            .then(
+                if (isChild) {
+                    Modifier.drawBehind {
+                        val top = if (childFirst) 6.dp.toPx() else 0f
+                        val bottom = if (childLast) 6.dp.toPx() else 0f
+                        drawRect(treeLine, Offset(18.dp.toPx(), top), Size(1.5.dp.toPx(), size.height - top - bottom))
+                    }
+                } else Modifier,
+            )
+            .padding(start = if (isChild) 26.dp else 0.dp).fillMaxWidth()
             .then(if (section != null) Modifier.sessionDropTarget(target) else Modifier)
             .background(machineTint?.copy(alpha = 0.08f) ?: Color.Transparent, Capsule)
             .drawWithContent {
