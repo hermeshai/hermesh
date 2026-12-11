@@ -36,7 +36,6 @@ import io.hermesh.android.ui.ActivityIndicator
 import io.hermesh.android.ui.AgentLogo
 import io.hermesh.android.ui.BarButton
 import io.hermesh.android.ui.BarTextButton
-import io.hermesh.android.ui.ButtonRow
 import io.hermesh.android.ui.Capsule
 import io.hermesh.android.ui.DoneButton
 import io.hermesh.android.ui.Field
@@ -361,7 +360,10 @@ fun EnvironmentNetworkView(id: String) {
                 }
                 if (draft.mode == ProxyMode.PROXY_MODE_CUSTOM) {
                     form.Rows(!editable, DEFAULT_PROXY, { save(m) }, { probe(m) })
-                    if (editable) ButtonRow(L("Save Proxy Settings"), id = "network-save", medium = true) { save(m) }
+                    if (editable) {
+                        // A subheadline-sized button, as iOS's .font(.subheadline.weight(.medium)).
+                        ListRow(id = "network-save", onClick = { save(m) }) { T(L("Save Proxy Settings"), Modifier.weight(1f), style = Type.subheadline.medium, color = colors.accent) }
+                    }
                 }
             }
             section(
@@ -556,7 +558,7 @@ fun ProviderNetworkSection(machine: Local.Machine, info: AgentStatus) {
                 ProxyMode.PROXY_MODE_DIRECT to L("Always Direct"),
                 ProxyMode.PROXY_MODE_CUSTOM to L("Custom Proxy"),
             ),
-            form.draft.mode, id = "provider-network",
+            form.draft.mode, id = "provider-network", enabled = editable,
         ) { next ->
             if (!editable) return@PickerRow
             form.probe = ProxyProbe.Idle
@@ -570,7 +572,9 @@ fun ProviderNetworkSection(machine: Local.Machine, info: AgentStatus) {
         }
         if (form.draft.mode == ProxyMode.PROXY_MODE_CUSTOM) {
             form.Rows(!editable, PROVIDER_PROXY, ::commit, ::probe)
-            if (editable) ButtonRow(L("Save Proxy Settings"), id = "provider-network-save", medium = true, onClick = ::commit)
+            if (editable) {
+                ListRow(id = "provider-network-save", onClick = ::commit) { T(L("Save Proxy Settings"), Modifier.weight(1f), style = Type.subheadline.medium, color = colors.accent) }
+            }
         }
     }
 }
