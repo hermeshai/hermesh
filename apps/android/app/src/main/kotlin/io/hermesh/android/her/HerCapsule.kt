@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import hermesh.session.v1.SessionOuterClass.SessionStatus
 import io.hermesh.android.LocalModel
@@ -328,6 +329,6 @@ fun HerRunsOn(machine: HerMachine) {
     ) {
         T(L("Runs on"), style = Type.subheadline, color = p.secondaryLabel)
         EnvironmentBadge(machine, BadgeSize.SM, tiled = false)
-        T(machine.machineName, style = Type.subheadline.medium, color = if (lit) p.label else p.secondaryLabel, maxLines = 1)
+        T(machine.machineName, style = Type.subheadline.medium, color = if (lit) p.label else p.secondaryLabel, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     }
 }

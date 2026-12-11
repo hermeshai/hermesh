@@ -97,7 +97,7 @@ private fun HerConnectorDetail(chat: HerChat, machine: HerMachine, name: String)
         if (c.enabled && look.needsOwner) {
             section("trouble") {
                 // What is wrong, and the one thing that fixes it.
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     T(if (look == HerConnectorLook.NeedsLogin) L("Her can’t use %@ until you sign in.", title) else L("Her can’t reach %@ now.", title), style = Type.headline)
                     val why = (look as? HerConnectorLook.Failed)?.error
                     if (why != null) SelectionContainer { T(why, style = Type.footnote.monospaced, color = p.secondaryLabel) }
@@ -110,7 +110,7 @@ private fun HerConnectorDetail(chat: HerChat, machine: HerMachine, name: String)
         }
         val (symbol, head, line) = account(c, machine)
         section("account", footer = kept(c, machine)) {
-            ListRow {
+            ListRow(Modifier.padding(vertical = 2.dp)) {
                 Box(Modifier.size(44.dp).background(p.fill2, CircleShape), contentAlignment = Alignment.Center) { Sym(symbol, 20.dp, color = p.secondaryLabel) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     T(head, style = Type.body)
@@ -205,7 +205,7 @@ private fun HerConnectorTools(chat: HerChat, name: String) {
             list != null && list.isNotEmpty() -> section("tools", footer = L("What %@ offered when it last connected.", herConnectorTitle(name))) {
                 for (t in list) {
                     androidx.compose.runtime.key(t.name) {
-                        ListRow {
+                        ListRow(Modifier.padding(vertical = 2.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 t.description?.let { T(it, style = Type.body, maxLines = 3) }
                                 T(t.name, style = Type.footnote.monospaced, color = if (t.description == null) colors.label else colors.secondaryLabel)

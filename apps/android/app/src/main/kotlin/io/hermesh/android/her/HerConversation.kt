@@ -50,7 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -440,7 +444,11 @@ private fun HerRowView(
     Column(Modifier.fillMaxWidth().padding(top = previous?.let { herGap(!timed && row.side != null && row.side == it.side) } ?: 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (timed) HerTimeLine(at, before)
         Column(
-            Modifier.fillMaxWidth().offset((-8).dp, (-8).dp).padding(0.dp).background(markFill, Rounded(14.dp)).padding(8.dp).offset(8.dp, 8.dp)
+            // Marked, washed 8 beyond its edges, as iOS pads it by 8 and back: the row keeps its place and size.
+            Modifier.fillMaxWidth().drawBehind {
+                val e = 8.dp.toPx()
+                drawRoundRect(markFill, Offset(-e, -e), Size(size.width + 2 * e, size.height + 2 * e), CornerRadius(14.dp.toPx()))
+            }
                 .then(if (isCard && marked) Modifier.border(2.dp, p.accent, Rounded(22.dp)) else Modifier),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
