@@ -70,6 +70,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.ToggleRow
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
+import io.hermesh.android.ui.bold
 import io.hermesh.android.ui.colors
 import io.hermesh.android.ui.copyText
 import io.hermesh.android.ui.environmentSpokenState
