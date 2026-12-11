@@ -667,8 +667,8 @@ private fun Modifier.herReplyCard(): Modifier {
 private fun DaySection(title: String, count: Int, rows: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = SECTION_MARGIN).padding(top = 18.dp)) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            T(title, style = Type.footnote, color = colors.secondaryLabel)
-            T("$count", style = Type.footnote, color = colors.tertiaryLabel)
+            T(title, style = Type.headline, color = colors.secondaryLabel)
+            T("$count", style = Type.headline, color = colors.tertiaryLabel)
         }
         GroupCard { rows() }
     }

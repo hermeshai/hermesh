@@ -172,7 +172,7 @@ fun ProxyProbeBadge(state: ProxyProbe, disabled: Boolean = false, action: () -> 
             state.message, Modifier.background(p.red.copy(alpha = 0.14f), Capsule).tap(enabled = !disabled, onClick = action).padding(horizontal = 8.dp, vertical = 4.dp),
             style = Type.caption, color = p.red, maxLines = 1,
         )
-        ProxyProbe.Idle -> SmallButton(L("Test"), enabled = !disabled, id = "proxy-test", onClick = action)
+        ProxyProbe.Idle -> SmallButton(L("Test"), enabled = !disabled, id = "proxy-test", small = true, onClick = action)
     }
 }
 
@@ -333,7 +333,7 @@ fun EnvironmentNetworkView(id: String) {
                 ListRow {
                     Segmented(
                         listOf(ProxyMode.PROXY_MODE_SYSTEM to L("System"), ProxyMode.PROXY_MODE_CUSTOM to L("Proxy"), ProxyMode.PROXY_MODE_DIRECT to L("Direct")),
-                        draft.mode, Modifier.weight(1f), id = "network-mode",
+                        draft.mode, Modifier.weight(1f), id = "network-mode", enabled = editable,
                     ) { next ->
                         if (!editable || next == form.draft.mode) return@Segmented
                         form.probe = ProxyProbe.Idle
@@ -491,7 +491,7 @@ fun ProviderProxySheet(machineID: String, agent: String, close: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp)) {
                 Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AgentLogo(agent, 22.dp)
-                    T(L("%@ · %@", agentTitle(agent), L("Custom Proxy")), style = Type.footnote, color = colors.secondaryLabel)
+                    T(L("%@ · %@", agentTitle(agent), L("Custom Proxy")), style = Type.headline, color = colors.secondaryLabel)
                 }
                 GroupCard { form.Rows(saving, PROVIDER_PROXY, null, ::probe) }
             }

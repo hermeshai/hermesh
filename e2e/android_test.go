@@ -190,6 +190,37 @@ func TestAndroid(t *testing.T) {
 		d.wait(t, 10*time.Second, "the reply bar for one's own words", byID("quote-bar"))
 	})
 
+	// An environment's network settings, as iOS has them: a headline over each section, Test a small button (24 high),
+	// and the mode picker greyed while the environment is offline.
+	t.Run("an environment's network settings: headers, a small Test, greyed while offline", func(t *testing.T) {
+		d.tap(t, byID("menu"))
+		d.tap(t, byID("account"))
+		d.tap(t, byExactText("Settings"))
+		d.tap(t, byExactText("owner-mac"))
+		d.tap(t, byID("env-network"))
+		proxy := d.wait(t, 30*time.Second, "the mode picker", byExactText("Proxy"))
+		test := d.wait(t, 10*time.Second, "Test", func(n uiNode) bool { return n.Desc == "Test" })
+		density, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(d.adb("shell", "wm", "density")), "Physical density:")))
+		if h := float64(test.Box[3]-test.Box[1]) * 160 / float64(density); h > 26 {
+			t.Errorf("Test is %.0f high, want a small button (24)", h)
+		}
+		// A section's header as iOS 26 draws it: a headline (a line 22 high), not a footnote (18).
+		header := d.wait(t, 10*time.Second, "the section's header", byExactText("Default Connection"))
+		if h := float64(header.Box[3]-header.Box[1]) * 160 / float64(density); h < 21 {
+			t.Errorf("the section's header is a line %.0f high, want a headline's (22)", h)
+		}
+		greyed := func(n uiNode) bool { return n.Off && n.around(proxy) }
+		d.gone(t, 5*time.Second, "a greyed mode picker while online", greyed)
+		controlCall(t, control, "POST", "machine?up=0", nil)
+		d.wait(t, 60*time.Second, "the mode picker greyed while offline", greyed)
+		controlCall(t, control, "POST", "machine?up=1", nil)
+		d.gone(t, 60*time.Second, "the greyed mode picker once back", greyed)
+		d.tap(t, byID("back"))
+		d.tap(t, byID("back"))
+		d.tap(t, byID("close"))
+		d.tap(t, byID("drawer-dim"))
+	})
+
 	// The timed checks on the overview: its sync line is the one the app traces (HermeshSync).
 	d.tap(t, byID("menu"))
 	d.wait(t, 10*time.Second, "the menu", byID("drawer"))
@@ -346,7 +377,14 @@ func (d androidEmulator) network(on ...string) {
 
 type uiNode struct {
 	ID, Text, Desc string
-	X, Y           int
+	X, Y           int    // the middle
+	Box            [4]int // left, top, right, bottom
+	Off            bool   // not enabled
+}
+
+// around is whether n's box holds o's middle.
+func (n uiNode) around(o uiNode) bool {
+	return n.Box[0] <= o.X && o.X <= n.Box[2] && n.Box[1] <= o.Y && o.Y <= n.Box[3]
 }
 
 var uiBounds = regexp.MustCompile(`\[(\d+),(\d+)\]\[(\d+),(\d+)\]`)
@@ -378,6 +416,8 @@ func (d androidEmulator) screen() []uiNode {
 				n.Text = a.Value
 			case "content-desc":
 				n.Desc = a.Value
+			case "enabled":
+				n.Off = a.Value == "false"
 			case "bounds":
 				if m := uiBounds.FindStringSubmatch(a.Value); m != nil {
 					x1, _ := strconv.Atoi(m[1])
@@ -385,6 +425,7 @@ func (d androidEmulator) screen() []uiNode {
 					x2, _ := strconv.Atoi(m[3])
 					y2, _ := strconv.Atoi(m[4])
 					n.X, n.Y = (x1+x2)/2, (y1+y2)/2
+					n.Box = [4]int{x1, y1, x2, y2}
 				}
 			}
 		}

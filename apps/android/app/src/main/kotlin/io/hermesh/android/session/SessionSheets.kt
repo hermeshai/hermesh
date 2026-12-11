@@ -143,7 +143,7 @@ fun SearchField(query: String, onChange: (String) -> Unit, placeholder: String, 
 private fun HeaderSection(header: @Composable () -> Unit, rows: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = SECTION_MARGIN).padding(top = 18.dp)) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Styled(Type.footnote, colors.secondaryLabel) { header() }
+            Styled(Type.headline, colors.secondaryLabel) { header() }
         }
         GroupCard { rows() }
     }

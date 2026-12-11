@@ -23,7 +23,10 @@ enum class ButtonLook {
     GLASS,
 }
 
-/** A small capsule button in a row (Resume, Update, Install…). tint: the accent unless given. */
+/**
+ * A small capsule button in a row (Resume, Update, Install…). tint: the accent unless given. small: a size down, as
+ * .controlSize(.small) with a caption title (24 high, as iOS draws one).
+ */
 @Composable
 fun SmallButton(
     title: String,
@@ -33,6 +36,7 @@ fun SmallButton(
     symbol: String? = null,
     enabled: Boolean = true,
     id: String? = null,
+    small: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -50,15 +54,15 @@ fun SmallButton(
         else -> t
     }
     Row(
-        modifier.height(34.dp)
+        modifier.height(if (small) 24.dp else 34.dp)
             .then(if (look == ButtonLook.GLASS) Modifier.glass(Capsule) else Modifier.background(fill, Capsule))
             .tap(enabled = enabled, id = id, label = title, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (small) 10.dp else 14.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.invoke()
         if (symbol != null) Sym(symbol, 14.dp, color = ink)
-        T(title, style = Type.subheadline.medium, color = ink, maxLines = 1)
+        T(title, style = if (small) Type.caption.medium else Type.subheadline.medium, color = ink, maxLines = 1)
     }
 }

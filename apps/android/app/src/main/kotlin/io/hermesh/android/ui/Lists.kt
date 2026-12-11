@@ -68,7 +68,7 @@ fun LazyListScope.section(
     item(key = key) { Section(header, footer, footerContent, card = card, headerTrailing = headerTrailing, rows = rows) }
 }
 
-/** A section: its header, its rows on a card (or bare, card false), and its footer. */
+/** A section: its header (as iOS 26 draws one: headline, grey), its rows on a card (or bare, card false), and its footer. */
 @Composable
 fun Section(
     header: String? = null,
@@ -83,11 +83,11 @@ fun Section(
         if (header != null && headerTrailing != null) {
             // A header with a control at its end (an Add menu).
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                T(header, Modifier.weight(1f), style = Type.footnote, color = colors.secondaryLabel)
+                T(header, Modifier.weight(1f), style = Type.headline, color = colors.secondaryLabel)
                 headerTrailing()
             }
         } else if (header != null) {
-            T(header, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 7.dp), style = Type.footnote, color = colors.secondaryLabel)
+            T(header, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 7.dp), style = Type.headline, color = colors.secondaryLabel)
         }
         if (card) GroupCard { rows() } else rows()
         if (footer != null || footerContent != null) {

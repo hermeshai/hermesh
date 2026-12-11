@@ -787,8 +787,8 @@ fun SessionFolderPage(sessionID: String, dir: String) {
     @Composable
     fun countHeader(title: String, n: Int) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 7.dp)) {
-            T(title, Modifier.weight(1f), style = Type.footnote, color = p.secondaryLabel)
-            T("$n", style = Type.footnote.monospacedDigits, color = p.tertiaryLabel)
+            T(title, Modifier.weight(1f), style = Type.headline, color = p.secondaryLabel)
+            T("$n", style = Type.headline.monospacedDigits, color = p.tertiaryLabel)
         }
     }
 

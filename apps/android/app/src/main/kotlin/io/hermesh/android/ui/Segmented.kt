@@ -28,7 +28,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * A segmented picker (Picker with .segmented): the choices side by side in a capsule, the one chosen on a thumb that
- * slides to the next. overlay: drawn over each choice (a dot beside its title).
+ * slides to the next. overlay: drawn over each choice (a dot beside its title). Not enabled, as .disabled: the titles
+ * grey and nothing is chosen.
  */
 @Composable
 fun <V> Segmented(
@@ -36,6 +37,7 @@ fun <V> Segmented(
     current: V,
     modifier: Modifier = Modifier,
     id: String? = null,
+    enabled: Boolean = true,
     overlay: (@Composable (V) -> Unit)? = null,
     set: (V) -> Unit,
 ) {
@@ -55,10 +57,13 @@ fun <V> Segmented(
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
             choices.forEachIndexed { i, (v, title) ->
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().selectable(i == index, role = Role.Tab, onClick = { if (i != index) set(v) }),
+                    Modifier.weight(1f).fillMaxHeight().selectable(i == index, enabled, Role.Tab) { if (i != index) set(v) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    T(title, style = Type.subheadline.weight(if (i == index) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1, align = TextAlign.Center)
+                    T(
+                        title, style = Type.subheadline.weight(if (i == index) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (enabled) Color.Unspecified else p.tertiaryLabel, maxLines = 1, align = TextAlign.Center,
+                    )
                     overlay?.invoke(v)
                 }
             }
