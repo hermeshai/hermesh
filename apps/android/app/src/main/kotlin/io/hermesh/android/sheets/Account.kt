@@ -61,8 +61,8 @@ import io.hermesh.android.ui.AccountPicture
 import io.hermesh.android.ui.ActivityIndicator
 import io.hermesh.android.ui.Alert
 import io.hermesh.android.ui.AlertButton
+import io.hermesh.android.ui.BarButton
 import io.hermesh.android.ui.ButtonRow
-import io.hermesh.android.ui.DoneButton
 import io.hermesh.android.ui.Field
 import io.hermesh.android.ui.LabeledRow
 import io.hermesh.android.ui.ListRow
@@ -154,7 +154,7 @@ private fun SettingsPage() {
     // Again when back from Android's settings.
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { notificationsOn = Notifications.allowed() } }
     val appearance = if (model.isDemo) model.demoAppearance else io.hermesh.android.ui.Appearance.value
-    Page(L("Settings"), trailing = { DoneButton(id = "close") { model.accountPresented = false } }) {
+    Page(L("Settings"), leading = { BarButton("xmark", L("Close"), "close") { model.accountPresented = false } }) {
         section("account") {
             NavRow("", id = "account-card", titleContent = { AccountCard() }) { model.push(Route.Account) }
         }

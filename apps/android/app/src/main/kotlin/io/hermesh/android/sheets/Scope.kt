@@ -20,6 +20,7 @@ import io.hermesh.android.ui.BarTextButton
 import io.hermesh.android.ui.CheckRow
 import io.hermesh.android.ui.InlineLoader
 import io.hermesh.android.ui.ListRow
+import io.hermesh.android.ui.MediumSheet
 import io.hermesh.android.ui.NavRow
 import io.hermesh.android.ui.NavStack
 import io.hermesh.android.ui.Page
@@ -210,6 +211,7 @@ fun RenewSheet(grantID: String) {
     val scope = rememberCoroutineScope()
     var days by remember { mutableStateOf(30) }
     var busy by remember { mutableStateOf(false) }
+    MediumSheet()
     val c = model.grant(grantID) ?: return
     Page(
         L("Renew “%@”", c.label),
