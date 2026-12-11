@@ -66,6 +66,20 @@ func TestAndroid(t *testing.T) {
 		d.wait(t, 10*time.Second, "the welcome page", byID("try-demo"))
 	})
 
+	// The sample task failed and retried runs again: its card stops saying it failed, as the task itself does.
+	t.Run("a retried sample task runs again in demo mode", func(t *testing.T) {
+		d.tap(t, byID("try-demo"))
+		d.tap(t, byExactText("Simulate a failure"))
+		d.tap(t, byID("her-allow-once"))
+		d.tap(t, byExactText("Show sample result"))
+		d.wait(t, 20*time.Second, "the failed card", byExactText("Failed"))
+		d.tap(t, byExactText("Retry sample task"))
+		d.tap(t, byID("her-allow-once"))
+		d.gone(t, 10*time.Second, "the failed card", byExactText("Failed"))
+		d.tap(t, byID("exit-demo"))
+		d.wait(t, 10*time.Second, "the welcome page", byID("try-demo"))
+	})
+
 	if !t.Run("joins the owner by its invite", func(t *testing.T) { d.join(t, control) }) {
 		t.FailNow()
 	}

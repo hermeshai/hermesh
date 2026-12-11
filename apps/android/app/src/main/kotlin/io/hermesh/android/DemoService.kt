@@ -1005,7 +1005,13 @@ class DemoService {
         val id = HerReviewDemo.codingID
         when (herReview.codingState) {
             HerReviewDemo.CodingState.RUNNING -> {
-                sessions.removeAll { it.sessionId == id }
+                // A retry starts the task over from its first event. The app keeps whichever state of a session has the
+                // later event, so the failed run goes first, as deleted; else the new one reads as older and never shows.
+                if (sessions.removeAll { it.sessionId == id }) {
+                    deleted = listOf(id)
+                    publish()
+                    deleted = emptyList()
+                }
                 // Her's own grant, as a workspace with Her has it: the task she sends says it is hers, by her face.
                 if (clients.none { it.clientId == "her" }) {
                     clients += Local.Client.newBuilder().setClientId("her").setGrantId("demo-her-grant").setLabel("Her").setOnline(true)
