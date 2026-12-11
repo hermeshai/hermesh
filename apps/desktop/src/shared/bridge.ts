@@ -250,12 +250,10 @@ export type Bridge = {
   getUpdate(): Promise<UpdateInfo>;
   onUpdate(cb: (u: UpdateInfo) => void): () => void;
   checkForUpdates(): void;
-  /** Downloads the available update (when automatic download is off). */
+  /** Re-checks the feed and downloads the latest available update. */
   downloadUpdate(): void;
   /** Restart to Update: quits, installs the downloaded update and opens the new version. */
   installUpdate(): void;
-  /** Download updates automatically. */
-  setAutoDownload(on: boolean): Promise<UpdateInfo>;
   /** The menu bar panel: what it shows, and its changes. */
   trayView(): Promise<TrayView | null>;
   onTrayView(cb: (v: TrayView) => void): () => void;

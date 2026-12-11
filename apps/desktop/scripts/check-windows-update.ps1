@@ -1,4 +1,4 @@
-# Updates the Windows app as its owners get updates (docs/windows.md §6.2):
+﻿# Updates the Windows app as its owners get updates (docs/windows.md §6.2):
 # installs an older build from its Setup.exe, serves a newer build's
 # release files (its package and signed feed) on 127.0.0.1:8765, where
 # both test builds look, opens the app, which downloads the newer version
@@ -35,6 +35,7 @@ try {
   Write-Host "> installing the older build"
   $p = Start-Process -FilePath $Setup -ArgumentList "--silent" -Wait -PassThru
   if ($p.ExitCode -ne 0) { Fail "Setup.exe exited with $($p.ExitCode)" }
+  $env:HERMESH_TEST_AUTO_DOWNLOAD = "1"
   Start-Process $link
   Wait "the daemon" 90 { Test-Path $pipe }
   $before = Daemons
@@ -48,6 +49,7 @@ try {
   Write-Host "> opening it again"
   Stop-Process -Name Hermesh -Force
   Start-Sleep 2
+  $env:HERMESH_TEST_AUTO_DOWNLOAD = "1"
   Start-Process $link
   Wait "the app at $Version" 60 { Get-CimInstance Win32_Process -Filter "Name='Hermesh.exe'" | Where-Object { $_.ExecutablePath -like "*\app-$Version\*" } }
   Wait "its programs" 60 { (& (Join-Path $bin "hermesh.exe") version) -eq $Version }
@@ -59,6 +61,7 @@ try {
   $p = Start-Process -FilePath (Join-Path $root "Update.exe") -ArgumentList "--uninstall", "-s" -Wait -PassThru
   if ($p.ExitCode -ne 0) { Fail "Update.exe --uninstall exited with $($p.ExitCode)" }
 } finally {
+  Remove-Item Env:HERMESH_TEST_AUTO_DOWNLOAD -ErrorAction SilentlyContinue
   Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
 }
 Write-Host "✓ updated to $Version"

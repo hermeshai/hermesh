@@ -53,7 +53,7 @@ test("settings opens on 账号与设备; 授权 lists the grants, one opens its 
   const general = page_(settings, "通用");
   await expect(general.getByRole("group", { name: "外观" })).toBeVisible();
   await expect(general.getByRole("combobox", { name: "语言" })).toBeVisible();
-  await expect(general.getByRole("switch", { name: "自动下载更新" })).toBeVisible();
+  await expect(general.getByRole("switch", { name: "自动下载更新" })).toHaveCount(0);
   // Starting at login is this Mac's Stay Online now (docs/settings-environments.md §5.4).
   await expect(general).not.toContainText("登录时打开");
   await snap(settings, "settings-general");

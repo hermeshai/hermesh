@@ -93,11 +93,6 @@
     "menuBadgeTitle_win": "알림 영역 아이콘에 점 표시",
     "menuBadgeTitle_linux": "시스템 트레이 아이콘에 점 표시"
   },
-  "update": {
-    "title": "업데이트",
-    "autoDownload": "업데이트 자동 다운로드",
-    "autoDownloadDesc": "다운로드가 완료되면 Hermesh를 종료하거나 다시 시작할 때 설치됩니다"
-  },
   "account": {
     "removeDeviceMessage": "이 기기는 즉시 승인 권한을 잃으며 연결된 실행 환경도 함께 제거됩니다. 이 기기가 승인했던 환경과 개인 에이전트가 계속 작동하도록 이 Mac에서 Touch ID로 다시 서명합니다.",
     "removeDeviceMessage_win": "이 기기는 즉시 승인 권한을 잃으며 연결된 실행 환경도 함께 제거됩니다. 이 기기가 승인했던 환경과 개인 에이전트가 계속 작동하도록 이 PC에서 Windows Hello로 다시 서명합니다.",

@@ -93,11 +93,6 @@
     "menuBadgeTitle_win": "Punkt auf dem Infobereich-Symbol anzeigen",
     "menuBadgeTitle_linux": "Punkt auf dem Systemabschnitt-Symbol anzeigen"
   },
-  "update": {
-    "title": "Updates",
-    "autoDownload": "Updates automatisch laden",
-    "autoDownloadDesc": "Nach dem Download werden sie beim Beenden oder Neustart von Hermesh installiert"
-  },
   "account": {
     "removeDeviceMessage": "Dieses Gerät verliert sofort die Berechtigung für Freigaben, und seine Umgebung wird ebenfalls entfernt. Zuvor von ihm freigegebene Umgebungen und persönliche Agenten werden durch diesen Mac neu signiert und laufen weiter (erfordert Touch ID).",
     "removeDeviceMessage_win": "Dieses Gerät verliert sofort die Berechtigung für Freigaben, und seine Umgebung wird ebenfalls entfernt. Zuvor von ihm freigegebene Umgebungen und persönliche Agenten werden durch diesen PC neu signiert und laufen weiter (erfordert Windows Hello).",

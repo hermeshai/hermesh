@@ -138,7 +138,6 @@ const bridge: Bridge = {
   checkForUpdates: () => ipcRenderer.send("check-for-updates"),
   downloadUpdate: () => ipcRenderer.send("download-update"),
   installUpdate: () => ipcRenderer.send("install-update"),
-  setAutoDownload: (on: boolean) => ipcRenderer.invoke("set-auto-download", on),
   trayView: () => ipcRenderer.invoke("tray-view"),
   onTrayView: (cb: (v: TrayView) => void) => listen("tray-view", cb),
   trayAction: (a: TrayAction) => ipcRenderer.send("tray-action", a),

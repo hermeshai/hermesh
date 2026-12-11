@@ -30,8 +30,6 @@ export type UpdateFailure = "network" | "location" | "download";
 export type UpdateInfo = {
   /** The running app's version. */
   version: string;
-  /** Download updates automatically. */
-  autoDownload: boolean;
   /** Last successful feed check (ms since the epoch), or null. */
   checkedAt: number | null;
   update: Update;
@@ -46,7 +44,7 @@ export type UpdateInfo = {
 export type UpdateEvent =
   | { type: "check" }
   /** The feed was read: its latest version ("" when there is none for this architecture). */
-  | { type: "feed"; latest: string; current: string; autoDownload: boolean }
+  | { type: "feed"; latest: string; current: string; download?: boolean }
   /** A download started (asked for, or by Squirrel after its own look at the feed). */
   | { type: "download" }
   | { type: "downloaded"; version: string }
@@ -61,7 +59,7 @@ export function nextUpdate(u: Update, e: UpdateEvent): Update {
       return u.state === "downloading" ? u : { state: "checking" };
     case "feed":
       if (!e.latest || !newer(e.latest, e.current)) return { state: "current" };
-      return { state: e.autoDownload ? "downloading" : "available", version: e.latest };
+      return { state: e.download ? "downloading" : "available", version: e.latest };
     case "download":
       return { state: "downloading", version: "version" in u ? u.version : "" };
     case "downloaded":

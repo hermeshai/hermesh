@@ -39,21 +39,24 @@ test("the feed is Squirrel.Mac's JSON format for one release", () => {
 });
 
 const run = (events: UpdateEvent[], from: Update = { state: "idle" }) => events.reduce(nextUpdate, from);
-const feed = (latest: string, autoDownload = true): UpdateEvent => ({ type: "feed", latest, current: "0.2.0", autoDownload });
+const feed = (latest: string, download = false): UpdateEvent => ({ type: "feed", latest, current: "0.2.0", download });
 
-test("an update downloads by itself and then waits for a restart", () => {
+test("discovery notifies without downloading; newer releases supersede available ones", () => {
   assert.deepEqual(run([{ type: "check" }]), { state: "checking" });
-  assert.deepEqual(run([{ type: "check" }, feed("0.3.0")]), { state: "downloading", version: "0.3.0" });
-  const ready = run([{ type: "check" }, feed("0.3.0"), { type: "download" }, { type: "downloaded", version: "0.3.0" }]);
+  const avail = run([{ type: "check" }, feed("0.3.0")]);
+  assert.deepEqual(avail, { state: "available", version: "0.3.0" });
+  // While waiting in available, a later check jumps directly to the newest release.
+  const newerAvail = run([{ type: "check" }, feed("0.5.0")], avail);
+  assert.deepEqual(newerAvail, { state: "available", version: "0.5.0" });
+  assert.deepEqual(run([{ type: "download" }], newerAvail), { state: "downloading", version: "0.5.0" });
+});
+
+test("an explicit download fetches and then waits for a restart", () => {
+  assert.deepEqual(run([{ type: "check" }, feed("0.3.0", true)]), { state: "downloading", version: "0.3.0" });
+  const ready = run([{ type: "check" }, feed("0.3.0", true), { type: "download" }, { type: "downloaded", version: "0.3.0" }]);
   assert.deepEqual(ready, { state: "ready", version: "0.3.0" });
   // Later checks and errors leave a downloaded update ready.
   assert.deepEqual(run([{ type: "check" }, { type: "error", reason: "network", message: "net::ERR_INTERNET_DISCONNECTED" }, feed("0.2.0")], ready), ready);
-});
-
-test("with automatic download off, an update waits to be asked for", () => {
-  const avail = run([{ type: "check" }, feed("0.3.0", false)]);
-  assert.deepEqual(avail, { state: "available", version: "0.3.0" });
-  assert.deepEqual(run([{ type: "download" }], avail), { state: "downloading", version: "0.3.0" });
 });
 
 test("no newer version, no feed, or a failure", () => {
@@ -61,7 +64,7 @@ test("no newer version, no feed, or a failure", () => {
   assert.deepEqual(run([{ type: "check" }, feed("0.1.0")]), { state: "current" });
   assert.deepEqual(run([{ type: "check" }, feed("")]), { state: "current" });
   // Squirrel found nothing after all (the feed changed in between).
-  assert.deepEqual(run([{ type: "check" }, feed("0.3.0"), { type: "not-available" }]), { state: "current" });
+  assert.deepEqual(run([{ type: "check" }, feed("0.3.0", true), { type: "not-available" }]), { state: "current" });
   assert.deepEqual(run([{ type: "check" }, { type: "error", reason: "network", message: "HTTP 500" }]), { state: "error", reason: "network", message: "HTTP 500" });
   // A check during a download does not interrupt it.
   assert.deepEqual(run([{ type: "check" }], { state: "downloading", version: "0.3.0" }), { state: "downloading", version: "0.3.0" });
