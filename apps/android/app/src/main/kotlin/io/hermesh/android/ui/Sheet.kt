@@ -1,6 +1,5 @@
 package io.hermesh.android.ui
 
-import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -56,6 +55,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -333,7 +333,7 @@ fun PresentedSheet(shown: Boolean, dismiss: () -> Unit, id: String? = null, heig
             window?.setWindowAnimations(0)
         }
         // Its own window: test tags show as ids here too, as at the activity's root.
-        val tags = if (io.hermesh.android.BuildConfig.DEBUG) Modifier.semantics { testTagsAsResourceId = true } else Modifier
+        val tags = if (io.hermesh.android.BuildConfig.TEST_IDS) Modifier.semantics { testTagsAsResourceId = true } else Modifier
         Box(Modifier.fillMaxSize().then(tags)) { Sheet(shown, dismiss, height = height, id = id, content = content) }
     }
 }
