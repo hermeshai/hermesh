@@ -69,7 +69,6 @@ import io.hermesh.android.ui.colors
 import io.hermesh.android.ui.listEnd
 import io.hermesh.android.ui.monospaced
 import io.hermesh.android.ui.section
-import io.hermesh.android.ui.semibold
 import io.hermesh.android.ui.separatorInset
 import io.hermesh.android.ui.tap
 import io.hermesh.kit.APIError
@@ -523,14 +522,14 @@ private fun ProviderMaintenanceSection(machine: Local.Machine, agent: String, in
 fun ProviderHistoryView(machineID: String) {
     val model = LocalModel.current
     val m = model.machines.firstOrNull { it.machineId == machineID }?.let(model::providerMachine)
-    val format = remember(Formats.locale) { DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withLocale(Formats.locale).withZone(ZoneId.systemDefault()) }
+    val format = remember(Formats.locale) { DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(Formats.locale, "MMMdjmm"), Formats.locale).withZone(ZoneId.systemDefault()) }
     Page(L("Installation and Update Activity")) {
         if (m == null) return@Page
         if (!m.online) {
-            item(key = "offline") {
-                Row(Modifier.padding(start = 36.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Sym("wifi.slash", 17.dp, color = colors.secondaryLabel)
-                    T(L("Offline"), color = colors.secondaryLabel)
+            section("offline") {
+                ListRow {
+                    Sym("wifi.slash", 17.dp, color = colors.accent)
+                    T(L("Offline"))
                 }
             }
         }
@@ -541,7 +540,7 @@ fun ProviderHistoryView(machineID: String) {
                 ListRow(Modifier.separatorInset(60.dp).semantics(mergeDescendants = true) {}, id = "history-${r.provider}-${r.action}-${job.phase}") {
                     AgentLogo(r.provider, 28.dp)
                     Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        T(agentTitle(r.provider), style = Type.subheadline.semibold)
+                        T(agentTitle(r.provider), style = Type.subheadline.bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             T(L(MaintenanceAction.of(r.action)?.title ?: "Unknown"), style = Type.subheadline, color = colors.secondaryLabel)
                             if (r.targetVersion.isNotEmpty()) T(r.targetVersion, style = Type.subheadline.monospaced, color = colors.secondaryLabel)
@@ -778,7 +777,7 @@ private fun DefaultsSection(m: Local.Machine, a: AgentStatus, title: String, edi
         PickerRow(
             L("Model"),
             listOf("" to same(if (own.model.isEmpty()) "" else modelTitle(own.model, a.modelsList))) + a.modelsList.map { it.id to it.name.ifEmpty { it.id } },
-            d.model, id = "default-model",
+            d.model, id = "default-model", enabled = editable,
         ) { v ->
             val next = d.toBuilder().setAgent(a.name).setModel(v)
             // An effort the newly picked model lacks goes back to the agent's own.
@@ -791,7 +790,7 @@ private fun DefaultsSection(m: Local.Machine, a: AgentStatus, title: String, edi
             PickerRow(
                 L("Reasoning Effort"),
                 listOf("" to same(if (own.effort.isEmpty()) "" else effortName(own.effort))) + efforts.map { it to effortName(it) },
-                d.effort, id = "default-effort",
+                d.effort, id = "default-effort", enabled = editable,
             ) { v -> save(d.toBuilder().setAgent(a.name).setEffort(v).build()) }
         }
         if (a.name == "codex") {
@@ -802,7 +801,7 @@ private fun DefaultsSection(m: Local.Machine, a: AgentStatus, title: String, edi
                     AgentSpeed.AGENT_SPEED_STANDARD to L("Standard"),
                     AgentSpeed.AGENT_SPEED_FAST to L("Fast"),
                 ),
-                d.speed, id = "default-speed",
+                d.speed, id = "default-speed", enabled = editable,
             ) { v -> save(d.toBuilder().setAgent(a.name).setSpeed(v).build()) }
         }
     }

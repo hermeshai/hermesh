@@ -488,7 +488,7 @@ private fun Hero(m: Local.Machine, trusted: Boolean) {
     ) {
         EnvironmentBadge(m, BadgeSize.HERO, tiled = true, showDot = false, state = st)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(m.machineName, style = Type.title2.semibold)
+            T(m.machineName, style = Type.title2.bold)
             if (trusted) TrustedMark()
         }
         T(platformText(m.status.platform), style = Type.subheadline, color = colors.secondaryLabel)
@@ -894,7 +894,7 @@ fun StorageView(id: String) {
                     }
                 }
                 section("summary") {
-                    ListRow(Modifier.testTag("storage-summary")) {
+                    ListRow(Modifier.padding(vertical = 4.dp).testTag("storage-summary")) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             T(byteText(sum(ws)), style = Type.title2.semibold.copy(fontFeatureSettings = "tnum"))
                             T(
@@ -912,7 +912,7 @@ fun StorageView(id: String) {
                 }
                 section("worktrees", footer = L("Releasing deletes the worktrees on “%@” only. Branches stay, and a task’s next message restores its worktree.", name)) {
                     if (ws.isNotEmpty() && (reviewList.isNotEmpty() || projects.size > 1)) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val choices = listOf(StorageFilter.ALL to L("All (%lld)", ws.size), StorageFilter.SAFE to L("Clean (%lld)", safeList.size)) +
                                 if (reviewList.isNotEmpty()) listOf(StorageFilter.REVIEW to L("Local Changes (%lld)", reviewList.size)) else emptyList()
                             Segmented(choices, filter, Modifier.weight(1f)) { filter = it }
