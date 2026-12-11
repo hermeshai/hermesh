@@ -182,7 +182,8 @@ private suspend fun AwaitPointerEventScope.awaitTapOrCancel(id: PointerId, start
 }
 
 /** A popup over the whole window, from its corner: what is in it is placed by bounds in the window. */
-private object WindowOrigin : PopupPositionProvider {
+/** Places a popup at the window's origin, to lay itself out over the whole window. */
+internal object WindowOrigin : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset.Zero
 }
 

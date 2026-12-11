@@ -69,6 +69,7 @@ import io.hermesh.android.ui.BarTextButton
 import io.hermesh.android.ui.ButtonLook
 import io.hermesh.android.ui.ButtonRow
 import io.hermesh.android.ui.CheckRow
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.EnvironmentBadge
 import io.hermesh.android.ui.Field
 import io.hermesh.android.ui.LabeledRow
@@ -87,6 +88,7 @@ import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.bold
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.copyText
 import io.hermesh.android.ui.environmentState
 import io.hermesh.android.ui.listEnd
@@ -244,6 +246,7 @@ private fun HerModelList(chat: HerChat, machine: HerMachine) {
     var failed by remember { mutableStateOf<String?>(null) }
     var signingIn by remember { mutableStateOf<Job?>(null) }
     var forgetting by remember { mutableStateOf(false) }
+    val forgetFrom = remember { ConfirmAnchor() }
     var enablingThinking by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<HerKeyKind?>(null) }
     var addingShown by remember { mutableStateOf<HerKeyKind?>(null) }
@@ -306,7 +309,7 @@ private fun HerModelList(chat: HerChat, machine: HerMachine) {
             herAnswers(machine.her, "chatgpt/status") == false -> section("update") { ListRow { T(io.hermesh.kit.APIError.needsUpdateText, style = Type.body, color = p.secondaryLabel) } }
             pr != null -> {
                 section("chatgpt", L("Use a Subscription"), L("Uses the account’s subscription; API keys are billed separately.")) {
-                    ChatGPTRow(gpt, models, signingIn != null, reachable, { signingIn?.cancel() }, { forgetting = true }, ::signIn)
+                    ChatGPTRow(gpt, models, signingIn != null, reachable, { signingIn?.cancel() }, forgetFrom, { forgetting = true }, ::signIn)
                 }
                 if (pr.plans.isNotEmpty()) {
                     section("plans", L("Token Plan")) {
@@ -356,6 +359,7 @@ private fun HerModelList(chat: HerChat, machine: HerMachine) {
                     }
                 },
             ),
+            from = forgetFrom,
         )
     }
     addingShown?.let { kind ->
@@ -366,7 +370,16 @@ private fun HerModelList(chat: HerChat, machine: HerMachine) {
 }
 
 @Composable
-private fun ChatGPTRow(gpt: HerChatGPT?, models: HerModels, signingIn: Boolean, reachable: Boolean, cancel: () -> Unit, forget: () -> Unit, signIn: () -> Unit) {
+private fun ChatGPTRow(
+    gpt: HerChatGPT?,
+    models: HerModels,
+    signingIn: Boolean,
+    reachable: Boolean,
+    cancel: () -> Unit,
+    forgetFrom: ConfirmAnchor,
+    forget: () -> Unit,
+    signIn: () -> Unit,
+) {
     val p = colors
     val provider = gpt?.provider
     ListRow {
@@ -385,7 +398,7 @@ private fun ChatGPTRow(gpt: HerChatGPT?, models: HerModels, signingIn: Boolean, 
         }
         when {
             signingIn -> SmallButton(L("Cancel")) { cancel() }
-            gpt?.ready == true -> SmallButton(L("Forget Account"), id = "her-chatgpt-forget") { forget() }
+            gpt?.ready == true -> SmallButton(L("Forget Account"), Modifier.confirmAnchor(forgetFrom), id = "her-chatgpt-forget") { forget() }
             else -> SmallButton(L("Sign In"), look = ButtonLook.PROMINENT, enabled = reachable, id = "her-chatgpt-sign-in") { signIn() }
         }
     }
@@ -425,6 +438,7 @@ private fun HerProviderList(chat: HerChat, machine: HerMachine, id: String) {
     var models by remember { mutableStateOf(HerModels.none) }
     var query by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf(false) }
+    val removeFrom = remember { ConfirmAnchor() }
     var replacing by remember { mutableStateOf(false) }
     var replacingMounted by remember { mutableStateOf(false) }
     if (replacing) replacingMounted = true
@@ -501,7 +515,7 @@ private fun HerProviderList(chat: HerChat, machine: HerMachine, id: String) {
                 }
                 if (pv.removable) {
                     if (pv.credential == "stored") ButtonRow(L("Replace Key…")) { replacing = true }
-                    ButtonRow(L("Remove"), id = "her-provider-remove", destructive = true) { removing = true }
+                    ButtonRow(L("Remove"), id = "her-provider-remove", destructive = true, modifier = Modifier.confirmAnchor(removeFrom)) { removing = true }
                 }
             }
         }
@@ -532,6 +546,7 @@ private fun HerProviderList(chat: HerChat, machine: HerMachine, id: String) {
                     }
                 },
             ),
+            from = removeFrom,
         )
     }
     if (replacingMounted && pv != null) {

@@ -30,6 +30,7 @@ import io.hermesh.android.ui.Alert
 import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.ButtonLook
 import io.hermesh.android.ui.ButtonRow
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.ListRow
 import io.hermesh.android.ui.NavRow
 import io.hermesh.android.ui.Page
@@ -41,6 +42,7 @@ import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.bold
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.listEnd
 import io.hermesh.android.ui.monospaced
 import io.hermesh.android.ui.section
@@ -67,6 +69,7 @@ private fun HerConnectorDetail(chat: HerChat, machine: HerMachine, name: String)
     val scope = rememberCoroutineScope()
     val state = remember { HerConnectorsState(chat) }
     var removing by remember { mutableStateOf(false) }
+    val removeFrom = remember { ConfirmAnchor() }
     val offline = !chat.envUp
     HerLoadsConnectors(state)
     val c = state.shown.firstOrNull { it.name == name }
@@ -143,7 +146,7 @@ private fun HerConnectorDetail(chat: HerChat, machine: HerMachine, name: String)
         }
         if (c.editable) {
             section("remove") {
-                ButtonRow(L("Disconnect"), id = "connector-remove", destructive = true, enabled = !offline, center = true) { removing = true }
+                ButtonRow(L("Disconnect"), id = "connector-remove", destructive = true, enabled = !offline, center = true, modifier = Modifier.confirmAnchor(removeFrom)) { removing = true }
             }
         }
         listEnd()
@@ -159,6 +162,7 @@ private fun HerConnectorDetail(chat: HerChat, machine: HerMachine, name: String)
                     }
                 },
             ),
+            from = removeFrom,
         )
     }
 }

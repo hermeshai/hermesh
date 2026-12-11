@@ -48,6 +48,7 @@ import io.hermesh.android.ui.BarButton
 import io.hermesh.android.ui.ButtonLook
 import io.hermesh.android.ui.ButtonRow
 import io.hermesh.android.ui.Capsule
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.DoneButton
 import io.hermesh.android.ui.EnvironmentBadge
 import io.hermesh.android.ui.EnvironmentStatusDot
@@ -72,6 +73,7 @@ import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.bold
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.copyText
 import io.hermesh.android.ui.environmentSpokenState
 import io.hermesh.android.ui.environmentState
@@ -648,6 +650,7 @@ fun ProjectView(machineID: String, projectID: String) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf(false) }
+    val anchor = remember { ConfirmAnchor() }
     val p = model.projects.firstOrNull { it.machineId == machineID && it.projectId == projectID }
     val online = model.machines.firstOrNull { it.machineId == machineID }?.online == true
     Page(projectID) {
@@ -670,7 +673,7 @@ fun ProjectView(machineID: String, projectID: String) {
             }
         }
         section("remove", footer = L("The directory itself isn’t deleted; agents can no longer start sessions there.")) {
-            ButtonRow(L("Remove Project…"), id = "project-remove", destructive = true) { removing = true }
+            ButtonRow(L("Remove Project…"), id = "project-remove", destructive = true, modifier = Modifier.confirmAnchor(anchor)) { removing = true }
         }
         listEnd()
     }
@@ -685,6 +688,7 @@ fun ProjectView(machineID: String, projectID: String) {
                 },
                 AlertButton(L("Cancel"), AlertButton.Role.CANCEL),
             ),
+            from = anchor,
         )
     }
 }
@@ -836,6 +840,7 @@ fun StorageView(id: String) {
     var filter by remember { mutableStateOf(StorageFilter.ALL) }
     var projectFilter by remember { mutableStateOf("all") }
     var askingClean by remember { mutableStateOf(false) }
+    val cleanFrom = remember { ConfirmAnchor() }
     var forceRow by remember { mutableStateOf<Workspace?>(null) }
     val shown = res ?: model.workspaceSnapshots[id]
     val needsUpdate = m != null && (machineAnswers(m, "ListWorkspaces") == false || (failed as? APIError)?.code == "unimplemented")
@@ -903,7 +908,7 @@ fun StorageView(id: String) {
                                 style = Type.subheadline.copy(fontFeatureSettings = "tnum"), color = colors.secondaryLabel,
                             )
                         }
-                        SmallButton(L("Clean Up…"), enabled = idleAll.isNotEmpty(), id = "storage-free") { askingClean = true }
+                        SmallButton(L("Clean Up…"), Modifier.confirmAnchor(cleanFrom), enabled = idleAll.isNotEmpty(), id = "storage-free") { askingClean = true }
                     }
                     ToggleRow(
                         L("Release Idle Worktrees Automatically"), shown.autoRelease,
@@ -956,6 +961,7 @@ fun StorageView(id: String) {
                 if (reviewList.isNotEmpty()) add(AlertButton(L("Force Release All Idle (%@)", byteText(sum(idleAll))), AlertButton.Role.DESTRUCTIVE) { release(idleAll, true) })
                 add(AlertButton(L("Cancel"), AlertButton.Role.CANCEL))
             },
+            from = cleanFrom,
         )
     }
     forceRow?.let { w ->

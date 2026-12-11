@@ -95,6 +95,7 @@ import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.BarButton
 import io.hermesh.android.ui.BarHeight
 import io.hermesh.android.ui.Capsule
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.ContextMenu
 import io.hermesh.android.ui.EnvironmentStatusDot
 import io.hermesh.android.ui.LocalNav
@@ -110,6 +111,7 @@ import io.hermesh.android.ui.SyncLine
 import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.environmentState
 import io.hermesh.android.ui.glass
 import io.hermesh.android.ui.medium
@@ -313,6 +315,7 @@ private fun SessionBar(st: SessionPageState, session: Session?, starting: Pair<S
     var renaming by remember { mutableStateOf(false) }
     var archiving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val anchor = remember { ConfirmAnchor() }
     Box(
         Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(0f to p.background, 0.6f to p.background.copy(alpha = 0.85f), 1f to p.background.copy(alpha = 0f)))
@@ -334,11 +337,11 @@ private fun SessionBar(st: SessionPageState, session: Session?, starting: Pair<S
         }
         if (session != null) {
             Row(Modifier.align(Alignment.CenterEnd)) {
-                PullDownMenu({ sessionMore(st, session, rename = { renaming = true }, archive = { archiving = true }, delete = { deleting = true }) }) { open ->
+                PullDownMenu({ sessionMore(st, session, rename = { renaming = true }, archive = { archiving = true }, delete = { deleting = true }) }, Modifier.confirmAnchor(anchor)) { open ->
                     BarButton("ellipsis", L("More"), "session-more", onClick = open)
                 }
             }
-            SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false })
+            SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false }, anchor)
         }
     }
 }

@@ -26,10 +26,19 @@ class AlertButton(val title: String, val role: Role = Role.DEFAULT, val id: Stri
 
 /**
  * An alert, as iOS shows one: a title, what it means, and its buttons (two side by side, more stacked). Any button
- * dismisses it; so does going back, which is its cancel button.
+ * dismisses it; so does going back, which is its cancel button. From an anchor it is a confirmation instead
+ * (confirmationDialog), a popover from that control.
  */
 @Composable
-fun Alert(title: String, message: String? = null, dismiss: () -> Unit, field: (@Composable () -> Unit)? = null, buttons: List<AlertButton> = listOf(AlertButton(L("OK"), AlertButton.Role.CANCEL))) {
+fun Alert(
+    title: String,
+    message: String? = null,
+    dismiss: () -> Unit,
+    field: (@Composable () -> Unit)? = null,
+    buttons: List<AlertButton> = listOf(AlertButton(L("OK"), AlertButton.Role.CANCEL)),
+    from: ConfirmAnchor? = null,
+) {
+    if (from != null) return ConfirmPopover(from, title, message, dismiss, buttons)
     Dialog(onDismissRequest = { buttons.firstOrNull { it.role == AlertButton.Role.CANCEL }?.action?.invoke(); dismiss() }, properties = DialogProperties(dismissOnClickOutside = false)) {
         val p = colors
         Column(

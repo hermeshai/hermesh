@@ -33,6 +33,7 @@ import io.hermesh.android.ui.Alert
 import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.BarButton
 import io.hermesh.android.ui.ButtonRow
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.Field
 import io.hermesh.android.ui.LabeledRow
 import io.hermesh.android.ui.ListRow
@@ -41,6 +42,7 @@ import io.hermesh.android.ui.Sym
 import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.listEnd
 import io.hermesh.android.ui.monospaced
 import io.hermesh.android.ui.section
@@ -86,6 +88,7 @@ fun WakeSheet(clientID: String, agent: String, existing: Local.Wake) {
     var secret by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var confirmRemove by remember { mutableStateOf(false) }
+    val removeFrom = remember { ConfirmAnchor() }
     val name = existing.name
     val who = name.ifEmpty { agent }
     // Grok's routines don't check signatures: their owners never need the signing secret.
@@ -260,7 +263,7 @@ fun WakeSheet(clientID: String, agent: String, existing: Local.Wake) {
                 section("actions") {
                     ButtonRow(L("Wake It Once"), enabled = !busy) { checkNow() }
                     ButtonRow(L("Replace URL and Key…"), id = "wake-replace") { step = WakeStep.WEBHOOK }
-                    ButtonRow(L("Stop Waking…"), id = "wake-remove", destructive = true) { confirmRemove = true }
+                    ButtonRow(L("Stop Waking…"), id = "wake-remove", destructive = true, modifier = Modifier.confirmAnchor(removeFrom)) { confirmRemove = true }
                 }
             }
         }
@@ -270,6 +273,7 @@ fun WakeSheet(clientID: String, agent: String, existing: Local.Wake) {
         Alert(
             L("Stop waking %@?", who), L("Hermesh stops calling its webhook. Its messages still wait for it."), { confirmRemove = false },
             buttons = listOf(AlertButton(L("Cancel"), AlertButton.Role.CANCEL), AlertButton(L("Stop Waking"), AlertButton.Role.DESTRUCTIVE) { remove() }),
+            from = removeFrom,
         )
     }
 }

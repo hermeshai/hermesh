@@ -60,6 +60,7 @@ import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.BadgeSize
 import io.hermesh.android.ui.ButtonRow
 import io.hermesh.android.ui.Capsule
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.EnvironmentBadge
 import io.hermesh.android.ui.ListRow
 import io.hermesh.android.ui.Page
@@ -71,6 +72,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.bold
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.glass
 import io.hermesh.android.ui.listEnd
 import io.hermesh.android.ui.medium
@@ -151,6 +153,7 @@ private fun HerPageBody(chat: HerChat, machine: HerMachine) {
     val connectors = remember { HerConnectorsState(chat) }
     var fullAccess by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
+    val clearFrom = remember { ConfirmAnchor() }
     var granting by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         shown += 1
@@ -224,7 +227,7 @@ private fun HerPageBody(chat: HerChat, machine: HerMachine) {
                 when (t) {
                     HerTab.WORK -> WorkTab(chat, machine)
                     HerTab.ABILITIES -> AbilitiesTab(machine, connectors, searching, browsing, memoryEmpty)
-                    HerTab.SETTINGS -> SettingsTab(chat, machine, granting, { granting = it }, { fullAccess = true }, ::setMode) { clearing = true }
+                    HerTab.SETTINGS -> SettingsTab(chat, machine, granting, { granting = it }, { fullAccess = true }, ::setMode, clearFrom) { clearing = true }
                 }
             }
         }
@@ -256,6 +259,7 @@ private fun HerPageBody(chat: HerChat, machine: HerMachine) {
                     }
                 },
             ),
+            from = clearFrom,
         )
     }
 }
@@ -320,6 +324,7 @@ private fun SettingsTab(
     setGranting: (Boolean) -> Unit,
     askFullAccess: () -> Unit,
     setMode: (String) -> Unit,
+    clearFrom: ConfirmAnchor,
     clear: () -> Unit,
 ) {
     val model = LocalModel.current
@@ -392,7 +397,7 @@ private fun SettingsTab(
         }
         if (chat.bot != null) {
             HerGroup {
-                HerRow(id = "her-clear", onClick = clear) { T(L("Clear Conversation"), style = Type.body, color = p.red) }
+                HerRow(id = "her-clear", modifier = Modifier.confirmAnchor(clearFrom), onClick = clear) { T(L("Clear Conversation"), style = Type.body, color = p.red) }
             }
         }
     }
@@ -606,9 +611,16 @@ private fun HerGroup(footer: String? = null, content: @Composable () -> Unit) {
 
 /** A row of a group: its words, and what goes at its end; shaded while pressed, as a list's row is. */
 @Composable
-private fun HerRow(id: String, chevron: Boolean = false, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun HerRow(
+    id: String,
+    chevron: Boolean = false,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        modifier.fillMaxWidth().heightIn(min = 52.dp)
             .then(if (onClick != null) Modifier.tap(enabled = enabled, id = id, pressedAlpha = 0.5f, onClick = onClick) else Modifier.testTag(id))
             .alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = 16.dp),

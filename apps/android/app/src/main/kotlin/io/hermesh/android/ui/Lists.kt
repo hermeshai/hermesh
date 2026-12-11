@@ -239,13 +239,23 @@ private fun Color.compositeOverFill(): Color = if (colors.dark) Color(0xFF39393D
 
 /** A row that does something: its title in the accent's colour (red when it destroys). */
 @Composable
-fun ButtonRow(title: String, id: String? = null, destructive: Boolean = false, enabled: Boolean = true, center: Boolean = false, symbol: String? = null, medium: Boolean = false, onClick: () -> Unit) {
+fun ButtonRow(
+    title: String,
+    id: String? = null,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+    center: Boolean = false,
+    symbol: String? = null,
+    medium: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val color = when {
         !enabled -> colors.tertiaryLabel
         destructive -> colors.red
         else -> colors.accent
     }
-    ListRow(onClick = onClick, id = id, enabled = enabled) {
+    ListRow(modifier, onClick = onClick, id = id, enabled = enabled) {
         if (center) {
             // The symbol and the title centred together (a Label in a full-width frame).
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {

@@ -45,6 +45,7 @@ import io.hermesh.android.ui.Alert
 import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.BarButton
 import io.hermesh.android.ui.ButtonRow
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.LabeledRow
 import io.hermesh.android.ui.ListRow
 import io.hermesh.android.ui.Page
@@ -56,6 +57,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.listEnd
 import io.hermesh.android.ui.monospacedDigits
 import io.hermesh.android.ui.section
@@ -282,6 +284,8 @@ private fun RoutineDetailList(chat: HerChat, bot: HerBot, routine: HerRoutine) {
     var more by remember { mutableStateOf(false) }
     var unfolded by remember { mutableStateOf(setOf<String>()) }
     var asking by remember { mutableStateOf<Ask?>(null) }
+    val runFrom = remember { ConfirmAnchor() }
+    val deleteFrom = remember { ConfirmAnchor() }
     var busy by remember { mutableStateOf(false) }
     fun params(extra: List<Pair<String, JSON>> = emptyList()) = JSON.obj(*(listOf("bot_id" to JSON.Str(bot.id), "routine_id" to JSON.Str(routine.id)) + extra).toTypedArray())
     // Its row changes with every run, which is when its records have something new.
@@ -356,12 +360,12 @@ private fun RoutineDetailList(chat: HerChat, bot: HerBot, routine: HerRoutine) {
             if (routine.running) {
                 ButtonRow(L("Stop"), id = "routine-stop", enabled = !busy, symbol = "stop.fill") { act("bots/routine_stop") }
             } else {
-                ButtonRow(L("Run Now"), id = "routine-run-now", enabled = !busy, symbol = "play.fill") { asking = Ask.RUN_NOW }
+                ButtonRow(L("Run Now"), id = "routine-run-now", enabled = !busy, symbol = "play.fill", modifier = Modifier.confirmAnchor(runFrom)) { asking = Ask.RUN_NOW }
             }
             ButtonRow(L("Change in the Chat"), id = "routine-edit", symbol = "pencil") {
                 draft(L("Change the scheduled task “%@” to: ", routine.name), chat, model)
             }
-            ButtonRow(L("Delete Scheduled Task"), id = "routine-delete", destructive = true, enabled = !busy, symbol = "trash") { asking = Ask.DELETE }
+            ButtonRow(L("Delete Scheduled Task"), id = "routine-delete", destructive = true, enabled = !busy, symbol = "trash", modifier = Modifier.confirmAnchor(deleteFrom)) { asking = Ask.DELETE }
         }
         section("runs", L("Recent Runs")) {
             val list = runs
@@ -385,10 +389,12 @@ private fun RoutineDetailList(chat: HerChat, bot: HerBot, routine: HerRoutine) {
         Ask.RUN_NOW -> Alert(
             L("Run “%@” now?", routine.name), L("It really does the task, as when its time comes."), { asking = null },
             buttons = listOf(AlertButton(L("Cancel"), AlertButton.Role.CANCEL), AlertButton(L("Run Now"), id = "routine-run-now-confirm") { act("bots/routine_run_now") }),
+            from = runFrom,
         )
         Ask.DELETE -> Alert(
             L("Delete the scheduled task “%@”?", routine.name), L("It won’t run again."), { asking = null },
             buttons = listOf(AlertButton(L("Cancel"), AlertButton.Role.CANCEL), AlertButton(L("Delete"), AlertButton.Role.DESTRUCTIVE, id = "routine-delete-confirm") { remove() }),
+            from = deleteFrom,
         )
         null -> {}
     }
@@ -476,6 +482,7 @@ private fun RunDetail(chat: HerChat, bot: HerBot, routineID: String, runID: Stri
     // The steps the owner opened or folded.
     val chosen = remember { mutableStateMapOf<String, Boolean>() }
     var askingRetry by remember { mutableStateOf(false) }
+    val retryFrom = remember { ConfirmAnchor() }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(routine?.lastRun, chat.envUp) {
         if (!chat.envUp) return@LaunchedEffect
@@ -591,7 +598,7 @@ private fun RunDetail(chat: HerChat, bot: HerBot, routineID: String, runID: Stri
                     if (routine.running) {
                         ButtonRow(L("Stop"), id = "routine-run-stop", enabled = !busy, symbol = "stop.fill") { act("bots/routine_stop", false) }
                     } else {
-                        ButtonRow(L("Run Again"), id = "routine-run-retry", enabled = !busy, symbol = "play.fill") { askingRetry = true }
+                        ButtonRow(L("Run Again"), id = "routine-run-retry", enabled = !busy, symbol = "play.fill", modifier = Modifier.confirmAnchor(retryFrom)) { askingRetry = true }
                     }
                 }
                 ButtonRow(L("Ask %@ to Check", bot.name), id = "routine-run-ask", symbol = "bubble.left") { askHer() }
@@ -614,6 +621,7 @@ private fun RunDetail(chat: HerChat, bot: HerBot, routineID: String, runID: Stri
         Alert(
             L("Run “%@” again?", routine.name), L("It really does the task, as when its time comes."), { askingRetry = false },
             buttons = listOf(AlertButton(L("Cancel"), AlertButton.Role.CANCEL), AlertButton(L("Run Again"), id = "routine-run-retry-confirm") { act("bots/routine_run_now", true) }),
+            from = retryFrom,
         )
     }
 }

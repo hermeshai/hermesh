@@ -80,6 +80,29 @@ func TestAndroid(t *testing.T) {
 		d.wait(t, 10*time.Second, "the welcome page", byID("try-demo"))
 	})
 
+	// A confirmation as iOS 26 shows one: a popover from the control that asked (here a session's More button), with
+	// no Cancel button; a tap outside cancels it.
+	t.Run("a session's delete confirmation is a popover from its More button", func(t *testing.T) {
+		d.tap(t, byID("try-demo"))
+		d.openSession(t, "Add a welcome page")
+		more := d.wait(t, 10*time.Second, "More", byID("session-more"))
+		d.tap(t, byID("session-more"))
+		d.tap(t, byExactText("Delete…"))
+		pop := d.wait(t, 10*time.Second, "the confirmation", byID("confirm"))
+		d.wait(t, 5*time.Second, "its Delete", byID("delete-confirm"))
+		if pop.Box[1] < more.Box[3] || pop.Box[1] > more.Box[3]+100 || pop.Box[0] > more.X || pop.Box[2] < more.X {
+			t.Errorf("the confirmation at %v is not under More at %v", pop.Box, more.Box)
+		}
+		if _, ok := d.find(byExactText("Cancel")); ok {
+			t.Error("the confirmation has a Cancel button")
+		}
+		d.adb("shell", "input", "tap", "100", strconv.Itoa(pop.Box[3]+200))
+		d.gone(t, 10*time.Second, "the confirmation", byID("confirm"))
+		d.wait(t, 5*time.Second, "the session, not deleted", byID("session-more"))
+		d.tap(t, byID("exit-demo"))
+		d.wait(t, 10*time.Second, "the welcome page", byID("try-demo"))
+	})
+
 	if !t.Run("joins the owner by its invite", func(t *testing.T) { d.join(t, control) }) {
 		t.FailNow()
 	}

@@ -76,6 +76,7 @@ import io.hermesh.android.ui.BadgeSize
 import io.hermesh.android.ui.BarButton
 import io.hermesh.android.ui.ButtonLook
 import io.hermesh.android.ui.Capsule
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.Divider
 import io.hermesh.android.ui.EnvironmentBadge
 import io.hermesh.android.ui.MenuItem
@@ -89,6 +90,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.environmentState
 import io.hermesh.android.ui.glass
 import io.hermesh.android.ui.medium
@@ -361,6 +363,7 @@ fun HerConversationPage(sessionID: String, isRoot: Boolean) {
     var renaming by remember { mutableStateOf(false) }
     var archiving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val anchor = remember { ConfirmAnchor() }
     LaunchedEffect(model.path, model.sheet, model.drawerOpen) { team = false }
     LaunchedEffect(convID) {
         model.her.machine = machine.machineId
@@ -397,11 +400,11 @@ fun HerConversationPage(sessionID: String, isRoot: Boolean) {
                     model.path = model.path + Route.HerSettings
                 }
                 out
-            }) { open -> BarButton("ellipsis", L("More"), "session-more", onClick = open) }
+            }, Modifier.confirmAnchor(anchor)) { open -> BarButton("ellipsis", L("More"), "session-more", onClick = open) }
         }
         if (archived) Box(Modifier.padding(horizontal = 16.dp)) { ArchivedNote(session) }
     }
-    SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false })
+    SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false }, anchor)
     HerAISharingAlert(chat)
 }
 

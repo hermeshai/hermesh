@@ -61,6 +61,7 @@ import io.hermesh.android.ui.AgentLogo
 import io.hermesh.android.ui.BadgeSize
 import io.hermesh.android.ui.ButtonLook
 import io.hermesh.android.ui.Capsule
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.ContextMenu
 import io.hermesh.android.ui.Divider
 import io.hermesh.android.ui.EnvironmentBadge
@@ -77,6 +78,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.medium
 import io.hermesh.android.ui.monospaced
 import io.hermesh.android.ui.semibold
@@ -508,6 +510,7 @@ private fun SearchSessionRow(session: Session, query: String, onOpen: () -> Unit
     var archiving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
+    val anchor = remember { ConfirmAnchor() }
     val running = session.isActive && !session.needsAttention
     val archived = session.status == SessionStatus.SESSION_STATUS_ARCHIVED
     val sender = model.senderLine(session)
@@ -523,7 +526,7 @@ private fun SearchSessionRow(session: Session, query: String, onOpen: () -> Unit
                 listOf<MenuItem>(MenuItem.Action(L("Open"), "arrow.up.right", action = onOpen), MenuItem.Divider) +
                     sessionActions(model, session, false, rename = { renaming = true }, archive = { archiving = true }, delete = { deleting = true })
             },
-            Modifier.fillMaxWidth().background(if (pressed) p.secondaryFill else Color.Transparent),
+            Modifier.fillMaxWidth().confirmAnchor(anchor).background(if (pressed) p.secondaryFill else Color.Transparent),
             onTap = onOpen,
             onPress = { pressed = it },
             preview = { SessionGitPreviewCard(session, sender, showExcerpt = true) },
@@ -568,7 +571,7 @@ private fun SearchSessionRow(session: Session, query: String, onOpen: () -> Unit
         }
         Divider(inset = 54.dp)
     }
-    SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false })
+    SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false }, anchor)
 }
 
 @Composable

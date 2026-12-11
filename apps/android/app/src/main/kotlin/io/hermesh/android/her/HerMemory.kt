@@ -24,6 +24,7 @@ import io.hermesh.android.ui.ActivityIndicator
 import io.hermesh.android.ui.Alert
 import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.ButtonRow
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.ListRow
 import io.hermesh.android.ui.Page
 import io.hermesh.android.ui.PageLoader
@@ -31,6 +32,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.listEnd
 import io.hermesh.android.ui.section
 import io.hermesh.her.HerMachine
@@ -97,6 +99,7 @@ fun HerMemoryPage(chat: HerChat, bot: String) {
     var page by remember { mutableStateOf<HerFileText?>(null) }
     var opening by remember { mutableStateOf<String?>(null) }
     var forgetting by remember { mutableStateOf(false) }
+    val forgetFrom = remember { ConfirmAnchor() }
     val machine: HerMachine? = model.machines.firstOrNull { it.machineId == chat.machineID }
     // her runs there and the machine can be reached: the environment's connection can open.
     val running = machine?.let { herReachable(it) && it.her.running } ?: false
@@ -155,7 +158,7 @@ fun HerMemoryPage(chat: HerChat, bot: String) {
                 }
                 section("clear") {
                     // Her memory goes to the trash, and she stops remembering at once; the chat stays.
-                    ButtonRow(L("Clear Memory"), id = "her-clear-memory", destructive = true) { forgetting = true }
+                    ButtonRow(L("Clear Memory"), id = "her-clear-memory", destructive = true, modifier = Modifier.confirmAnchor(forgetFrom)) { forgetting = true }
                 }
             }
             older || answers == false -> item { NeedsUpdateView(machine?.machineName ?: "") }
@@ -181,6 +184,7 @@ fun HerMemoryPage(chat: HerChat, bot: String) {
                     }
                 },
             ),
+            from = forgetFrom,
         )
     }
     page?.let { f -> HerFilePage(f) { page = null } }

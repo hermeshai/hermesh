@@ -60,6 +60,7 @@ import io.hermesh.android.ui.Alert
 import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.BadgeSize
 import io.hermesh.android.ui.Capsule
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.ContextMenu
 import io.hermesh.android.ui.EnvironmentBadge
 import io.hermesh.android.ui.Field
@@ -76,6 +77,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Wordmark
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.glass
 import io.hermesh.android.ui.medium
 import io.hermesh.android.ui.pickerItems
@@ -625,6 +627,7 @@ fun SessionListRow(
     var renaming by remember { mutableStateOf(false) }
     var archiving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    val anchor = remember { ConfirmAnchor() }
     // Dragging (top-level rows that are not archived): the line where a dropped session goes, the tint of an
     // environment's section it would move to.
     val host = LocalSessionDragHost.current
@@ -677,7 +680,7 @@ fun SessionListRow(
         }
         ContextMenu(
             { sessionActions(model, session, isChild, rename = { renaming = true }, archive = { archiving = true }, delete = { deleting = true }) },
-            Modifier.weight(1f).background(if (selected || pressed) colors.secondaryFill else Color.Transparent, Capsule),
+            Modifier.weight(1f).confirmAnchor(anchor).background(if (selected || pressed) colors.secondaryFill else Color.Transparent, Capsule),
             onTap = { if (onOpen != null) onOpen() else model.open(Root.Session(session.sessionId)) },
             onPress = { pressed = it },
             preview = { SessionGitPreviewCard(session, model.senderLine(session, isChild)) },
@@ -686,7 +689,7 @@ fun SessionListRow(
             MenuSessionRow(session, metadata, selected, isChild, twistShut != null, collapsedMark)
         }
     }
-    SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false })
+    SessionDialogs(session, renaming, { renaming = false }, archiving, { archiving = false }, deleting, { deleting = false }, anchor)
 }
 
 /** What a menu row shows: the avatar for Her's conversations, the title and the trailing mark; the metadata line. */
@@ -877,7 +880,16 @@ fun sessionActions(model: AppModel, s: Session, isChild: Boolean, rename: () -> 
 
 /** The rename field and the archive and delete confirmations the actions ask for. */
 @Composable
-fun SessionDialogs(s: Session, renaming: Boolean, endRename: () -> Unit, archiving: Boolean, endArchive: () -> Unit, deleting: Boolean, endDelete: () -> Unit) {
+fun SessionDialogs(
+    s: Session,
+    renaming: Boolean,
+    endRename: () -> Unit,
+    archiving: Boolean,
+    endArchive: () -> Unit,
+    deleting: Boolean,
+    endDelete: () -> Unit,
+    from: ConfirmAnchor? = null,
+) {
     val model = LocalModel.current
     if (renaming) {
         var title by remember { mutableStateOf(s.displayTitle) }
@@ -896,6 +908,7 @@ fun SessionDialogs(s: Session, renaming: Boolean, endRename: () -> Unit, archivi
             else L("The %lld tasks it sent will be archived too, releasing their worktrees while keeping changes on their branches. You can unarchive them later.", n),
             dismiss = endArchive,
             buttons = listOf(AlertButton(L("Archive All"), id = "archive-confirm") { model.scope.launch { model.setArchived(s, true) } }, AlertButton(L("Cancel"), AlertButton.Role.CANCEL)),
+            from = from,
         )
     }
     if (deleting) {
@@ -908,6 +921,7 @@ fun SessionDialogs(s: Session, renaming: Boolean, endRename: () -> Unit, archivi
         Alert(
             L("Delete “%@”?", s.displayTitle), parts.joinToString(" "), dismiss = endDelete,
             buttons = listOf(AlertButton(L("Delete"), AlertButton.Role.DESTRUCTIVE, "delete-confirm") { model.scope.launch { model.delete(s) } }, AlertButton(L("Cancel"), AlertButton.Role.CANCEL)),
+            from = from,
         )
     }
 }

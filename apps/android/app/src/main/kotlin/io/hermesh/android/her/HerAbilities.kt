@@ -47,6 +47,7 @@ import io.hermesh.android.ui.AlertButton
 import io.hermesh.android.ui.BarTextButton
 import io.hermesh.android.ui.ButtonRow
 import io.hermesh.android.ui.Capsule
+import io.hermesh.android.ui.ConfirmAnchor
 import io.hermesh.android.ui.ContextMenu
 import io.hermesh.android.ui.DoneButton
 import io.hermesh.android.ui.Field
@@ -69,6 +70,7 @@ import io.hermesh.android.ui.T
 import io.hermesh.android.ui.Type
 import io.hermesh.android.ui.Unavailable
 import io.hermesh.android.ui.colors
+import io.hermesh.android.ui.confirmAnchor
 import io.hermesh.android.ui.copyText
 import io.hermesh.android.ui.listEnd
 import io.hermesh.android.ui.monospaced
@@ -368,6 +370,7 @@ private fun HerSkillView(chat: HerChat, machine: HerMachine, dir: String) {
     var fileKept by remember { mutableStateOf<HerShownFile?>(null) }
     if (shownFile != null) fileKept = shownFile
     var removing by remember { mutableStateOf(false) }
+    val removeFrom = remember { ConfirmAnchor() }
     val reachable = herReachable(machine)
     LaunchedEffect(reachable, chat.settingsChanged) {
         if (!reachable) return@LaunchedEffect
@@ -423,7 +426,7 @@ private fun HerSkillView(chat: HerChat, machine: HerMachine, dir: String) {
                     }
                 }
                 if (s.removable) {
-                    section("delete") { ButtonRow(L("Delete Skill"), id = "her-skill-delete", destructive = true, enabled = reachable) { removing = true } }
+                    section("delete") { ButtonRow(L("Delete Skill"), id = "her-skill-delete", destructive = true, enabled = reachable, modifier = Modifier.confirmAnchor(removeFrom)) { removing = true } }
                 }
             }
             state.skills != null -> item(key = "gone") { Unavailable("book.closed", L("This Skill Is Gone"), L("It was removed, here or elsewhere."), Modifier.padding(top = 120.dp)) }
@@ -451,6 +454,7 @@ private fun HerSkillView(chat: HerChat, machine: HerMachine, dir: String) {
                     }
                 },
             ),
+            from = removeFrom,
         )
     }
     fileKept?.let { f ->
@@ -525,6 +529,7 @@ private fun HerSearchList(chat: HerChat, machine: HerMachine) {
     var keyKept by remember { mutableStateOf<HerSearchSource?>(null) }
     if (keyFor != null) keyKept = keyFor
     var removingKey by remember { mutableStateOf<HerSearchSource?>(null) }
+    var keyFrom by remember { mutableStateOf<ConfirmAnchor?>(null) }
     var testing by remember { mutableStateOf<Set<String>>(emptySet()) }
     var editing by remember { mutableStateOf(false) }
     val reachable = herReachable(machine)
@@ -613,7 +618,10 @@ private fun HerSearchList(chat: HerChat, machine: HerMachine) {
                                 key = { keyFor = src },
                                 connect = { model.push(Route.HerModel) },
                                 test = { test(src) },
-                                removeKey = { removingKey = src },
+                                removeKey = { a ->
+                                    keyFrom = a
+                                    removingKey = src
+                                },
                             )
                         }
                     }
@@ -646,6 +654,7 @@ private fun HerSearchList(chat: HerChat, machine: HerMachine) {
                     }
                 },
             ),
+            from = keyFrom,
         )
     }
     keyKept?.let { src ->
@@ -740,20 +749,21 @@ private fun SearchRow(
     key: () -> Unit,
     connect: () -> Unit,
     test: () -> Unit,
-    removeKey: () -> Unit,
+    removeKey: (ConfirmAnchor) -> Unit,
 ) {
     val model = LocalModel.current
     val p = colors
+    val from = remember { ConfirmAnchor() }
     val items = {
         buildList {
             if (src.configured) add(MenuItem.Action(L("Test Search"), "magnifyingglass") { test() })
             if (src.needs != HerSearchSource.Needs.ACCOUNT && src.key != HerSearchSource.Key.ENV) {
                 add(MenuItem.Action(if (src.key == HerSearchSource.Key.SAVED) L("Replace Key") else L("Add Key"), "key") { key() })
             }
-            if (src.key == HerSearchSource.Key.SAVED) add(MenuItem.Action(L("Remove Key"), "trash", destructive = true) { removeKey() })
+            if (src.key == HerSearchSource.Key.SAVED) add(MenuItem.Action(L("Remove Key"), "trash", destructive = true) { removeKey(from) })
         }
     }
-    ContextMenu(items, Modifier.testTag("her-search-${src.id}"), enabled = enabled && !editing) {
+    ContextMenu(items, Modifier.testTag("her-search-${src.id}").confirmAnchor(from), enabled = enabled && !editing) {
         ListRow(Modifier.alpha(if (enabled) 1f else 0.45f)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
