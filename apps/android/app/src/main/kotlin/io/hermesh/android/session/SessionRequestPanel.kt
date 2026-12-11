@@ -113,7 +113,7 @@ fun ApprovalPrimaryButton(title: String, symbol: String?, orange: Boolean, id: S
             .background(if (orange) p.orange else p.accent, Rounded(14.dp)).border(0.5.dp, Color.White.copy(alpha = 0.18f), Rounded(14.dp))
             .alpha(if (enabled) 1f else 0.5f)
             .tap(enabled = enabled, id = id, label = title, onClick = action)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

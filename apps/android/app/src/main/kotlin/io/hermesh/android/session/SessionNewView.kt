@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -504,11 +505,10 @@ private fun AgentPresenceTiles(presence: AgentPresence, progress: Float = 0f) {
                 AgentLogo(ready[2], 36.dp, Modifier.offset(24.dp, 7.dp).rotate(15f).tileShadow(7.dp, 0.20f))
                 AgentLogo(ready[0], 42.dp, Modifier.offset(0.dp, (-7).dp).tileShadow(8.dp, 0.24f))
                 if (ready.size > 3) {
-                    T(
-                        "+${ready.size - 3}",
+                    Box(
                         Modifier.offset(27.dp, 24.dp).alpha(max(0f, 1 - progress.coerceIn(0f, 1f) * 2.5f)).height(19.dp).glass(Capsule).padding(horizontal = 6.dp).testTag("presence-agent-more"),
-                        style = Type.caption2.semibold.monospaced,
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) { T("+${ready.size - 3}", style = Type.caption2.semibold.monospacedDigits.copy(fontSize = 10.5.sp), color = p.label) }
                 }
             }
         }

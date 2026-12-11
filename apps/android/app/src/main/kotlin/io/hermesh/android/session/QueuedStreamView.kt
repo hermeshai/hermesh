@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import hermesh.session.v1.SessionOuterClass.Run
 import hermesh.session.v1.SessionOuterClass.SessionProjection
 import io.hermesh.android.LocalModel
@@ -97,7 +98,7 @@ fun QueuedStreamView(
     DisposableEffect(Unit) { onDispose { setTyping(false) } }
 
     @Composable
-    fun Dot() = T("·", color = p.quaternaryLabel)
+    fun Dot() = T("·", style = Type.caption, color = p.quaternaryLabel)
 
     @Composable
     fun Action(title: String, id: String, enabled: Boolean, accent: Boolean = false, onClick: () -> Unit) {
@@ -132,7 +133,7 @@ fun QueuedStreamView(
                             editingText, { editingText = it },
                             Modifier.fillMaxWidth().focusRequester(field).testTag("thread-queue-edit-input").onFocusChanged { setTyping(it.isFocused) },
                             enabled = !savingEdit,
-                            textStyle = Type.body.copy(color = p.label),
+                            textStyle = Type.body.copy(color = p.label, lineHeight = 25.sp),
                             cursorBrush = SolidColor(p.accent),
                         )
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -166,7 +167,7 @@ fun QueuedStreamView(
                                         Sym("envelope", 12.dp, color = p.secondaryLabel)
                                         T(L("Message from %@", sender), style = Type.caption.semibold)
                                     }
-                                    T(shown, style = Type.body.copy(lineHeight = Type.body.lineHeight * 1.15f))
+                                    T(shown, style = Type.body.copy(lineHeight = 25.sp))
                                 }
                             }
                         } else {
@@ -174,7 +175,7 @@ fun QueuedStreamView(
                                 { listOf(MenuItem.Action(L("Edit"), "pencil") { startEditing(run) }) + copyMenu(context, model, shown, sent, null) },
                                 Modifier.testTag("thread-queue-bubble-$i"), enabled = !rowBusy, onTap = { if (!rowBusy) startEditing(run) },
                             ) {
-                                Box(bubble) { T(shown, style = Type.body.copy(lineHeight = Type.body.lineHeight * 1.15f)) }
+                                Box(bubble) { T(shown, style = Type.body.copy(lineHeight = 25.sp)) }
                             }
                         }
                     }
