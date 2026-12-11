@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ import io.hermesh.android.ui.CodeScanner
 import io.hermesh.android.ui.Field
 import io.hermesh.android.ui.FittedSheet
 import io.hermesh.android.ui.ListRow
+import io.hermesh.android.ui.MediumSheet
 import io.hermesh.android.ui.MenuItem
 import io.hermesh.android.ui.Page
 import io.hermesh.android.ui.PullDownMenu
@@ -650,6 +652,11 @@ fun EnterCodeSheet() {
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    MediumSheet()
+    LaunchedEffect(Unit) {
+        val demo = model.api?.demo
+        if (code.isEmpty() && demo != null) code = demo.pairing(Identity.PairingKind.PAIRING_KIND_MACHINE)
+    }
     fun find() {
         busy = true
         error = null
@@ -676,6 +683,7 @@ fun EnterCodeSheet() {
             "code",
             footerContent = {
                 if (error != null) T(error!!, color = colors.red)
+                else if (model.isDemo) T(L("A sample code is filled in. Tap Find to try approving a simulated machine."))
                 else T(L("The code a machine or agent shows in its terminal. Its request then opens here, to approve."))
             },
         ) {

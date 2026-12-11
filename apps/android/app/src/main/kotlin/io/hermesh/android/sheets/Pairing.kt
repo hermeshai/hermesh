@@ -143,8 +143,12 @@ fun PairingSheet(code: String) {
     val j = joining
     when {
         d != null -> if (model.isDemo) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 64.dp)) {
-                Unavailable("checkmark.shield", L("Demo device added"), L("It now appears in Machines. No physical device was paired."))
+            Page("", leading = { BarButton("xmark", L("Close"), "close", onClick = close) }) {
+                item("demo-device") {
+                    Box(Modifier.fillMaxWidth().padding(top = 120.dp)) {
+                        Unavailable("checkmark.shield", L("Demo device added"), L("It now appears in Machines. No physical device was paired."))
+                    }
+                }
             }
         } else {
             MatchCard(d.first, d.second, close)

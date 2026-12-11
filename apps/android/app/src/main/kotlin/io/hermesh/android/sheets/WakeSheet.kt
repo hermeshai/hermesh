@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -213,14 +214,14 @@ fun WakeSheet(clientID: String, agent: String, existing: Local.Wake) {
                             }
                             c?.ok == true -> {
                                 Sym("checkmark.circle.fill", 44.dp, color = colors.green)
-                                T(L("All Set"), style = Type.headline, align = TextAlign.Center)
+                                T(L("All Set"), Modifier.testTag("wake-ok"), style = Type.headline, align = TextAlign.Center)
                                 T(L("It was just woken once, so it shows one more run. From now on, Hermesh wakes it like this when messages arrive."), style = Type.subheadline, color = colors.secondaryLabel, align = TextAlign.Center)
                                 T(L("Each time it’s woken, the bot runs once."), style = Type.footnote, color = colors.secondaryLabel, align = TextAlign.Center)
                             }
                             else -> {
                                 Sym("exclamationmark.circle.fill", 44.dp, color = colors.red)
                                 T(if (saved) L("Saved, marked as not working") else L("It Didn’t Wake"), style = Type.headline, align = TextAlign.Center)
-                                T(c?.let { wakeReason(it.status, it.reason) } ?: error, style = Type.subheadline, color = colors.secondaryLabel, align = TextAlign.Center)
+                                T(c?.let { wakeReason(it.status, it.reason) } ?: error, Modifier.testTag("wake-reason"), style = Type.subheadline, color = colors.secondaryLabel, align = TextAlign.Center)
                             }
                         }
                     }
