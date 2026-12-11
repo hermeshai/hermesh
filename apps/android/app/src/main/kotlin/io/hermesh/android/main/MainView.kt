@@ -228,14 +228,16 @@ private fun PageView() {
 
 @Composable
 private fun RootPage(root: Root) {
+    val model = LocalModel.current
     when (root) {
         Root.Her -> io.hermesh.android.her.HerView()
         Root.Overview -> OverviewView()
         Root.Sessions -> SessionsHubView(isRoot = true)
         Root.Grants -> GrantsView(isRoot = true)
         Root.Machines -> EnvironmentsView(isRoot = true)
-        is Root.NewSession -> SessionPage(target = root.target)
-        is Root.Session -> SessionOrHerPage(root.id, isRoot = true)
+        // A fresh page each time New Session is opened, and one per session (iOS's .id).
+        is Root.NewSession -> androidx.compose.runtime.key(model.newSessionSeq) { SessionPage(target = root.target) }
+        is Root.Session -> androidx.compose.runtime.key(root.id) { SessionOrHerPage(root.id, isRoot = true) }
     }
 }
 

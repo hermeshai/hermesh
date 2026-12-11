@@ -398,7 +398,7 @@ private fun MeasureCard(
         Chart(id, values, top, now, period, loading, parts, day, text, said, picked, setPicked)
         if (period.hourly) HourAxis(now) else DayAxis(period, day)
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
-        Row(Modifier.alpha(if (loading) 0.3f else 1f)) {
+        Row(Modifier.alpha(if (loading) 0.3f else 1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((k, v) in facts) {
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     T(k, style = Type.caption, color = colors.secondaryLabel)
@@ -547,7 +547,8 @@ private fun Legend(id: String, parts: MeasureParts, whole: Double, text: (Double
     val other = parts.drawn.firstOrNull { it.id == UsagePart.OTHER }
     val shown = if (other != null && opened) parts.all else parts.drawn.filter { it.id != UsagePart.OTHER }
     fun share(v: Double) = if (whole > 0) "${(v / whole * 100).roundToInt()}%" else ""
-    Column(Modifier.outset(8.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // Drawn 4 higher than the card's spacing puts it (iOS's .padding(.top, -4)).
+    Column(Modifier.pullUp(4.dp).outset(8.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (pt in shown) {
             val on = parts.solo == pt.id
             Box(
@@ -771,4 +772,11 @@ private fun Modifier.outset(h: androidx.compose.ui.unit.Dp): Modifier = layout {
     val p = h.roundToPx()
     val placeable = m.measure(c.copy(minWidth = c.maxWidth + 2 * p, maxWidth = c.maxWidth + 2 * p))
     layout(c.maxWidth, placeable.height) { placeable.place(-p, 0) }
+}
+
+/** Drawn the given amount higher, and that much shorter to what follows (a negative top padding). */
+private fun Modifier.pullUp(top: androidx.compose.ui.unit.Dp): Modifier = layout { m, c ->
+    val t = top.roundToPx()
+    val placeable = m.measure(c)
+    layout(placeable.width, maxOf(placeable.height - t, 0)) { placeable.place(0, -t) }
 }
