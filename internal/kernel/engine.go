@@ -2713,7 +2713,16 @@ func (e *Engine) StartSession(ctx context.Context, p *Principal, req *sessionv1.
 	if err := checkProviderInteractionMode(instCfg, req.InteractionMode); err != nil {
 		return nil, err
 	}
-	if sel, err = e.completeSelection(ctx, instCfg, ws.Path, sel); err != nil {
+	// A project group has no folder of its own: its sessions take a worktree of each member
+	// (docs/project-groups.md §4.3). Members a request names are not taken from it.
+	var groupWS *sessionv1.WorkspaceStrategy
+	selDir := ws.Path
+	if len(ws.Members) > 0 {
+		if groupWS, selDir, err = e.groupStrategy(ctx, projectID, ws, req.Workspace); err != nil {
+			return nil, err
+		}
+	}
+	if sel, err = e.completeSelection(ctx, instCfg, selDir, sel); err != nil {
 		return nil, err
 	}
 
@@ -2730,7 +2739,10 @@ func (e *Engine) StartSession(ctx context.Context, p *Principal, req *sessionv1.
 	if wsStrategy == nil {
 		wsStrategy = &sessionv1.WorkspaceStrategy{}
 	}
-	if wsStrategy.Mode == identityv1.Workspace_WORKSPACE_UNSPECIFIED {
+	wsStrategy.Members = nil
+	if groupWS != nil {
+		wsStrategy = groupWS
+	} else if wsStrategy.Mode == identityv1.Workspace_WORKSPACE_UNSPECIFIED {
 		if wsStrategy.BaseRef != "" && vcs.IsGitRepo(ctx, ws.Path) {
 			wsStrategy.Mode = identityv1.Workspace_WORKSPACE_WORKTREE
 		} else {
@@ -2744,7 +2756,7 @@ func (e *Engine) StartSession(ctx context.Context, p *Principal, req *sessionv1.
 			}
 		}
 	}
-	if wsStrategy.Mode == identityv1.Workspace_WORKSPACE_WORKTREE && !vcs.IsGitRepo(ctx, ws.Path) {
+	if groupWS == nil && wsStrategy.Mode == identityv1.Workspace_WORKSPACE_WORKTREE && !vcs.IsGitRepo(ctx, ws.Path) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project %q is not a git repository; it works in_place only", projectID))
 	}
 	if wsStrategy.Mode == identityv1.Workspace_WORKSPACE_IN_PLACE && req.GetWorkspace().GetBaseRef() != "" {
@@ -3834,6 +3846,9 @@ func (e *Engine) resolveWorkdir(sess *sessionv1.Session) (string, error) {
 }
 
 func (e *Engine) resolveWorkdirCtx(ctx context.Context, sess *sessionv1.Session) (string, error) {
+	if IsGroupSession(sess) {
+		return e.restoreGroup(ctx, sess)
+	}
 	ws, err := e.st.Workspace(sess.ProjectId)
 	if err != nil {
 		return "", err
@@ -4032,6 +4047,9 @@ func (e *Engine) prepareWorkspace(ctx context.Context, sess *sessionv1.Session, 
 		put("failed")
 		return "", false, runtime.Fail(f.Kind, f.Message)
 	}
+	if IsGroupSession(sess) {
+		return e.prepareGroup(ctx, sess, step, put, fail)
+	}
 
 	if !worktree {
 		cur := vcs.CurrentBranch(ctx, ws.Path)
@@ -4143,6 +4161,9 @@ func (e *Engine) buildStartSpec(runCtx context.Context, sess *sessionv1.Session,
 	}
 	if e.cfg.SystemPrompt != nil {
 		spec.SystemPrompt = e.cfg.SystemPrompt(sess.SessionId)
+	}
+	if note := e.groupLayoutNote(sess.SessionId); note != "" {
+		spec.SystemPrompt = strings.TrimSpace(spec.SystemPrompt + "\n\n" + note)
 	}
 	if e.cfg.OnLimits != nil {
 		spec.Limits = func(l runtime.Limits) { e.cfg.OnLimits(sess, l) }
@@ -4776,6 +4797,9 @@ func (e *Engine) startsEarly(sess *sessionv1.Session, run *sessionv1.Run) (strin
 		return "", false
 	}
 	wtDir := e.vcs.WorktreePathForRepo(ws.Path, sess.SessionId)
+	if IsGroupSession(sess) {
+		wtDir = e.groupWorkspaceDir(sess)
+	}
 	if err := os.MkdirAll(filepath.Dir(wtDir), 0o755); err != nil {
 		return "", false
 	}
@@ -10204,6 +10228,8 @@ func (e *Engine) execArchiveSideEffects(ctx context.Context, before, current *se
 	if wtPath, ok := e.sessionWorktreeDir(before, repoPath); ok && wtPath != "" {
 		if e.cfg.ReleaseOnArchive != nil {
 			kept = e.cfg.ReleaseOnArchive(ctx, current)
+		} else if IsGroupSession(before) {
+			_ = e.RemoveGroupWorkspace(ctx, before)
 		} else if repoPath != "" {
 			_ = e.vcs.RemoveWorktree(ctx, repoPath, wtPath)
 		}
@@ -11004,6 +11030,9 @@ func (e *Engine) ForkSession(ctx context.Context, p *Principal, req *sessionv1.F
 		}
 	}
 
+	if IsGroupSession(srcProj.Session) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a project group's session cannot be forked yet; start a new session in the group"))
+	}
 	newSessionID := e.newSessionID()
 	wsStrategy := proto.Clone(req.Workspace).(*sessionv1.WorkspaceStrategy)
 	if wsStrategy == nil {
@@ -11239,6 +11268,11 @@ func (e *Engine) DeleteSession(ctx context.Context, p *Principal, sessionID stri
 	if wt, ok := e.sessionWorktreeDir(sess, wsPath); ok {
 		worktreePath = wt
 	}
+	var groupMembers []GroupMember
+	if IsGroupSession(sess) {
+		groupMembers, _ = e.GroupMembers(sess) // members gone from the machine have nothing left to clean
+		worktreePath = ""
+	}
 	if e.cfg.DataDir != "" {
 		sessionDir = filepath.Join(e.cfg.DataDir, "sessions", sessionID)
 	}
@@ -11284,13 +11318,18 @@ func (e *Engine) DeleteSession(ctx context.Context, p *Principal, sessionID stri
 		}
 		cancelRefs()
 	}
+	for _, m := range groupMembers {
+		refCtx, cancelRefs := context.WithTimeout(e.bgCtx, 30*time.Second)
+		_ = e.vcs.RemoveCheckpoints(refCtx, m.Repo, sessionID)
+		cancelRefs()
+	}
 	e.st.PruneBlobs(candidateBlobs)
 	e.publish(nil, []string{sessionID})
 
 	// Potentially slow filesystem and provider-side cleanup (removing large worktrees,
 	// session directories, or external provider conversations) runs asynchronously so
 	// DeleteSession returns promptly instead of timing out the caller.
-	if (deleter != nil && len(nativeRefs) > 0) || worktreePath != "" || sessionDir != "" {
+	if (deleter != nil && len(nativeRefs) > 0) || worktreePath != "" || len(groupMembers) > 0 || sessionDir != "" {
 		e.mu.Lock()
 		if e.bgCtx.Err() == nil {
 			e.wg.Add(1)
@@ -11306,6 +11345,9 @@ func (e *Engine) DeleteSession(ctx context.Context, p *Principal, sessionID stri
 				}
 				if worktreePath != "" {
 					_ = e.vcs.RemoveWorktree(cleanupCtx, wsPath, worktreePath)
+				}
+				if len(groupMembers) > 0 {
+					_ = e.RemoveGroupWorkspace(cleanupCtx, sess)
 				}
 				if sessionDir != "" {
 					_ = os.RemoveAll(sessionDir)
