@@ -65,9 +65,10 @@ type topoMachine struct {
 }
 
 type topoProject struct {
-	Address   string `json:"address"`
-	Workspace string `json:"workspace,omitempty"`
-	Repo      bool   `json:"repo,omitempty"`
+	Address   string   `json:"address"`
+	Workspace string   `json:"workspace,omitempty"`
+	Repo      bool     `json:"repo,omitempty"`
+	Members   []string `json:"members,omitempty"`
 }
 
 // state is what the link keeps on disk.
@@ -183,7 +184,7 @@ func (l *Link) mergedTopology() topology {
 	if local != nil && local.Name != "" {
 		var lp []topoProject
 		for _, p := range local.Projects {
-			lp = append(lp, topoProject{Address: p.Address, Workspace: p.Workspace, Repo: p.Repo})
+			lp = append(lp, topoProject{Address: p.Address, Workspace: p.Workspace, Repo: p.Repo, Members: p.Members})
 		}
 		lm := topoMachine{
 			ID:       local.ID,
@@ -243,6 +244,8 @@ func formatEnvironment(top topology) string {
 			var ps []string
 			for _, p := range m.Projects[:limit] {
 				switch {
+				case len(p.Members) > 0:
+					ps = append(ps, p.Address+" ("+p.Workspace+"; group of "+strings.Join(p.Members, ", ")+")")
 				case p.Workspace == "in_place" && p.Repo:
 					ps = append(ps, p.Address+" (in_place, git)")
 				case p.Workspace != "":
@@ -665,12 +668,13 @@ func sortNewMachines(ms []topoMachine) {
 func (l *Link) rememberProjectTopology(doc []byte, partial bool) bool {
 	var d struct {
 		Projects []struct {
-			Project   string `json:"project"`
-			Machine   string `json:"machine"`
-			MachineID string `json:"machine_id"`
-			Workspace string `json:"workspace"`
-			Repo      bool   `json:"repo"`
-			Platform  string `json:"platform"`
+			Project   string   `json:"project"`
+			Machine   string   `json:"machine"`
+			MachineID string   `json:"machine_id"`
+			Workspace string   `json:"workspace"`
+			Repo      bool     `json:"repo"`
+			Members   []string `json:"members"`
+			Platform  string   `json:"platform"`
 			Agents    []struct {
 				Name string `json:"name"`
 			} `json:"agents"`
@@ -709,7 +713,7 @@ func (l *Link) rememberProjectTopology(doc []byte, partial bool) bool {
 				online[idx].Agents = append(online[idx].Agents, ag.Name)
 			}
 		}
-		online[idx].Projects = append(online[idx].Projects, topoProject{Address: p.Project, Workspace: p.Workspace, Repo: p.Repo})
+		online[idx].Projects = append(online[idx].Projects, topoProject{Address: p.Project, Workspace: p.Workspace, Repo: p.Repo, Members: p.Members})
 	}
 
 	l.mu.Lock()

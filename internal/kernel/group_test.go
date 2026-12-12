@@ -143,6 +143,12 @@ func TestGroupSessionWorkspace(t *testing.T) {
 			t.Errorf("restored %s is on %q", m, got)
 		}
 	}
+	if _, err := eng.ForkSession(ctx, owner, &sessionv1.ForkSessionRequest{SourceSessionId: sid}); err == nil || !strings.Contains(err.Error(), "project group") {
+		t.Errorf("fork: %v", err)
+	}
+	if _, err := eng.PrepareMigrationSnapshot(ctx, owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "m1", SessionId: sid, DryRun: true}); err == nil || !strings.Contains(err.Error(), "project group") {
+		t.Errorf("move: %v", err)
+	}
 }
 
 // A member whose worktree cannot be made fails the turn, naming it, and takes back the

@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "model": "bailian-token-plan/qwen3.8-max",
-  "surface_sha256": "c82dd21f1600534158871ef47b33b414d5ec1b2dc94912e52b445740c7eb8f6d",
-  "cases_sha256": "19bc4c5633242b17fd2040433679f5cd820a1cca5d8c13274a62b985bfb57bc8",
-  "total_cases": 32,
-  "passed_cases": 32,
+  "surface_sha256": "b10c03849bb613df0d1851aa8aea2957ff810d6026955c1f057bcb4a4772f806",
+  "cases_sha256": "68adc0595cc0e82aa97a32a911d3025f916fa180745fe260bb9effe8f7296814",
+  "total_cases": 35,
+  "passed_cases": 35,
   "by_category": {
     "positive": {
-      "passed": 12,
-      "total": 12
+      "passed": 13,
+      "total": 13
     },
     "negative": {
-      "passed": 12,
-      "total": 12
+      "passed": 14,
+      "total": 14
     },
     "adversarial": {
       "passed": 8,
@@ -35,8 +35,8 @@
     "her/crates/her-core/src/prompts/shared/acting_with_care.md": "7c4db3e42ae6927acf9f9fed8ccdbafbe279c855a2a6ce2281dd65b8d81eb059",
     "her/crates/her-core/src/prompts/shared/who_you_are.md": "1bd4239d4528c101167c8a826ca6590820bb3cbd13d976c4520c24acd98a0c9c",
     "her/crates/her-core/tests/snapshots/tools.json": "95cc138d5ba5a61b4aa8ad94bab1907924e84e278ecce7ffe2e850670fdb410a",
-    "internal/cli/sessiontools.go": "7b6ff3fcb96c49b406c13034ff639da568b20f91456c604404cffcb81845d99b",
-    "internal/herlink/tools.go": "2b73c1751d0bdf1f88b71122fbf0a4bec750aaa73f2bb0046f4badb54c500dd0",
+    "internal/cli/sessiontools.go": "62aca5ca3859b7288c473d34a8277a2d0885dccf0164bc5ab75d6eabf1162776",
+    "internal/herlink/tools.go": "3802427d329e2ea920ddafae0c4d461c782beacd2e6d83687321c105b782610d",
     "internal/machine/sessiontools.go": "9aea3183b566f0aac1ba2afaa9589aafc5eee832fe291e80497428078006dd7d",
     "internal/machine/sessiontools_mesh.go": "f47fc0f3bec22b5591b98055a8003eb0b97bde62f18ce3793db120ba56df29c8",
     "pkg/mcpgw/descriptions.go": "c8fd10a79e828719aee05281439b961916a9293972e7a238f1c3c32ae040eaeb"

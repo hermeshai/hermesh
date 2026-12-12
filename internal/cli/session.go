@@ -2129,7 +2129,7 @@ func (a *app) sessionVerb(verb, short string, do func(ctx context.Context, sc se
 
 func (a *app) diffCmd() *cobra.Command {
 	var turn uint32
-	var checkpointID, socket string
+	var checkpointID, repo, socket string
 	var stat bool
 	cmd := &cobra.Command{
 		Use:   "diff <session id>",
@@ -2147,6 +2147,7 @@ func (a *app) diffCmd() *cobra.Command {
 						CheckpointId: checkpointID,
 						StatOnly:     stat,
 						Offset:       offset,
+						ProjectId:    repo,
 					})
 					if err != nil {
 						return err
@@ -2185,6 +2186,7 @@ func (a *app) diffCmd() *cobra.Command {
 	}
 	cmd.Flags().Uint32Var(&turn, "turn", 0, "only this turn's changes")
 	cmd.Flags().BoolVar(&stat, "stat", false, "summary only")
+	cmd.Flags().StringVar(&repo, "repo", "", "a project group's session: only this member project's changes (default: all, paths starting with each repository's folder)")
 	cmd.Flags().StringVar(&checkpointID, "checkpoint", "", "checkpoint id")
 	cmd.Flags().StringVar(&socket, "socket", "", "local owner API socket")
 	_ = cmd.Flags().MarkHidden("checkpoint")
