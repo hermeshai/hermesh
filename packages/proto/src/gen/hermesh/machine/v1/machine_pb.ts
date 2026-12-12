@@ -1506,8 +1506,9 @@ export type Project = Message<"hermesh.machine.v1.Project"> & {
 
   /**
    * A project group's members (docs/project-groups.md §4.1.2); empty for a
-   * project. A group has no path, workspace WORKSPACE_WORKTREE and repo
-   * true: each session has its own worktrees.
+   * project. A group has no path and workspace WORKSPACE_WORKTREE: each
+   * session has its own worktrees; repo is whether every member's folder is
+   * a repository now (false: a member was moved, §4.11).
    *
    * @generated from field: repeated hermesh.identity.v1.ProjectGroupMember members = 11;
    */

@@ -118,16 +118,22 @@ func (s *machineService) projects(ctx context.Context, p *Principal, base bool) 
 		return nil, err
 	}
 	active := s.n.ActiveByProject()
+	paths := map[string]string{}
+	for _, pr := range projects {
+		paths[pr.ID] = pr.Path
+	}
 	out := &machinev1.ListProjectsResponse{}
 	for _, pr := range projects {
 		if p.Kind == PrincipalClient && !identity.Allows(p.Grant.ProjectIds, pr.ID) {
 			continue
 		}
 		if pr.Group() {
+			// repo false: a member's folder was moved or is no repository now (docs/project-groups.md §4.11).
 			mp := &machinev1.Project{ProjectId: pr.ID, Workspace: identityv1.Workspace_WORKSPACE_WORKTREE,
 				Description: pr.Description, ActiveSessions: active[pr.ID], Repo: true}
 			for _, m := range pr.Members {
 				mp.Members = append(mp.Members, &identityv1.ProjectGroupMember{ProjectId: m})
+				mp.Repo = mp.Repo && isRepoTop(paths[m])
 			}
 			out.Projects = append(out.Projects, mp)
 			continue

@@ -2815,8 +2815,9 @@ type Project struct {
 	// Normalized Git repository identity for cross-environment matching.
 	RepoIdentity *RepoIdentity `protobuf:"bytes,10,opt,name=repo_identity,json=repoIdentity,proto3" json:"repo_identity,omitempty"`
 	// A project group's members (docs/project-groups.md §4.1.2); empty for a
-	// project. A group has no path, workspace WORKSPACE_WORKTREE and repo
-	// true: each session has its own worktrees.
+	// project. A group has no path and workspace WORKSPACE_WORKTREE: each
+	// session has its own worktrees; repo is whether every member's folder is
+	// a repository now (false: a member was moved, §4.11).
 	Members       []*v11.ProjectGroupMember `protobuf:"bytes,11,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -1367,11 +1367,12 @@ func (e *Engine) inspectSessionGitStatusBatch(ctx context.Context, sess *session
 		if gs == nil {
 			gs = &sessionv1.GitStatus{State: sessionv1.GitState_GIT_STATE_CLEAN}
 		}
-		out := mergePRIntoGitStatus(gs, prURL, prNum, prState, prevGS.GetTargetRef(), prevGS.GetBranch())
-		if prTitle != "" && out.PrTitle == "" {
-			out.PrTitle = prTitle
+		carryMemberPRs(gs, prevGS)
+		if prURL != "" {
+			attachMemberPR(gs, prURL, prNum)
 		}
-		return out
+		rollUpGroup(gs)
+		return gs
 	}
 	ckpts, _ := e.st.Checkpoints(sess.SessionId)
 	var initialHeadOID, initialTreeOID string
@@ -1741,11 +1742,7 @@ func (e *Engine) startGitHubPRSync(candidates []*sessionv1.Session, force bool) 
 		if gs == nil {
 			continue
 		}
-		prSt := gs.GetPrState()
-		if prSt == sessionv1.PullRequestState_PULL_REQUEST_STATE_MERGED || prSt == sessionv1.PullRequestState_PULL_REQUEST_STATE_CLOSED {
-			continue
-		}
-		if gs.GetPrUrl() != "" || (gs.GetState() == sessionv1.GitState_GIT_STATE_PUSHED && gs.GetBranch() != "") {
+		if prSyncWanted(gs) || IsGroupSession(s) && slices.ContainsFunc(gs.Members, func(m *sessionv1.MemberGitStatus) bool { return prSyncWanted(m.Status) }) {
 			if batchDone == nil {
 				batchDone = make(chan struct{})
 				waits = append(waits, batchDone)
@@ -1781,6 +1778,10 @@ func (e *Engine) startGitHubPRSync(candidates []*sessionv1.Session, force bool) 
 		var lookups []vcs.PRLookup
 
 		for _, s := range pending {
+			if IsGroupSession(s) {
+				lookups = append(lookups, e.memberPRLookups(syncCtx, s, knownHosts)...)
+				continue
+			}
 			gs := s.GetGitStatus()
 			if gs.GetPrUrl() != "" {
 				if ref, ok := vcs.ParseGitHubPRURL(gs.GetPrUrl()); ok && isAllowedPRHost(ref.Repo.Host, knownHosts) {
@@ -1820,6 +1821,16 @@ func (e *Engine) startGitHubPRSync(candidates []*sessionv1.Session, force bool) 
 		results := e.gh.QueryBatchOptions(syncCtx, lookups, force)
 		if len(results) == 0 || e.bgCtx.Err() != nil {
 			return
+		}
+		memberResults := map[string]map[string]vcs.PRInfo{}
+		for key, info := range results {
+			if sid, pid, ok := strings.Cut(key, memberPRKeySep); ok {
+				if memberResults[sid] == nil {
+					memberResults[sid] = map[string]vcs.PRInfo{}
+				}
+				memberResults[sid][pid] = info
+				delete(results, key)
+			}
 		}
 
 		adoptHeadBranches := map[string]string{}
@@ -1879,6 +1890,21 @@ func (e *Engine) startGitHubPRSync(candidates []*sessionv1.Session, force bool) 
 				}
 				changed = append(changed, proto.Clone(cur).(*sessionv1.Session))
 			}
+			for sid, infos := range memberResults {
+				cur, gErr := tx.GetSession(sid)
+				if gErr != nil || cur.ActiveRunId != "" || cur.GitStatus == nil {
+					continue
+				}
+				next := applyMemberPRs(cur.GitStatus, infos)
+				if proto.Equal(cur.GitStatus, next) {
+					continue
+				}
+				cur.GitStatus = next
+				if pErr := tx.PutSessionPreserveUpdatedAt(cur); pErr != nil {
+					return pErr
+				}
+				changed = append(changed, proto.Clone(cur).(*sessionv1.Session))
+			}
 			return nil
 		})
 		if len(changed) > 0 {
@@ -1886,6 +1912,16 @@ func (e *Engine) startGitHubPRSync(candidates []*sessionv1.Session, force bool) 
 		}
 	}()
 	return waits
+}
+
+// prSyncWanted says whether a Git status has a pull request to follow: one known and still open,
+// or a pushed branch that may have one.
+func prSyncWanted(gs *sessionv1.GitStatus) bool {
+	prSt := gs.GetPrState()
+	if prSt == sessionv1.PullRequestState_PULL_REQUEST_STATE_MERGED || prSt == sessionv1.PullRequestState_PULL_REQUEST_STATE_CLOSED {
+		return false
+	}
+	return gs.GetPrUrl() != "" || gs.GetState() == sessionv1.GitState_GIT_STATE_PUSHED && gs.GetBranch() != ""
 }
 
 func waitSyncChannels(ctx context.Context, chs []<-chan struct{}) {

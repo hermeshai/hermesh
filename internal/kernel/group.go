@@ -573,9 +573,111 @@ func (e *Engine) groupGitStatus(ctx context.Context, sess *sessionv1.Session, ba
 		out.Members = append(out.Members, &sessionv1.MemberGitStatus{ProjectId: m.ProjectID, Status: gs})
 		out.DirtyFiles += gs.DirtyFiles
 		out.CommitsAhead += gs.CommitsAhead
-		if gitStateRank[gs.State] > gitStateRank[out.State] {
-			out.State = gs.State
+	}
+	return out
+}
+
+// carryMemberPRs keeps each member's pull request from its previous status, as a session's
+// is kept from one refresh to the next.
+func carryMemberPRs(gs, prev *sessionv1.GitStatus) {
+	for _, m := range gs.Members {
+		for _, p := range prev.GetMembers() {
+			if ps := p.GetStatus(); p.ProjectId == m.ProjectId && ps.GetPrUrl() != "" {
+				m.Status = mergePRIntoGitStatus(m.Status, ps.PrUrl, ps.PrNumber, ps.PrState, ps.TargetRef, ps.Branch)
+				m.Status.PrTitle = ps.PrTitle
+			}
+		}
+	}
+}
+
+// attachMemberPR gives a pull request the agent opened to the member whose remote it is in.
+func attachMemberPR(gs *sessionv1.GitStatus, prURL string, prNum uint32) {
+	ref, ok := vcs.ParseGitHubPRURL(prURL)
+	if !ok {
+		return
+	}
+	for _, m := range gs.Members {
+		if strings.EqualFold(m.Status.GetRepoUrl(), ref.Repo.WebURL()) && m.Status.GetPrUrl() != prURL {
+			m.Status = mergePRIntoGitStatus(m.Status, prURL, prNum, sessionv1.PullRequestState_PULL_REQUEST_STATE_OPEN, "", "")
+			m.Status.PrTitle = ""
+		}
+	}
+}
+
+// memberPRKeySep joins a group session's id and a member's in a pull request lookup's key.
+const memberPRKeySep = "\x00"
+
+// memberPRLookups are a group session's pull request lookups: each member's to follow, in its
+// own remote, by number or by the session's branch (§4.6).
+func (e *Engine) memberPRLookups(ctx context.Context, sess *sessionv1.Session, hosts map[string]bool) []vcs.PRLookup {
+	members, err := e.GroupMembers(sess)
+	if err != nil {
+		return nil
+	}
+	var out []vcs.PRLookup
+	for _, ms := range sess.GetGitStatus().GetMembers() {
+		gs := ms.GetStatus()
+		if !prSyncWanted(gs) {
+			continue
+		}
+		key := sess.SessionId + memberPRKeySep + ms.ProjectId
+		if ref, ok := vcs.ParseGitHubPRURL(gs.GetPrUrl()); ok {
+			if isAllowedPRHost(ref.Repo.Host, hosts) {
+				out = append(out, vcs.PRLookup{Key: key, Repo: ref.Repo, Number: ref.Number})
+			}
+			continue
+		}
+		if gs.GetBranch() == gs.GetTargetRef() {
+			continue
+		}
+		for _, m := range members {
+			if m.ProjectID != ms.ProjectId {
+				continue
+			}
+			if repo, ok := vcs.OriginGitHubRepo(ctx, m.Repo, hosts); ok {
+				out = append(out, vcs.PRLookup{Key: key, Repo: repo, Branch: gs.GetBranch()})
+			}
 		}
 	}
 	return out
+}
+
+// applyMemberPRs puts pull requests found for a group session's members on their statuses and
+// rolls them up again.
+func applyMemberPRs(gs *sessionv1.GitStatus, infos map[string]vcs.PRInfo) *sessionv1.GitStatus {
+	next := proto.Clone(gs).(*sessionv1.GitStatus)
+	for _, m := range next.Members {
+		info, ok := infos[m.ProjectId]
+		if !ok {
+			continue
+		}
+		title := m.Status.GetPrTitle()
+		if m.Status.GetPrUrl() != info.URL {
+			title = ""
+		}
+		m.Status = mergePRIntoGitStatus(m.Status, info.URL, info.Number, info.State, info.BaseRefName, info.HeadRefName)
+		m.Status.PrTitle = cmp.Or(info.Title, title)
+	}
+	rollUpGroup(next)
+	return next
+}
+
+// rollUpGroup sets a group session's state from its members' and, when exactly one member has
+// a pull request, that one on the roll-up; with more, the members show them (§4.6).
+func rollUpGroup(gs *sessionv1.GitStatus) {
+	gs.State = sessionv1.GitState_GIT_STATE_CLEAN
+	var withPR []*sessionv1.GitStatus
+	for _, m := range gs.Members {
+		if gitStateRank[m.Status.GetState()] > gitStateRank[gs.State] {
+			gs.State = m.Status.GetState()
+		}
+		if m.Status.GetPrUrl() != "" {
+			withPR = append(withPR, m.Status)
+		}
+	}
+	gs.PrUrl, gs.PrNumber, gs.PrState, gs.PrTitle, gs.RepoUrl = "", 0, sessionv1.PullRequestState_PULL_REQUEST_STATE_UNSPECIFIED, "", ""
+	if len(withPR) == 1 {
+		p := withPR[0]
+		gs.PrUrl, gs.PrNumber, gs.PrState, gs.PrTitle, gs.RepoUrl = p.PrUrl, p.PrNumber, p.PrState, p.PrTitle, p.RepoUrl
+	}
 }

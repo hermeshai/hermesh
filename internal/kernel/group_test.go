@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	identityv1 "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
 	sessionv1 "github.com/hermeshai/hermesh/gen/go/hermesh/session/v1"
+	"github.com/hermeshai/hermesh/internal/kernel/vcs"
 )
 
 // groupRepo makes a Git repository at dir/name with one commit; extra branches given.
@@ -302,5 +304,104 @@ func TestGroupSessionCheckpoints(t *testing.T) {
 	s, _ := eng.st.Session(sid)
 	if st := s.GetGitStatus().GetState(); st != sessionv1.GitState_GIT_STATE_CLEAN {
 		t.Errorf("git status after rolling back to the start: %v", s.GetGitStatus())
+	}
+}
+
+// Each member's pull request is its own, looked up in its own remote; the roll-up carries one only
+// when exactly one member has one (docs/project-groups.md §4.6).
+func TestGroupSessionPullRequests(t *testing.T) {
+	ctx := context.Background()
+	eng, _, _ := openTestEngine(t, t.TempDir(), time.Minute)
+	defer eng.Close()
+	code := t.TempDir()
+	for _, id := range []string{"api", "web"} {
+		repo := groupRepo(t, code, id)
+		gitOut(t, repo, "remote", "add", "origin", "https://github.com/acme/"+id+".git")
+		if err := eng.SyncWorkspace(id, repo, "main", identityv1.Workspace_WORKSPACE_WORKTREE, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := eng.SyncGroup("shop", "", []string{"api", "web"}); err != nil {
+		t.Fatal(err)
+	}
+	owner := OwnerPrincipal("dev_owner", "Owner")
+	res, err := eng.StartSession(ctx, owner, &sessionv1.StartSessionRequest{ProjectId: "shop", InitialPrompt: "say hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := res.Session.SessionId
+	sess := waitForSessionStatus(t, eng, owner, sid, sessionv1.SessionStatus_SESSION_STATUS_IDLE).Session
+	branch := "hermesh/" + sid
+	pushed := func(pid string) *sessionv1.MemberGitStatus {
+		return &sessionv1.MemberGitStatus{ProjectId: pid, Status: &sessionv1.GitStatus{
+			State: sessionv1.GitState_GIT_STATE_PUSHED, Branch: branch, TargetRef: "main", RepoUrl: "https://github.com/acme/" + pid}}
+	}
+	sess.GitStatus = &sessionv1.GitStatus{Members: []*sessionv1.MemberGitStatus{pushed("api"), pushed("web")}}
+	rollUpGroup(sess.GitStatus)
+
+	lookups := eng.memberPRLookups(ctx, sess, nil)
+	if len(lookups) != 2 {
+		t.Fatalf("lookups: %+v", lookups)
+	}
+	for _, l := range lookups {
+		pid := strings.TrimPrefix(l.Key, sid+memberPRKeySep)
+		if l.Repo.Owner != "acme" || l.Repo.Name != pid || l.Branch != branch {
+			t.Errorf("lookup %+v", l)
+		}
+	}
+
+	open := func(pid string, n uint32) vcs.PRInfo {
+		return vcs.PRInfo{URL: fmt.Sprintf("https://github.com/acme/%s/pull/%d", pid, n), Number: n, Title: pid + " change",
+			State: sessionv1.PullRequestState_PULL_REQUEST_STATE_OPEN, BaseRefName: "main", HeadRefName: branch}
+	}
+	one := applyMemberPRs(sess.GitStatus, map[string]vcs.PRInfo{"api": open("api", 7)})
+	if one.PrUrl != "https://github.com/acme/api/pull/7" || one.PrTitle != "api change" || one.Members[0].Status.PrNumber != 7 || one.Members[1].Status.PrUrl != "" {
+		t.Fatalf("one PR: %v", one)
+	}
+	both := applyMemberPRs(one, map[string]vcs.PRInfo{"web": open("web", 3)})
+	if both.PrUrl != "" || both.Members[0].Status.PrNumber != 7 || both.Members[1].Status.PrNumber != 3 {
+		t.Fatalf("two PRs: %v", both)
+	}
+	merged := open("api", 7)
+	merged.State = sessionv1.PullRequestState_PULL_REQUEST_STATE_MERGED
+	after := applyMemberPRs(both, map[string]vcs.PRInfo{"api": merged})
+	if after.Members[0].Status.State != sessionv1.GitState_GIT_STATE_MERGED || after.State != sessionv1.GitState_GIT_STATE_PUSHED {
+		t.Fatalf("api merged: %v", after)
+	}
+
+	// A refresh keeps each member's PR; one the agent opened goes to the member it is in.
+	fresh := &sessionv1.GitStatus{Members: []*sessionv1.MemberGitStatus{pushed("api"), pushed("web")}}
+	carryMemberPRs(fresh, one)
+	attachMemberPR(fresh, "https://github.com/acme/web/pull/9", 9)
+	rollUpGroup(fresh)
+	if fresh.Members[0].Status.PrNumber != 7 || fresh.Members[0].Status.PrTitle != "api change" || fresh.Members[1].Status.PrNumber != 9 || fresh.PrUrl != "" {
+		t.Fatalf("refresh: %v", fresh)
+	}
+}
+
+// A member whose folder is gone refuses a new session, naming it (§4.11).
+func TestGroupSessionMissingMember(t *testing.T) {
+	ctx := context.Background()
+	eng, _, _ := openTestEngine(t, t.TempDir(), time.Minute)
+	defer eng.Close()
+	code := t.TempDir()
+	for _, id := range []string{"api", "web"} {
+		if err := eng.SyncWorkspace(id, groupRepo(t, code, id), "main", identityv1.Workspace_WORKSPACE_WORKTREE, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := eng.SyncGroup("shop", "", []string{"api", "web"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(code, "web"), filepath.Join(code, "web-moved")); err != nil {
+		t.Fatal(err)
+	}
+	owner := OwnerPrincipal("dev_owner", "Owner")
+	_, err := eng.StartSession(ctx, owner, &sessionv1.StartSessionRequest{ProjectId: "shop", InitialPrompt: "say hi"})
+	if err == nil || !strings.Contains(err.Error(), `"web"`) {
+		t.Fatalf("start with web gone: %v", err)
+	}
+	if out := gitOut(t, filepath.Join(code, "api"), "branch", "--list", "hermesh/*"); out != "" {
+		t.Errorf("api got %q", out)
 	}
 }
