@@ -46,7 +46,9 @@ RULES = (
       "apps/ios/scripts/highlighter/", "apps/ios/scripts/build-highlighter.sh",
       "apps/ios/scripts/diagram/", "apps/ios/scripts/build-diagram.sh"), ("ios", "android")),
     (("apps/ios/",), ("ios",)),
-    (("apps/android/", ".github/workflows/android-beta.yml"), ("android",)),
+    # release.yml calls the android-beta workflow, which the packaging job checks with it.
+    ((".github/workflows/android-beta.yml",), ("android", "packaging")),
+    (("apps/android/",), ("android",)),
     (("packages/HermeshKit/Tests/", "packages/HermeshKit/test.sh"), ("hermeshkit",)),
     # The Android app's kit, sessions and her modules follow these, and use their strings.
     (("packages/HermeshKit/Sources/",), ("ios", "hermeshkit", "mac_signer", "android")),
