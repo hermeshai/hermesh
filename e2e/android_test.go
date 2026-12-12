@@ -391,6 +391,83 @@ func TestAndroid(t *testing.T) {
 		d.tap(t, byID("drawer-dim"))
 	})
 
+	// A project group made from a folder of two repositories, as the iPhone's testProjectGroups: a session in one of
+	// them, the other added mid-session, and the changes by repository (docs/project-groups.md §3.7).
+	t.Run("a project group from a folder of two repositories: a session in one, the other added", func(t *testing.T) {
+		parent, err := os.MkdirTemp("", "hermesh-groups") // typed on the phone: no spaces in it
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(parent) })
+		root := filepath.Join(parent, "code")
+		for _, name := range []string{"recent-app", "mono"} {
+			dir := filepath.Join(root, name)
+			os.MkdirAll(dir, 0o755)
+			os.WriteFile(filepath.Join(dir, "README.md"), []byte("# "+name+"\n"), 0o644)
+			for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"}} {
+				cmd := exec.Command("git", args...)
+				cmd.Dir = dir
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+		}
+
+		d.tap(t, byID("menu"))
+		d.wait(t, 10*time.Second, "the menu", byID("drawer"))
+		d.tap(t, byID("new-session-place"))
+		d.tap(t, byID("thread-project"))
+		d.tap(t, byID("thread-add-project"))
+		d.tap(t, byID("browse-folders"))
+		d.tap(t, byID("type-path"))
+		d.adb("shell", "input", "text", root)
+		d.tap(t, byExactText("Go"))
+		d.wait(t, 30*time.Second, "the folder's repositories", byID("folder-mono"))
+		d.tap(t, byID("choose-folder"))
+		d.tap(t, byID("add-project-make-group"))
+		d.wait(t, 30*time.Second, "mono in the group", byID("add-group-repo-code-mono"))
+		d.wait(t, 5*time.Second, "recent-app in the group", byID("add-group-repo-code-recent-app"))
+		d.tap(t, byID("add-group-confirm"))
+		d.wait(t, 30*time.Second, "the group, chosen for the session", func(n uiNode) bool { return n.ID == "thread-project" && strings.Contains(n.Text+n.Desc, "code") })
+
+		// Only mono this time.
+		d.tap(t, byID("group-repos"))
+		d.tap(t, byID("group-repo-code-recent-app"))
+		d.wait(t, 10*time.Second, "one of the two", func(n uiNode) bool { return strings.Contains(n.Text+n.Desc, "1/2") })
+		d.adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
+		d.tap(t, byID("thread-composer"))
+		d.adb("shell", "input", "text", "write%smono/order.txt%snote")
+		d.tap(t, byID("thread-send"))
+		d.wait(t, 60*time.Second, "the turn's changes", byID("turn-changes-btn"))
+		if b, err := os.ReadFile(filepath.Join(root, "mono", "order.txt")); err == nil {
+			t.Fatalf("the agent wrote in mono's own checkout, not its worktree: %q", b)
+		}
+
+		d.tap(t, byID("session-more"))
+		d.tap(t, byID("session-add-repo"))
+		d.tap(t, byExactText("code-recent-app"))
+		d.wait(t, 30*time.Second, "it says it was added", byText("the agent hears of it on the next turn"))
+		d.tap(t, byID("thread-composer"))
+		d.adb("shell", "input", "text", "write%srecent-app/form.txt%snote")
+		d.tap(t, byID("thread-send"))
+		var last uiNode
+		eventually(t, 60*time.Second, "the second turn's changes", func() bool {
+			n := 0
+			for _, e := range d.screen() {
+				if e.ID == "turn-changes-btn" {
+					n, last = n+1, e
+				}
+			}
+			return n >= 2
+		})
+		d.adb("shell", "input", "tap", strconv.Itoa(last.X), strconv.Itoa(last.Y))
+		d.wait(t, 30*time.Second, "recent-app's changes, under its name", byID("changes-repo-code-recent-app"))
+		if _, ok := d.find(byID("changes-repo-code-mono")); ok {
+			t.Error("the second turn's changes list mono, which it did not change")
+		}
+		d.tap(t, byID("close"))
+	})
+
 	// The timed checks on the overview: its sync line is the one the app traces (HermeshSync).
 	d.tap(t, byID("menu"))
 	d.wait(t, 10*time.Second, "the menu", byID("drawer"))
