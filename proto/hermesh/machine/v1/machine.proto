@@ -519,6 +519,10 @@ message Project {
   bool repo = 9;
   // Normalized Git repository identity for cross-environment matching.
   RepoIdentity repo_identity = 10;
+  // A project group's members (docs/project-groups.md §4.1.2); empty for a
+  // project. A group has no path, workspace WORKSPACE_WORKTREE and repo
+  // true: each session has its own worktrees.
+  repeated hermesh.identity.v1.ProjectGroupMember members = 11;
 }
 
 message ListProjectsResponse {

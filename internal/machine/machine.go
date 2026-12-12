@@ -871,7 +871,7 @@ func (n *Machine) Status() *machinev1.MachineStatus {
 	st.Methods = adminMethods()
 	// What a hermeshd from before Her (TestBeforeHer) can't do, it doesn't say: quotes came after.
 	if !n.cfg.TestBeforeHer {
-		st.Abilities = []string{"session_quotes", "network_proxy", "machine_update", "session_migration"}
+		st.Abilities = []string{"session_quotes", "network_proxy", "machine_update", "session_migration", "project_groups"}
 		if vcs.HasGit() {
 			st.Abilities = append(st.Abilities, "git")
 		}

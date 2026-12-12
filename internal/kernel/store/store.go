@@ -207,6 +207,13 @@ CREATE TABLE session_migrations (
 );
 CREATE INDEX idx_session_migrations_session ON session_migrations(session_id, role);
 `,
+}, {
+	Version:     4,
+	Description: "workspace_members",
+	// A project group's members, comma-separated (docs/project-groups.md §4.1.2).
+	SQL: `
+ALTER TABLE workspaces ADD COLUMN members TEXT NOT NULL DEFAULT '';
+`,
 }}
 
 // MigrationRole is which side of a migration a MigrationRecord is.
@@ -416,6 +423,8 @@ type WorkspaceRow struct {
 	WorkspaceMode  int32
 	Description    string
 	Agents         []string
+	// A project group's members (docs/project-groups.md); empty for a project.
+	Members []string
 }
 
 type SessionFilter struct {
@@ -704,12 +713,13 @@ func (s *Store) Mutate(fn func(tx *Tx) error) ([]*sessionv1.SessionEvent, error)
 
 func (tx *Tx) PutWorkspace(w WorkspaceRow) error {
 	_, err := tx.tx.Exec(
-		`INSERT INTO workspaces(project_id, path, default_base_ref, workspace_mode, description, agents, updated_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO workspaces(project_id, path, default_base_ref, workspace_mode, description, agents, members, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(project_id) DO UPDATE SET
 		   path=excluded.path, default_base_ref=excluded.default_base_ref,
-		   workspace_mode=excluded.workspace_mode, description=excluded.description, agents=excluded.agents, updated_at=excluded.updated_at`,
-		w.ProjectID, w.Path, w.DefaultBaseRef, w.WorkspaceMode, w.Description, strings.Join(w.Agents, ","), time.Now().UnixMilli(),
+		   workspace_mode=excluded.workspace_mode, description=excluded.description, agents=excluded.agents,
+		   members=excluded.members, updated_at=excluded.updated_at`,
+		w.ProjectID, w.Path, w.DefaultBaseRef, w.WorkspaceMode, w.Description, strings.Join(w.Agents, ","), strings.Join(w.Members, ","), time.Now().UnixMilli(),
 	)
 	return err
 }
@@ -728,20 +738,20 @@ func splitAgents(s string) []string {
 
 func (s *Store) Workspace(projectID string) (WorkspaceRow, error) {
 	var w WorkspaceRow
-	var agents string
+	var agents, members string
 	err := s.reader.QueryRow(
-		`SELECT project_id, path, default_base_ref, workspace_mode, description, agents FROM workspaces WHERE project_id = ?`,
+		`SELECT project_id, path, default_base_ref, workspace_mode, description, agents, members FROM workspaces WHERE project_id = ?`,
 		projectID,
-	).Scan(&w.ProjectID, &w.Path, &w.DefaultBaseRef, &w.WorkspaceMode, &w.Description, &agents)
+	).Scan(&w.ProjectID, &w.Path, &w.DefaultBaseRef, &w.WorkspaceMode, &w.Description, &agents, &members)
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkspaceRow{}, ErrNotFound
 	}
-	w.Agents = splitAgents(agents)
+	w.Agents, w.Members = splitAgents(agents), splitAgents(members)
 	return w, err
 }
 
 func (s *Store) Workspaces() ([]WorkspaceRow, error) {
-	rows, err := s.reader.Query(`SELECT project_id, path, default_base_ref, workspace_mode, description, agents FROM workspaces ORDER BY project_id ASC`)
+	rows, err := s.reader.Query(`SELECT project_id, path, default_base_ref, workspace_mode, description, agents, members FROM workspaces ORDER BY project_id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -749,11 +759,11 @@ func (s *Store) Workspaces() ([]WorkspaceRow, error) {
 	var out []WorkspaceRow
 	for rows.Next() {
 		var w WorkspaceRow
-		var agents string
-		if err := rows.Scan(&w.ProjectID, &w.Path, &w.DefaultBaseRef, &w.WorkspaceMode, &w.Description, &agents); err != nil {
+		var agents, members string
+		if err := rows.Scan(&w.ProjectID, &w.Path, &w.DefaultBaseRef, &w.WorkspaceMode, &w.Description, &agents, &members); err != nil {
 			return nil, err
 		}
-		w.Agents = splitAgents(agents)
+		w.Agents, w.Members = splitAgents(agents), splitAgents(members)
 		out = append(out, w)
 	}
 	return out, rows.Err()

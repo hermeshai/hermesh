@@ -265,6 +265,10 @@ func (n *Machine) openSessions() error {
 	}
 	if projects, pErr := n.st.Projects(); pErr == nil {
 		for _, pr := range projects {
+			if pr.Group() {
+				_ = eng.SyncGroup(pr.ID, pr.Description, pr.Members)
+				continue
+			}
 			_ = eng.SyncWorkspace(pr.ID, pr.Path, pr.DefaultBaseRef, pr.Workspace, pr.Description, nil)
 		}
 	}

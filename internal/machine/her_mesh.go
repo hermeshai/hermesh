@@ -473,7 +473,7 @@ func (n *Machine) herLocalTopology() *HerLocalTopology {
 			if p.Workspace == identityv1.Workspace_WORKSPACE_IN_PLACE {
 				ws = "in_place"
 			}
-			projects = append(projects, HerLocalProject{Address: name + "/" + p.ID, Workspace: ws, Repo: isRepoTop(p.Path)})
+			projects = append(projects, HerLocalProject{Address: name + "/" + p.ID, Workspace: ws, Repo: p.Group() || isRepoTop(p.Path)})
 		}
 	}
 	return &HerLocalTopology{

@@ -1410,6 +1410,11 @@ public nonisolated struct Hermesh_Machine_V1_Project: Sendable {
   /// Clears the value of `repoIdentity`. Subsequent reads from it will return its default value.
   public mutating func clearRepoIdentity() {self._repoIdentity = nil}
 
+  /// A project group's members (docs/project-groups.md §4.1.2); empty for a
+  /// project. A group has no path, workspace WORKSPACE_WORKTREE and repo
+  /// true: each session has its own worktrees.
+  public var members: [Hermesh_Identity_V1_ProjectGroupMember] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3822,7 +3827,7 @@ nonisolated extension Hermesh_Machine_V1_RepoIdentity: SwiftProtobuf.Message, Sw
 
 nonisolated extension Hermesh_Machine_V1_Project: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Project"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{3}default_base_ref\0\u{1}workspace\0\u{1}path\0\u{1}description\0\u{1}base\0\u{3}active_sessions\0\u{1}agents\0\u{1}repo\0\u{3}repo_identity\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{3}default_base_ref\0\u{1}workspace\0\u{1}path\0\u{1}description\0\u{1}base\0\u{3}active_sessions\0\u{1}agents\0\u{1}repo\0\u{3}repo_identity\0\u{1}members\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3840,6 +3845,7 @@ nonisolated extension Hermesh_Machine_V1_Project: SwiftProtobuf.Message, SwiftPr
       case 8: try { try decoder.decodeRepeatedStringField(value: &self.agents) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.repo) }()
       case 10: try { try decoder.decodeSingularMessageField(value: &self._repoIdentity) }()
+      case 11: try { try decoder.decodeRepeatedMessageField(value: &self.members) }()
       default: break
       }
     }
@@ -3880,6 +3886,9 @@ nonisolated extension Hermesh_Machine_V1_Project: SwiftProtobuf.Message, SwiftPr
     try { if let v = self._repoIdentity {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
     } }()
+    if !self.members.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.members, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3894,6 +3903,7 @@ nonisolated extension Hermesh_Machine_V1_Project: SwiftProtobuf.Message, SwiftPr
     if lhs.agents != rhs.agents {return false}
     if lhs.repo != rhs.repo {return false}
     if lhs._repoIdentity != rhs._repoIdentity {return false}
+    if lhs.members != rhs.members {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

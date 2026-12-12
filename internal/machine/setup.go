@@ -446,6 +446,9 @@ func (n *Machine) TestAgent(ctx context.Context, name string) (*machinev1.TestAg
 // isRepoTop: path is the top level of a git repository now (its .git a
 // folder, or a worktree's .git file), read from the file system alone.
 func isRepoTop(path string) bool {
+	if path == "" {
+		return false
+	}
 	_, err := os.Stat(filepath.Join(path, ".git"))
 	return err == nil
 }

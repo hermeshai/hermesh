@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -182,6 +183,9 @@ CREATE INDEX work_hours_by_seq ON work_hours(seq);
 `},
 	{Version: 18, Description: "clear_project_agents", SQL: `
 UPDATE projects SET agents = '';
+`},
+	{Version: 19, Description: "add_project_group_members", SQL: `
+ALTER TABLE projects ADD COLUMN members TEXT NOT NULL DEFAULT '';
 `},
 }
 
@@ -364,9 +368,21 @@ type Project struct {
 	DefaultBaseRef string
 	Workspace      identityv1.Workspace
 	Description    string
+	// A project group's members (docs/project-groups.md); a group has no Path.
+	Members []string
 }
 
 func (p *Project) InPlace() bool { return p.Workspace == identityv1.Workspace_WORKSPACE_IN_PLACE }
+
+// Group: it is a project group.
+func (p *Project) Group() bool { return len(p.Members) > 0 }
+
+func splitMembers(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
+}
 
 func (s *Store) Projects() ([]Project, error) {
 	gen := s.projectsGen.Load()
@@ -379,7 +395,7 @@ func (s *Store) Projects() ([]Project, error) {
 	}
 	s.projectsMu.Unlock()
 
-	rows, err := s.rdb.Query(`SELECT project_id, path, default_base_ref, workspace, description FROM projects ORDER BY project_id`)
+	rows, err := s.rdb.Query(`SELECT project_id, path, default_base_ref, workspace, description, members FROM projects ORDER BY project_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -387,9 +403,11 @@ func (s *Store) Projects() ([]Project, error) {
 	var out []Project
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Path, &p.DefaultBaseRef, &p.Workspace, &p.Description); err != nil {
+		var members string
+		if err := rows.Scan(&p.ID, &p.Path, &p.DefaultBaseRef, &p.Workspace, &p.Description, &members); err != nil {
 			return nil, err
 		}
+		p.Members = splitMembers(members)
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -410,18 +428,20 @@ func (s *Store) Projects() ([]Project, error) {
 
 func (s *Store) Project(id string) (*Project, error) {
 	p := &Project{}
-	err := s.rdb.QueryRow(`SELECT project_id, path, default_base_ref, workspace, description FROM projects WHERE project_id=?`, id).Scan(&p.ID, &p.Path, &p.DefaultBaseRef, &p.Workspace, &p.Description)
+	var members string
+	err := s.rdb.QueryRow(`SELECT project_id, path, default_base_ref, workspace, description, members FROM projects WHERE project_id=?`, id).Scan(&p.ID, &p.Path, &p.DefaultBaseRef, &p.Workspace, &p.Description, &members)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	p.Members = splitMembers(members)
 	return p, err
 }
 
 func (s *Store) PutProject(p Project) error {
 	s.projectsGen.Add(1)
-	_, err := s.db.Exec(`INSERT INTO projects(project_id,path,default_base_ref,workspace,description,created_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(project_id) DO UPDATE SET path=excluded.path, default_base_ref=excluded.default_base_ref, workspace=excluded.workspace, description=excluded.description`,
-		p.ID, p.Path, p.DefaultBaseRef, int(p.Workspace), p.Description, time.Now().Unix())
+	_, err := s.db.Exec(`INSERT INTO projects(project_id,path,default_base_ref,workspace,description,members,created_at) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(project_id) DO UPDATE SET path=excluded.path, default_base_ref=excluded.default_base_ref, workspace=excluded.workspace, description=excluded.description, members=excluded.members`,
+		p.ID, p.Path, p.DefaultBaseRef, int(p.Workspace), p.Description, strings.Join(p.Members, ","), time.Now().Unix())
 	s.projectsMu.Lock()
 	s.projectsGen.Add(1)
 	s.projectsLoaded = false

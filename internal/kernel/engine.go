@@ -739,6 +739,20 @@ func (e *Engine) SyncWorkspace(projectID, path, defaultBaseRef string, mode iden
 	return err
 }
 
+// SyncGroup keeps a project group's workspace row synchronized with the machine's: no
+// folder of its own, a worktree of each member per session (docs/project-groups.md).
+func (e *Engine) SyncGroup(projectID, description string, members []string) error {
+	_, err := e.st.Mutate(func(tx *store.Tx) error {
+		return tx.PutWorkspace(store.WorkspaceRow{
+			ProjectID:     projectID,
+			WorkspaceMode: int32(identityv1.Workspace_WORKSPACE_WORKTREE),
+			Description:   description,
+			Members:       members,
+		})
+	})
+	return err
+}
+
 func (e *Engine) RemoveWorkspace(projectID string) error {
 	_, err := e.st.Mutate(func(tx *store.Tx) error {
 		return tx.RemoveWorkspace(projectID)
