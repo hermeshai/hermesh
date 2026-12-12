@@ -2128,8 +2128,6 @@ dependencies = [
  "calamine",
  "encoding_rs",
  "her-protocol",
- "serde",
- "serde_json",
  "thiserror",
  "zip",
 ]

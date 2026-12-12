@@ -1,6 +1,6 @@
 [package]
 name = "her-sheet"
-description = "Spreadsheets (docs/desktop/spreadsheet-design.md): read xlsx/xlsm, change cells by splicing the original XML, and check every write before it is handed back."
+description = "Spreadsheets (docs/desktop/spreadsheet-design.md): betteroffice-xlsx bridge, chart and heuristic helpers, plus CSV/TSV and read-only legacy XLS."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,11 +11,9 @@ betteroffice-xlsx.workspace = true
 calamine.workspace = true
 encoding_rs.workspace = true
 her-protocol.workspace = true
-serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 zip.workspace = true
 
 [lints]
