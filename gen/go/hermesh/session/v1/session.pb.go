@@ -4149,19 +4149,21 @@ func (x *SessionProgress) GetQuietSince() *timestamppb.Timestamp {
 }
 
 type GitStatus struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         GitState               `protobuf:"varint,1,opt,name=state,proto3,enum=hermesh.session.v1.GitState" json:"state,omitempty"`
-	Branch        string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
-	TargetRef     string                 `protobuf:"bytes,3,opt,name=target_ref,json=targetRef,proto3" json:"target_ref,omitempty"`
-	DirtyFiles    uint32                 `protobuf:"varint,4,opt,name=dirty_files,json=dirtyFiles,proto3" json:"dirty_files,omitempty"`
-	CommitsAhead  uint32                 `protobuf:"varint,5,opt,name=commits_ahead,json=commitsAhead,proto3" json:"commits_ahead,omitempty"`
-	HeadCommit    string                 `protobuf:"bytes,6,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
-	HeadSubject   string                 `protobuf:"bytes,7,opt,name=head_subject,json=headSubject,proto3" json:"head_subject,omitempty"`
-	PrUrl         string                 `protobuf:"bytes,8,opt,name=pr_url,json=prUrl,proto3" json:"pr_url,omitempty"`
-	PrNumber      uint32                 `protobuf:"varint,9,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
-	PrState       PullRequestState       `protobuf:"varint,10,opt,name=pr_state,json=prState,proto3,enum=hermesh.session.v1.PullRequestState" json:"pr_state,omitempty"`
-	RepoUrl       string                 `protobuf:"bytes,11,opt,name=repo_url,json=repoUrl,proto3" json:"repo_url,omitempty"`
-	PrTitle       string                 `protobuf:"bytes,12,opt,name=pr_title,json=prTitle,proto3" json:"pr_title,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	State        GitState               `protobuf:"varint,1,opt,name=state,proto3,enum=hermesh.session.v1.GitState" json:"state,omitempty"`
+	Branch       string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	TargetRef    string                 `protobuf:"bytes,3,opt,name=target_ref,json=targetRef,proto3" json:"target_ref,omitempty"`
+	DirtyFiles   uint32                 `protobuf:"varint,4,opt,name=dirty_files,json=dirtyFiles,proto3" json:"dirty_files,omitempty"`
+	CommitsAhead uint32                 `protobuf:"varint,5,opt,name=commits_ahead,json=commitsAhead,proto3" json:"commits_ahead,omitempty"`
+	HeadCommit   string                 `protobuf:"bytes,6,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	HeadSubject  string                 `protobuf:"bytes,7,opt,name=head_subject,json=headSubject,proto3" json:"head_subject,omitempty"`
+	PrUrl        string                 `protobuf:"bytes,8,opt,name=pr_url,json=prUrl,proto3" json:"pr_url,omitempty"`
+	PrNumber     uint32                 `protobuf:"varint,9,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
+	PrState      PullRequestState       `protobuf:"varint,10,opt,name=pr_state,json=prState,proto3,enum=hermesh.session.v1.PullRequestState" json:"pr_state,omitempty"`
+	RepoUrl      string                 `protobuf:"bytes,11,opt,name=repo_url,json=repoUrl,proto3" json:"repo_url,omitempty"`
+	PrTitle      string                 `protobuf:"bytes,12,opt,name=pr_title,json=prTitle,proto3" json:"pr_title,omitempty"`
+	// A project group's session: each member's own; the fields above roll them up.
+	Members       []*MemberGitStatus `protobuf:"bytes,13,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4280,6 +4282,13 @@ func (x *GitStatus) GetPrTitle() string {
 	return ""
 }
 
+func (x *GitStatus) GetMembers() []*MemberGitStatus {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
 // Session is the unified coding-agent session record across all initiators
 // (owner UI, Her, MCP, CLI).
 type Session struct {
@@ -4327,14 +4336,12 @@ type Session struct {
 	TitleState              TitleState             `protobuf:"varint,42,opt,name=title_state,json=titleState,proto3,enum=hermesh.session.v1.TitleState" json:"title_state,omitempty"`
 	TitleSeq                uint64                 `protobuf:"varint,43,opt,name=title_seq,json=titleSeq,proto3" json:"title_seq,omitempty"`
 	// In a project group's session, the members' statuses rolled up
-	// (docs/project-groups.md §4.6); member_git_status has each.
+	// (docs/project-groups.md §4.6); its members has each.
 	GitStatus *GitStatus `protobuf:"bytes,44,opt,name=git_status,json=gitStatus,proto3" json:"git_status,omitempty"`
 	// Imported from a conversation the agent kept itself (docs/session-import.md).
-	ImportedFrom *ImportedFrom `protobuf:"bytes,45,opt,name=imported_from,json=importedFrom,proto3" json:"imported_from,omitempty"`
-	// A project group's session: each member's Git status.
-	MemberGitStatus []*MemberGitStatus `protobuf:"bytes,46,rep,name=member_git_status,json=memberGitStatus,proto3" json:"member_git_status,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	ImportedFrom  *ImportedFrom `protobuf:"bytes,45,opt,name=imported_from,json=importedFrom,proto3" json:"imported_from,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -4671,13 +4678,6 @@ func (x *Session) GetGitStatus() *GitStatus {
 func (x *Session) GetImportedFrom() *ImportedFrom {
 	if x != nil {
 		return x.ImportedFrom
-	}
-	return nil
-}
-
-func (x *Session) GetMemberGitStatus() []*MemberGitStatus {
-	if x != nil {
-		return x.MemberGitStatus
 	}
 	return nil
 }
@@ -15624,7 +15624,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x0fturn_started_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\rturnStartedAt\x12;\n" +
 	"\vquiet_since\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"quietSince\"\xab\x03\n" +
+	"quietSince\"\xea\x03\n" +
 	"\tGitStatus\x122\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1c.hermesh.session.v1.GitStateR\x05state\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x1d\n" +
@@ -15641,7 +15641,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\bpr_state\x18\n" +
 	" \x01(\x0e2$.hermesh.session.v1.PullRequestStateR\aprState\x12\x19\n" +
 	"\brepo_url\x18\v \x01(\tR\arepoUrl\x12\x19\n" +
-	"\bpr_title\x18\f \x01(\tR\aprTitle\"\xaf\x11\n" +
+	"\bpr_title\x18\f \x01(\tR\aprTitle\x12=\n" +
+	"\amembers\x18\r \x03(\v2#.hermesh.session.v1.MemberGitStatusR\amembers\"\xde\x10\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
@@ -15698,8 +15699,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\ttitle_seq\x18+ \x01(\x04R\btitleSeq\x12<\n" +
 	"\n" +
 	"git_status\x18, \x01(\v2\x1d.hermesh.session.v1.GitStatusR\tgitStatus\x12E\n" +
-	"\rimported_from\x18- \x01(\v2 .hermesh.session.v1.ImportedFromR\fimportedFrom\x12O\n" +
-	"\x11member_git_status\x18. \x03(\v2#.hermesh.session.v1.MemberGitStatusR\x0fmemberGitStatusJ\x04\b\x05\x10\x06R\x06preset\"g\n" +
+	"\rimported_from\x18- \x01(\v2 .hermesh.session.v1.ImportedFromR\fimportedFromJ\x04\b\x05\x10\x06R\x06preset\"g\n" +
 	"\x0fMemberGitStatus\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x125\n" +
@@ -17297,25 +17297,25 @@ var file_hermesh_session_v1_session_proto_depIdxs = []int32{
 	196, // 34: hermesh.session.v1.SessionProgress.quiet_since:type_name -> google.protobuf.Timestamp
 	8,   // 35: hermesh.session.v1.GitStatus.state:type_name -> hermesh.session.v1.GitState
 	9,   // 36: hermesh.session.v1.GitStatus.pr_state:type_name -> hermesh.session.v1.PullRequestState
-	0,   // 37: hermesh.session.v1.Session.status:type_name -> hermesh.session.v1.SessionStatus
-	54,  // 38: hermesh.session.v1.Session.progress:type_name -> hermesh.session.v1.SessionProgress
-	196, // 39: hermesh.session.v1.Session.created_at:type_name -> google.protobuf.Timestamp
-	196, // 40: hermesh.session.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
-	195, // 41: hermesh.session.v1.Session.workspace:type_name -> hermesh.identity.v1.Workspace
-	33,  // 42: hermesh.session.v1.Session.model_selection:type_name -> hermesh.session.v1.ModelSelection
-	194, // 43: hermesh.session.v1.Session.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	194, // 44: hermesh.session.v1.Session.effective_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	194, // 45: hermesh.session.v1.Session.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
-	3,   // 46: hermesh.session.v1.Session.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
-	42,  // 47: hermesh.session.v1.Session.workspace_strategy:type_name -> hermesh.session.v1.WorkspaceStrategy
-	31,  // 48: hermesh.session.v1.Session.actor:type_name -> hermesh.session.v1.Actor
-	44,  // 49: hermesh.session.v1.Session.lineage:type_name -> hermesh.session.v1.SessionLineage
-	45,  // 50: hermesh.session.v1.Session.context_usage:type_name -> hermesh.session.v1.ContextWindowUsage
-	196, // 51: hermesh.session.v1.Session.archived_at:type_name -> google.protobuf.Timestamp
-	7,   // 52: hermesh.session.v1.Session.title_state:type_name -> hermesh.session.v1.TitleState
-	55,  // 53: hermesh.session.v1.Session.git_status:type_name -> hermesh.session.v1.GitStatus
-	58,  // 54: hermesh.session.v1.Session.imported_from:type_name -> hermesh.session.v1.ImportedFrom
-	57,  // 55: hermesh.session.v1.Session.member_git_status:type_name -> hermesh.session.v1.MemberGitStatus
+	57,  // 37: hermesh.session.v1.GitStatus.members:type_name -> hermesh.session.v1.MemberGitStatus
+	0,   // 38: hermesh.session.v1.Session.status:type_name -> hermesh.session.v1.SessionStatus
+	54,  // 39: hermesh.session.v1.Session.progress:type_name -> hermesh.session.v1.SessionProgress
+	196, // 40: hermesh.session.v1.Session.created_at:type_name -> google.protobuf.Timestamp
+	196, // 41: hermesh.session.v1.Session.updated_at:type_name -> google.protobuf.Timestamp
+	195, // 42: hermesh.session.v1.Session.workspace:type_name -> hermesh.identity.v1.Workspace
+	33,  // 43: hermesh.session.v1.Session.model_selection:type_name -> hermesh.session.v1.ModelSelection
+	194, // 44: hermesh.session.v1.Session.runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	194, // 45: hermesh.session.v1.Session.effective_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	194, // 46: hermesh.session.v1.Session.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	3,   // 47: hermesh.session.v1.Session.interaction_mode:type_name -> hermesh.session.v1.InteractionMode
+	42,  // 48: hermesh.session.v1.Session.workspace_strategy:type_name -> hermesh.session.v1.WorkspaceStrategy
+	31,  // 49: hermesh.session.v1.Session.actor:type_name -> hermesh.session.v1.Actor
+	44,  // 50: hermesh.session.v1.Session.lineage:type_name -> hermesh.session.v1.SessionLineage
+	45,  // 51: hermesh.session.v1.Session.context_usage:type_name -> hermesh.session.v1.ContextWindowUsage
+	196, // 52: hermesh.session.v1.Session.archived_at:type_name -> google.protobuf.Timestamp
+	7,   // 53: hermesh.session.v1.Session.title_state:type_name -> hermesh.session.v1.TitleState
+	55,  // 54: hermesh.session.v1.Session.git_status:type_name -> hermesh.session.v1.GitStatus
+	58,  // 55: hermesh.session.v1.Session.imported_from:type_name -> hermesh.session.v1.ImportedFrom
 	55,  // 56: hermesh.session.v1.MemberGitStatus.status:type_name -> hermesh.session.v1.GitStatus
 	196, // 57: hermesh.session.v1.SessionCursor.updated_at:type_name -> google.protobuf.Timestamp
 	196, // 58: hermesh.session.v1.ProviderSession.created_at:type_name -> google.protobuf.Timestamp

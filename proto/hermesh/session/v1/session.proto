@@ -555,6 +555,8 @@ message GitStatus {
   PullRequestState pr_state = 10;
   string repo_url = 11;
   string pr_title = 12;
+  // A project group's session: each member's own; the fields above roll them up.
+  repeated MemberGitStatus members = 13;
 }
 
 // Session is the unified coding-agent session record across all initiators
@@ -606,12 +608,10 @@ message Session {
   TitleState title_state = 42;
   uint64 title_seq = 43;
   // In a project group's session, the members' statuses rolled up
-  // (docs/project-groups.md §4.6); member_git_status has each.
+  // (docs/project-groups.md §4.6); its members has each.
   GitStatus git_status = 44;
   // Imported from a conversation the agent kept itself (docs/session-import.md).
   ImportedFrom imported_from = 45;
-  // A project group's session: each member's Git status.
-  repeated MemberGitStatus member_git_status = 46;
 }
 
 message MemberGitStatus {

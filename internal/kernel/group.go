@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -334,4 +335,247 @@ func (e *Engine) groupLayoutNote(sessionID string) string {
 	b.WriteString("Each of these folders is its own Git repository: commit, push and open pull requests in each one separately, from inside it. " +
 		"The working folder itself is not a repository: do not run git init there. Files at its top level belong to no repository and are not kept; put what you deliver in one of the repositories.")
 	return b.String()
+}
+
+// captureGroupCheckpoint is a group session's checkpoint: each member's worktree snapshot
+// pinned in its own repository, the files changed listed together under their members'
+// mounts (docs/project-groups.md §4.5). fresh: the worktrees were just made, so their trees
+// are their commits'. Nil when no member could be read.
+func (e *Engine) captureGroupCheckpoint(ctx context.Context, sess *sessionv1.Session, checkpointID, runID string, ordinal uint32, fresh bool) *sessionv1.Checkpoint {
+	members, err := e.GroupMembers(sess)
+	if err != nil {
+		return nil
+	}
+	var prev *sessionv1.Checkpoint
+	if ckpts, _ := e.st.Checkpoints(sess.SessionId); len(ckpts) > 0 {
+		prev = ckpts[len(ckpts)-1]
+	}
+	cp := &sessionv1.Checkpoint{CheckpointId: checkpointID, SessionId: sess.SessionId, RunId: runID, RunOrdinal: ordinal}
+	for _, m := range members {
+		var mc *sessionv1.Checkpoint
+		if fresh {
+			mc, err = e.vcs.CaptureNewWorktreeCheckpoint(ctx, m.Dir, checkpointID, sess.SessionId)
+		} else {
+			pm := MemberCheckpointOf(prev, m.ProjectID)
+			mc, err = e.vcs.CaptureCheckpointFromPrev(ctx, m.Dir, checkpointID, sess.SessionId, runID, ordinal, pm.GetGitTreeOid(), pm.GetHeadOid())
+		}
+		if err != nil || mc == nil {
+			e.log.Warn("member checkpoint failed", "session", sess.SessionId, "member", m.ProjectID, "err", err)
+			continue
+		}
+		cp.Members = append(cp.Members, &sessionv1.MemberCheckpoint{ProjectId: m.ProjectID, GitTreeOid: mc.GitTreeOid, HeadOid: mc.HeadOid})
+		cp.Files = append(cp.Files, inMount(mc.Files, m)...)
+	}
+	if len(cp.Members) == 0 {
+		return nil
+	}
+	return cp
+}
+
+// inMount has a member's files say which member they are in, their paths under its mount.
+func inMount(files []*sessionv1.CheckpointFile, m GroupMember) []*sessionv1.CheckpointFile {
+	for _, f := range files {
+		f.Path = m.Mount + "/" + f.Path
+		f.ProjectId = m.ProjectID
+	}
+	return files
+}
+
+// groupChangedSince is what changed in each member from the session's first checkpoint to cp.
+func (e *Engine) groupChangedSince(ctx context.Context, sess *sessionv1.Session, first, cp *sessionv1.Checkpoint) *sessionv1.DiffStat {
+	members, err := e.GroupMembers(sess)
+	if err != nil {
+		return nil
+	}
+	var files []*sessionv1.CheckpointFile
+	for _, m := range members {
+		base, cur := MemberCheckpointOf(first, m.ProjectID).GetGitTreeOid(), MemberCheckpointOf(cp, m.ProjectID).GetGitTreeOid()
+		if base == "" || cur == "" || base == cur {
+			continue
+		}
+		if _, fs, err := e.vcs.DiffTreesAt(ctx, m.Dir, base, cur, "", true); err == nil {
+			files = append(files, fs...)
+		}
+	}
+	return summarizeDiffFiles(files)
+}
+
+// groupDiff is GetDiff of a group session: each member's patch with its paths under its
+// mount, one after another; projectID, or a path under a member's mount, takes one member's.
+func (e *Engine) groupDiff(ctx context.Context, sess *sessionv1.Session, req *sessionv1.GetDiffRequest, ckpts []*sessionv1.Checkpoint) (string, []*sessionv1.CheckpointFile, error) {
+	members, err := e.GroupMembers(sess)
+	if err != nil {
+		return "", nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	var prevCp, turnCp, baseCp *sessionv1.Checkpoint
+	if req.Turn > 0 {
+		for _, c := range ckpts {
+			if c.RunOrdinal < req.Turn {
+				prevCp = c
+			}
+			if c.RunOrdinal == req.Turn {
+				turnCp = c
+				break
+			}
+		}
+		if turnCp == nil {
+			return "", nil, nil
+		}
+	} else if req.CheckpointId != "" {
+		for _, c := range ckpts {
+			if c.CheckpointId == req.CheckpointId {
+				baseCp = c
+			}
+		}
+	} else if len(ckpts) > 0 && ckpts[0].RunOrdinal == 0 {
+		baseCp = ckpts[0]
+	}
+	var full strings.Builder
+	var files []*sessionv1.CheckpointFile
+	found := req.ProjectId == ""
+	for _, m := range members {
+		if req.ProjectId != "" && req.ProjectId != m.ProjectID {
+			continue
+		}
+		found = true
+		filter := req.Path
+		if filter != "" {
+			rest, ok := strings.CutPrefix(filter, m.Mount+"/")
+			if !ok && filter != m.Mount {
+				continue
+			}
+			filter = rest
+		}
+		var patch string
+		var fs []*sessionv1.CheckpointFile
+		var dErr error
+		if turnCp != nil {
+			tm := MemberCheckpointOf(turnCp, m.ProjectID)
+			if tm == nil {
+				continue
+			}
+			pm := MemberCheckpointOf(prevCp, m.ProjectID)
+			base := e.vcs.TurnCompareBaseTree(ctx, m.Dir, pm.GetGitTreeOid(), pm.GetHeadOid(), tm.HeadOid)
+			if base == "" {
+				continue
+			}
+			patch, fs, dErr = e.vcs.DiffTreesAt(ctx, m.Dir, base, tm.GitTreeOid, filter, req.StatOnly)
+		} else {
+			if !vcs.IsGitRepo(ctx, m.Dir) {
+				continue
+			}
+			patch, fs, dErr = e.vcs.DiffWorkingTreeAt(ctx, m.Dir, MemberCheckpointOf(baseCp, m.ProjectID).GetGitTreeOid(), filter, req.StatOnly)
+		}
+		if dErr != nil {
+			return "", nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s: %w", m.ProjectID, dErr))
+		}
+		files = append(files, inMount(fs, m)...)
+		full.WriteString(underMount(patch, m.Mount))
+	}
+	if !found {
+		return "", nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project %q is not in this session's project group", req.ProjectId))
+	}
+	return full.String(), files, nil
+}
+
+// underMount puts a patch's paths under mount: a/x and b/x become a/<mount>/x, b/<mount>/x.
+func underMount(patch, mount string) string {
+	if patch == "" {
+		return ""
+	}
+	lines := strings.SplitAfter(patch, "\n")
+	for i, l := range lines {
+		if rest, ok := strings.CutPrefix(l, "diff --git a/"); ok {
+			lines[i] = "diff --git a/" + mount + "/" + strings.Replace(rest, " b/", " b/"+mount+"/", 1)
+			continue
+		}
+		for _, pre := range []string{"--- a/", "+++ b/", "rename from ", "rename to ", "copy from ", "copy to "} {
+			if rest, ok := strings.CutPrefix(l, pre); ok {
+				lines[i] = pre + mount + "/" + rest
+				break
+			}
+		}
+	}
+	return strings.Join(lines, "")
+}
+
+// restoreGroupCheckpoint puts each member back to its tree in target. Members it has no tree
+// of stay as they are; one that fails is named in the error, the others are restored still.
+func (e *Engine) restoreGroupCheckpoint(ctx context.Context, sess *sessionv1.Session, target *sessionv1.Checkpoint) error {
+	members, err := e.GroupMembers(sess)
+	if err != nil {
+		return err
+	}
+	branch := sess.GetWorkspaceStrategy().GetBranch()
+	var errs []error
+	for _, m := range members {
+		mc := MemberCheckpointOf(target, m.ProjectID)
+		if mc.GetGitTreeOid() == "" {
+			continue
+		}
+		if mc.HeadOid != "" {
+			_ = e.vcs.ResetWorktreeHeadIfUnpushed(ctx, m.Dir, branch, mc.HeadOid)
+		}
+		if err := e.vcs.RestoreTree(ctx, m.Dir, mc.GitTreeOid); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", m.ProjectID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// gitStateRank orders states by how much they want looking at: the rolled-up state of a group
+// session's is its members' highest.
+var gitStateRank = map[sessionv1.GitState]int{
+	sessionv1.GitState_GIT_STATE_DIRTY:    5,
+	sessionv1.GitState_GIT_STATE_UNPUSHED: 4,
+	sessionv1.GitState_GIT_STATE_PUSHED:   3,
+	sessionv1.GitState_GIT_STATE_MERGED:   2,
+	sessionv1.GitState_GIT_STATE_CLEAN:    1,
+}
+
+// groupGitStatus is a group session's Git status: each member's, as a session's in its own
+// worktree, and their roll-up (docs/project-groups.md §4.6).
+func (e *Engine) groupGitStatus(ctx context.Context, sess *sessionv1.Session, batch *vcs.BatchCache, hosts map[string]bool) *sessionv1.GitStatus {
+	members, err := e.GroupMembers(sess)
+	if err != nil {
+		return nil
+	}
+	var first *sessionv1.Checkpoint
+	if ckpts, _ := e.st.Checkpoints(sess.SessionId); len(ckpts) > 0 && ckpts[0].RunOrdinal == 0 {
+		first = ckpts[0]
+	}
+	branch := cmp.Or(sess.GetWorkspaceStrategy().GetBranch(), sess.Branch)
+	out := &sessionv1.GitStatus{State: sessionv1.GitState_GIT_STATE_CLEAN, Branch: branch}
+	for _, m := range members {
+		bc := MemberCheckpointOf(first, m.ProjectID)
+		dirty := map[string]bool{}
+		for _, f := range first.GetFiles() {
+			if f.ProjectId == m.ProjectID {
+				dirty[strings.TrimPrefix(f.Path, m.Mount+"/")] = true
+			}
+		}
+		base := m.BaseRef
+		if base == "" {
+			if ws, err := e.st.Workspace(m.ProjectID); err == nil {
+				base = ws.DefaultBaseRef
+			}
+		}
+		gCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		gs := e.vcs.InspectGitStatus(gCtx, vcs.GitStatusInput{
+			Workdir: m.Dir, RepoPath: m.Repo, SessionBranch: branch, BaseRef: base,
+			InitialHeadOID: bc.GetHeadOid(), InitialTreeOID: bc.GetGitTreeOid(), PreExistingDirty: dirty,
+			HasChangesHint: true, KnownGitHubHosts: hosts, Batch: batch,
+		})
+		cancel()
+		if gs == nil {
+			gs = &sessionv1.GitStatus{State: sessionv1.GitState_GIT_STATE_CLEAN}
+		}
+		out.Members = append(out.Members, &sessionv1.MemberGitStatus{ProjectId: m.ProjectID, Status: gs})
+		out.DirtyFiles += gs.DirtyFiles
+		out.CommitsAhead += gs.CommitsAhead
+		if gitStateRank[gs.State] > gitStateRank[out.State] {
+			out.State = gs.State
+		}
+	}
+	return out
 }

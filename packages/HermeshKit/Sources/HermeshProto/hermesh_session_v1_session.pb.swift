@@ -2460,6 +2460,9 @@ public nonisolated struct Hermesh_Session_V1_GitStatus: Sendable {
 
   public var prTitle: String = String()
 
+  /// A project group's session: each member's own; the fields above roll them up.
+  public var members: [Hermesh_Session_V1_MemberGitStatus] = []
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2719,7 +2722,7 @@ public nonisolated struct Hermesh_Session_V1_Session: @unchecked Sendable {
   }
 
   /// In a project group's session, the members' statuses rolled up
-  /// (docs/project-groups.md §4.6); member_git_status has each.
+  /// (docs/project-groups.md §4.6); its members has each.
   public var gitStatus: Hermesh_Session_V1_GitStatus {
     get {_storage._gitStatus ?? Hermesh_Session_V1_GitStatus()}
     set {_uniqueStorage()._gitStatus = newValue}
@@ -2738,12 +2741,6 @@ public nonisolated struct Hermesh_Session_V1_Session: @unchecked Sendable {
   public var hasImportedFrom: Bool {_storage._importedFrom != nil}
   /// Clears the value of `importedFrom`. Subsequent reads from it will return its default value.
   public mutating func clearImportedFrom() {_uniqueStorage()._importedFrom = nil}
-
-  /// A project group's session: each member's Git status.
-  public var memberGitStatus: [Hermesh_Session_V1_MemberGitStatus] {
-    get {_storage._memberGitStatus}
-    set {_uniqueStorage()._memberGitStatus = newValue}
-  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -8736,7 +8733,7 @@ nonisolated extension Hermesh_Session_V1_SessionProgress: SwiftProtobuf.Message,
 
 nonisolated extension Hermesh_Session_V1_GitStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GitStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}state\0\u{1}branch\0\u{3}target_ref\0\u{3}dirty_files\0\u{3}commits_ahead\0\u{3}head_commit\0\u{3}head_subject\0\u{3}pr_url\0\u{3}pr_number\0\u{3}pr_state\0\u{3}repo_url\0\u{3}pr_title\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}state\0\u{1}branch\0\u{3}target_ref\0\u{3}dirty_files\0\u{3}commits_ahead\0\u{3}head_commit\0\u{3}head_subject\0\u{3}pr_url\0\u{3}pr_number\0\u{3}pr_state\0\u{3}repo_url\0\u{3}pr_title\0\u{1}members\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8756,6 +8753,7 @@ nonisolated extension Hermesh_Session_V1_GitStatus: SwiftProtobuf.Message, Swift
       case 10: try { try decoder.decodeSingularEnumField(value: &self.prState) }()
       case 11: try { try decoder.decodeSingularStringField(value: &self.repoURL) }()
       case 12: try { try decoder.decodeSingularStringField(value: &self.prTitle) }()
+      case 13: try { try decoder.decodeRepeatedMessageField(value: &self.members) }()
       default: break
       }
     }
@@ -8798,6 +8796,9 @@ nonisolated extension Hermesh_Session_V1_GitStatus: SwiftProtobuf.Message, Swift
     if !self.prTitle.isEmpty {
       try visitor.visitSingularStringField(value: self.prTitle, fieldNumber: 12)
     }
+    if !self.members.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.members, fieldNumber: 13)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8814,6 +8815,7 @@ nonisolated extension Hermesh_Session_V1_GitStatus: SwiftProtobuf.Message, Swift
     if lhs.prState != rhs.prState {return false}
     if lhs.repoURL != rhs.repoURL {return false}
     if lhs.prTitle != rhs.prTitle {return false}
+    if lhs.members != rhs.members {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8821,7 +8823,7 @@ nonisolated extension Hermesh_Session_V1_GitStatus: SwiftProtobuf.Message, Swift
 
 nonisolated extension Hermesh_Session_V1_Session: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Session"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{3}machine_id\0\u{3}project_id\0\u{1}agent\0\u{2}\u{2}status\0\u{3}created_by\0\u{1}progress\0\u{3}provider_session_ref\0\u{3}created_at\0\u{3}updated_at\0\u{1}error\0\u{1}branch\0\u{1}workspace\0\u{1}result\0\u{1}title\0\u{3}created_as\0\u{1}model\0\u{1}effort\0\u{3}title_renamed\0\u{3}model_selection\0\u{3}runtime_mode\0\u{3}effective_runtime_mode\0\u{3}max_runtime_mode\0\u{3}interaction_mode\0\u{3}workspace_strategy\0\u{3}active_provider_session_id\0\u{1}actor\0\u{1}lineage\0\u{3}queue_held\0\u{3}queued_run_count\0\u{3}active_run_id\0\u{3}pending_request_id\0\u{3}context_usage\0\u{1}pinned\0\u{3}offline_queued\0\u{3}archived_at\0\u{3}active_background_count\0\u{3}active_daemon_count\0\u{3}title_locale\0\u{3}title_generating\0\u{3}title_state\0\u{3}title_seq\0\u{3}git_status\0\u{3}imported_from\0\u{3}member_git_status\0\u{b}preset\0\u{c}\u{5}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}session_id\0\u{3}machine_id\0\u{3}project_id\0\u{1}agent\0\u{2}\u{2}status\0\u{3}created_by\0\u{1}progress\0\u{3}provider_session_ref\0\u{3}created_at\0\u{3}updated_at\0\u{1}error\0\u{1}branch\0\u{1}workspace\0\u{1}result\0\u{1}title\0\u{3}created_as\0\u{1}model\0\u{1}effort\0\u{3}title_renamed\0\u{3}model_selection\0\u{3}runtime_mode\0\u{3}effective_runtime_mode\0\u{3}max_runtime_mode\0\u{3}interaction_mode\0\u{3}workspace_strategy\0\u{3}active_provider_session_id\0\u{1}actor\0\u{1}lineage\0\u{3}queue_held\0\u{3}queued_run_count\0\u{3}active_run_id\0\u{3}pending_request_id\0\u{3}context_usage\0\u{1}pinned\0\u{3}offline_queued\0\u{3}archived_at\0\u{3}active_background_count\0\u{3}active_daemon_count\0\u{3}title_locale\0\u{3}title_generating\0\u{3}title_state\0\u{3}title_seq\0\u{3}git_status\0\u{3}imported_from\0\u{b}preset\0\u{c}\u{5}\u{1}")
 
   fileprivate class _StorageClass {
     var _sessionID: String = String()
@@ -8868,7 +8870,6 @@ nonisolated extension Hermesh_Session_V1_Session: SwiftProtobuf.Message, SwiftPr
     var _titleSeq: UInt64 = 0
     var _gitStatus: Hermesh_Session_V1_GitStatus? = nil
     var _importedFrom: Hermesh_Session_V1_ImportedFrom? = nil
-    var _memberGitStatus: [Hermesh_Session_V1_MemberGitStatus] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -8923,7 +8924,6 @@ nonisolated extension Hermesh_Session_V1_Session: SwiftProtobuf.Message, SwiftPr
       _titleSeq = source._titleSeq
       _gitStatus = source._gitStatus
       _importedFrom = source._importedFrom
-      _memberGitStatus = source._memberGitStatus
     }
   }
 
@@ -8986,7 +8986,6 @@ nonisolated extension Hermesh_Session_V1_Session: SwiftProtobuf.Message, SwiftPr
         case 43: try { try decoder.decodeSingularUInt64Field(value: &_storage._titleSeq) }()
         case 44: try { try decoder.decodeSingularMessageField(value: &_storage._gitStatus) }()
         case 45: try { try decoder.decodeSingularMessageField(value: &_storage._importedFrom) }()
-        case 46: try { try decoder.decodeRepeatedMessageField(value: &_storage._memberGitStatus) }()
         default: break
         }
       }
@@ -9131,9 +9130,6 @@ nonisolated extension Hermesh_Session_V1_Session: SwiftProtobuf.Message, SwiftPr
       try { if let v = _storage._importedFrom {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 45)
       } }()
-      if !_storage._memberGitStatus.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._memberGitStatus, fieldNumber: 46)
-      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9187,7 +9183,6 @@ nonisolated extension Hermesh_Session_V1_Session: SwiftProtobuf.Message, SwiftPr
         if _storage._titleSeq != rhs_storage._titleSeq {return false}
         if _storage._gitStatus != rhs_storage._gitStatus {return false}
         if _storage._importedFrom != rhs_storage._importedFrom {return false}
-        if _storage._memberGitStatus != rhs_storage._memberGitStatus {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -248,9 +248,9 @@ message CheckpointFile {
   string project_id = 5;
 }
 
-message Session {
-  // …现有字段。组会话里 git_status 是汇总。
-  repeated MemberGitStatus member_git_status = 46;
+message GitStatus {
+  // …现有字段。组会话里这些字段是各成员的汇总。
+  repeated MemberGitStatus members = 13;
 }
 
 message MemberGitStatus {
@@ -377,12 +377,12 @@ worktrees 根目录没有显式配置、且与成员不在同一块磁盘时，�
 
 ### 4.6 Git 状态与 PR
 
-- `RefreshGitStatus` 对组会话逐成员计算现有的 `GitStatus`，写入 `member_git_status`。同一仓库的只读探测继续走 `BatchCache`。
+- `RefreshGitStatus` 对组会话逐成员计算现有的 `GitStatus`，写入 `GitStatus.members`，汇总写在同一个 `GitStatus` 的现有字段里，现有的写入路径因此原样带上各成员。同一仓库的只读探测继续走 `BatchCache`。
 - `Session.git_status` 的汇总规则：
   - `state` 取各成员里最需要关注的一个，顺序为 有未提交改动 → 未推送 → 已推送 → 已合并 → 干净。
   - `dirty_files` 与 `commits_ahead` 为各成员之和。
   - `branch` 为共同分支名。
-  - 恰好一个成员有 PR 时填它的 PR 字段；多于一个时 PR 字段留空，由界面从 `member_git_status` 展示。
+  - 恰好一个成员有 PR 时填它的 PR 字段；多于一个时 PR 字段留空，由界面从 `GitStatus.members` 展示。
 - `ResolvePullRequests` 逐成员按各自的远端和分支查询。
 - 只对会话带的成员做这些查询，不扫描组里未参与的成员，也不为它们抓取远端。
 

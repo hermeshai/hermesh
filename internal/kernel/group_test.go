@@ -189,3 +189,112 @@ func TestGroupSessionRollsBack(t *testing.T) {
 		}
 	}
 }
+
+// Each turn checkpoints every member; changes, patches and Git status are each member's and
+// together; a rollback puts each member back (docs/project-groups.md §4.5, §4.6).
+func TestGroupSessionCheckpoints(t *testing.T) {
+	ctx := context.Background()
+	eng, _, _ := openTestEngine(t, t.TempDir(), time.Minute)
+	defer eng.Close()
+	code := t.TempDir()
+	for _, id := range []string{"api", "web"} {
+		if err := eng.SyncWorkspace(id, groupRepo(t, code, id), "main", identityv1.Workspace_WORKSPACE_WORKTREE, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := eng.SyncGroup("shop", "", []string{"api", "web"}); err != nil {
+		t.Fatal(err)
+	}
+	owner := OwnerPrincipal("dev_owner", "Owner")
+	res, err := eng.StartSession(ctx, owner, &sessionv1.StartSessionRequest{
+		ProjectId:     "shop",
+		RuntimeMode:   identityv1.RuntimeMode_RUNTIME_MODE_FULL_ACCESS,
+		InitialPrompt: "write api/a.txt|one\nwrite web/b.txt|two",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := res.Session.SessionId
+	p := waitForSessionStatus(t, eng, owner, sid, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	root := p.Session.GetWorkspaceStrategy().GetWorktreePath()
+
+	ckpts, _ := eng.st.Checkpoints(sid)
+	if len(ckpts) != 2 || len(ckpts[0].Members) != 2 || len(ckpts[1].Members) != 2 {
+		t.Fatalf("checkpoints: %v", ckpts)
+	}
+	got := map[string]string{}
+	for _, f := range ckpts[1].Files {
+		got[f.Path] = f.ProjectId
+	}
+	if got["api/a.txt"] != "api" || got["web/b.txt"] != "web" || len(got) != 2 {
+		t.Fatalf("turn 1 files: %v", got)
+	}
+	for _, m := range []string{"api", "web"} {
+		if out := gitOut(t, filepath.Join(code, m), "for-each-ref", "refs/hermesh/checkpoints/"+sid); strings.Count(out, "\n")+1 != 2 {
+			t.Errorf("%s pins: %q", m, out)
+		}
+	}
+
+	gs := p.Session.GetGitStatus()
+	if gs.GetState() != sessionv1.GitState_GIT_STATE_DIRTY || len(gs.GetMembers()) != 2 || gs.GetDirtyFiles() != 2 || gs.GetBranch() != "hermesh/"+sid {
+		t.Fatalf("git status: %v", gs)
+	}
+	if st := p.Session.GetProgress().GetDiffStat(); st.GetFilesChanged() != 2 {
+		t.Fatalf("diff stat: %v", st)
+	}
+
+	d, err := eng.GetDiff(ctx, owner, &sessionv1.GetDiffRequest{SessionId: sid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"diff --git a/api/a.txt b/api/a.txt", "+++ b/web/b.txt", "+one", "+two"} {
+		if !strings.Contains(d.Diff, s) {
+			t.Errorf("diff lacks %q:\n%s", s, d.Diff)
+		}
+	}
+	d, err = eng.GetDiff(ctx, owner, &sessionv1.GetDiffRequest{SessionId: sid, ProjectId: "web"})
+	if err != nil || len(d.Files) != 1 || d.Files[0].Path != "web/b.txt" || strings.Contains(d.Diff, "api/") {
+		t.Fatalf("web's diff: %v %v", d, err)
+	}
+	d, err = eng.GetDiff(ctx, owner, &sessionv1.GetDiffRequest{SessionId: sid, Path: "api/a.txt", Turn: 1})
+	if err != nil || len(d.Files) != 1 || d.Files[0].ProjectId != "api" {
+		t.Fatalf("turn 1 of api/a.txt: %v %v", d, err)
+	}
+
+	if _, err := eng.DispatchMessage(ctx, owner, &sessionv1.DispatchMessageRequest{
+		SessionId: sid, RuntimeMode: identityv1.RuntimeMode_RUNTIME_MODE_FULL_ACCESS, Text: "write web/c.txt|three",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitForSessionStatus(t, eng, owner, sid, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	if _, err := os.Stat(filepath.Join(root, "web", "c.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.RollbackCheckpoint(ctx, owner, &sessionv1.RollbackCheckpointRequest{
+		SessionId: sid, BeforeRunOrdinal: 2, Mode: sessionv1.RewindMode_REWIND_MODE_CODE_ONLY,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "web", "c.txt")); !os.IsNotExist(err) {
+		t.Errorf("web/c.txt after the rollback: %v", err)
+	}
+	for _, f := range []string{"api/a.txt", "web/b.txt"} {
+		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+			t.Errorf("%s after the rollback: %v", f, err)
+		}
+	}
+	if _, err := eng.RollbackCheckpoint(ctx, owner, &sessionv1.RollbackCheckpointRequest{
+		SessionId: sid, BeforeRunOrdinal: 1, Mode: sessionv1.RewindMode_REWIND_MODE_CODE_ONLY,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"api/a.txt", "web/b.txt"} {
+		if _, err := os.Stat(filepath.Join(root, f)); !os.IsNotExist(err) {
+			t.Errorf("%s after rolling back to the start: %v", f, err)
+		}
+	}
+	s, _ := eng.st.Session(sid)
+	if st := s.GetGitStatus().GetState(); st != sessionv1.GitState_GIT_STATE_CLEAN {
+		t.Errorf("git status after rolling back to the start: %v", s.GetGitStatus())
+	}
+}

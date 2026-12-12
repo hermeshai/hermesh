@@ -1358,6 +1358,21 @@ func (e *Engine) inspectSessionGitStatusBatch(ctx context.Context, sess *session
 		}
 	}
 
+	if IsGroupSession(sess) {
+		var hosts map[string]bool
+		if e.gh != nil {
+			hosts = e.gh.KnownHosts()
+		}
+		gs := e.groupGitStatus(ctx, sess, batch, hosts)
+		if gs == nil {
+			gs = &sessionv1.GitStatus{State: sessionv1.GitState_GIT_STATE_CLEAN}
+		}
+		out := mergePRIntoGitStatus(gs, prURL, prNum, prState, prevGS.GetTargetRef(), prevGS.GetBranch())
+		if prTitle != "" && out.PrTitle == "" {
+			out.PrTitle = prTitle
+		}
+		return out
+	}
 	ckpts, _ := e.st.Checkpoints(sess.SessionId)
 	var initialHeadOID, initialTreeOID string
 	var preExistingDirty map[string]bool
@@ -4288,6 +4303,9 @@ func (e *Engine) driveRun(runCtx context.Context, sessionID, runID string, fresh
 			}
 			ckptAt := time.Now()
 			capture := func() (*sessionv1.Checkpoint, error) {
+				if IsGroupSession(sess) {
+					return e.captureGroupCheckpoint(runCtx, sess, newID("ckpt"), "", 0, newWorktree), nil
+				}
 				if newWorktree { // nothing has written to it yet: no file needs reading
 					return e.vcs.CaptureNewWorktreeCheckpoint(runCtx, workdir, newID("ckpt"), sessionID)
 				}
@@ -4905,6 +4923,17 @@ func (e *Engine) captureTurnCheckpoint(sessionID, runID string, ordinal uint32, 
 		return nil, nil
 	}
 	existingCkpts, _ := e.st.Checkpoints(sessionID)
+	if sess, err := e.st.Session(sessionID); err == nil && IsGroupSession(sess) {
+		cp := e.captureGroupCheckpoint(e.bgCtx, sess, newID("ckpt"), runID, ordinal, false)
+		e.pinTurnImages(e.bgCtx, sessionID, runID, ordinal, workdir, "")
+		if cp == nil {
+			return nil, nil
+		}
+		if len(existingCkpts) > 0 && existingCkpts[0].RunOrdinal == 0 {
+			return cp, e.groupChangedSince(e.bgCtx, sess, existingCkpts[0], cp)
+		}
+		return cp, summarizeDiffFiles(cp.Files)
+	}
 	prevHeadOID := ""
 	if len(existingCkpts) > 0 {
 		prevHeadOID = existingCkpts[len(existingCkpts)-1].HeadOid
@@ -10399,12 +10428,16 @@ func (e *Engine) GetDiff(ctx context.Context, p *Principal, req *sessionv1.GetDi
 	if !p.canViewSession(sess) {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 	}
+	group := IsGroupSession(sess)
 	workdir, err := e.resolveWorkdir(sess)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
-	if !vcs.IsGitRepo(ctx, workdir) {
+	if !group && !vcs.IsGitRepo(ctx, workdir) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("session works in place without a Git repository"))
+	}
+	if !group && req.ProjectId != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("project_id is for a project group's session"))
 	}
 	ckpts, _ := e.st.Checkpoints(req.SessionId)
 
@@ -10412,7 +10445,11 @@ func (e *Engine) GetDiff(ctx context.Context, p *Principal, req *sessionv1.GetDi
 	var files []*sessionv1.CheckpointFile
 	var baseCommit, headCommit string
 
-	if req.Turn > 0 {
+	if group { // each member's own commits: no one base or head commit
+		if fullDiff, files, err = e.groupDiff(ctx, sess, req, ckpts); err != nil {
+			return nil, err
+		}
+	} else if req.Turn > 0 {
 		var prevCp, turnCp *sessionv1.Checkpoint
 		for _, c := range ckpts {
 			if c.RunOrdinal < req.Turn {
@@ -10638,7 +10675,20 @@ func (e *Engine) RollbackCheckpoint(ctx context.Context, p *Principal, req *sess
 	}
 
 	var restoredCumStat *sessionv1.DiffStat
-	if restoreCode {
+	if restoreCode && IsGroupSession(sess) {
+		if len(target.GetMembers()) == 0 {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no git checkpoint available to restore files"))
+		}
+		if _, err := e.resolveWorkdir(sess); err != nil {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		}
+		if err := e.restoreGroupCheckpoint(ctx, sess, target); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		if len(ckpts) > 0 && ckpts[0].RunOrdinal == 0 {
+			restoredCumStat = cmp.Or(e.groupChangedSince(ctx, sess, ckpts[0], target), &sessionv1.DiffStat{})
+		}
+	} else if restoreCode {
 		if target == nil || target.GitTreeOid == "" {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no git checkpoint available to restore files"))
 		}

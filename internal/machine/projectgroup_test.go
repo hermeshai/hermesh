@@ -2,13 +2,17 @@ package machine
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
 	identityv1 "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
 	machinev1 "github.com/hermeshai/hermesh/gen/go/hermesh/machine/v1"
+	sessionv1 "github.com/hermeshai/hermesh/gen/go/hermesh/session/v1"
 )
 
 func setGroup(n *Machine, id string, members ...string) error {
@@ -110,5 +114,103 @@ func TestProjectGroupRules(t *testing.T) {
 	}
 	if err := removeProject(n, "web"); err != nil {
 		t.Fatalf("removing a former member: %v", err)
+	}
+}
+
+// A group session's workspace is listed and released as one: a member's own changes or a
+// file at the top keep it, naming where; released, its branches stay and the next turn
+// brings it back as it was (docs/project-groups.md §4.3.6, A7, A8).
+func TestProjectGroupRelease(t *testing.T) {
+	h := newHarness(t, DefaultLimits())
+	ctx := context.Background()
+	api, web := testRepo(t), testRepo(t)
+	for id, dir := range map[string]string{"api": api, "web": web} {
+		if err := addProject(h.n, &identityv1.AddProject{ProjectId: id, Path: dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := setGroup(h.n, "shop", "api", "web"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.e.StartSession(ctx, h.kp(), &sessionv1.StartSessionRequest{
+		ProjectId:      "shop",
+		ModelSelection: &sessionv1.ModelSelection{InstanceId: "scripted"},
+		RuntimeMode:    identityv1.RuntimeMode_RUNTIME_MODE_FULL_ACCESS,
+		InitialPrompt:  "write web/b.txt|two",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Session.SessionId
+	sess := h.wait(id, idle)
+	root := sess.GetWorkspaceStrategy().GetWorktreePath()
+	mount := map[string]string{}
+	for _, m := range sess.GetWorkspaceStrategy().GetMembers() {
+		mount[m.ProjectId] = m.Mount
+	}
+	webDir := filepath.Join(root, mount["web"])
+	if _, err := os.Stat(filepath.Join(webDir, "b.txt")); err != nil {
+		t.Fatal(err)
+	}
+	// The agent's own file is in the checkpoint: nothing keeps the workspace.
+	if w := h.listed(id); w == nil || w.Path != root || w.Block != machinev1.WorkspaceBlock_WORKSPACE_BLOCK_UNSPECIFIED {
+		t.Fatalf("listed: %v", w)
+	}
+
+	for _, c := range []struct {
+		file  string
+		block machinev1.WorkspaceBlock
+		path  string
+	}{
+		{filepath.Join(webDir, "hand.txt"), machinev1.WorkspaceBlock_WORKSPACE_BLOCK_CHANGES, mount["web"] + "/hand.txt"},
+		{filepath.Join(root, "notes.txt"), machinev1.WorkspaceBlock_WORKSPACE_BLOCK_LOCAL_FILES, "notes.txt"},
+	} {
+		if err := os.WriteFile(c.file, []byte("keep this"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if w := h.listed(id); w == nil || w.Block != c.block || w.BlockPath != c.path {
+			t.Fatalf("listed with %s: %v", c.path, w)
+		}
+		if err := h.release(id); connect.CodeOf(err) != connect.CodeAborted {
+			t.Fatalf("release with %s: %v", c.path, err)
+		}
+		if err := os.Remove(c.file); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := h.release(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("workspace after release: %v", err)
+	}
+	for _, repo := range []string{api, web} {
+		if out := gitOut(t, repo, "branch", "--list", "hermesh/"+id); out == "" {
+			t.Errorf("%s lost the session's branch", repo)
+		}
+		if out := gitOut(t, repo, "worktree", "list"); strings.Contains(out, id) {
+			t.Errorf("%s still lists the worktree:\n%s", repo, out)
+		}
+	}
+
+	h.send(id, "say back")
+	h.wait(id, idle)
+	if b, err := os.ReadFile(filepath.Join(webDir, "b.txt")); err != nil || string(b) != "two" {
+		t.Fatalf("web/b.txt brought back: %q %v", b, err)
+	}
+
+	if _, err := h.e.UpdateSession(ctx, h.kp(), &sessionv1.UpdateSessionRequest{SessionId: id, HasArchived: true, Archived: true}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("archiving left the workspace")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
