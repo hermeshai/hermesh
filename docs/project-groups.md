@@ -1,6 +1,6 @@
 # 多仓库项目组（Project Groups）
 
-状态：v2 草案（2026-12-12），待评审。尚无实现。第 6 节的实验已在 macOS 上完成，结论已并入正文。交互原型见 `docs/project-groups-demo.html`。
+状态：v3（2026-12-13）。P1 至 P3 已实现：机器端、命令行与 Her、桌面端、iOS 与 Android；P4 未开始。实现与早先草案不同的地方已改入正文。第 6 节的实验已在 macOS 上完成，结论已并入正文。交互原型见 `docs/project-groups-demo.html`。
 
 本文档定义 Hermesh 多仓库项目组的产品形态、数据模型、机器端行为与分阶段计划。涉及的现有代码主要在 `proto/hermesh/identity/v1`、`proto/hermesh/machine/v1`、`proto/hermesh/session/v1`、`internal/machine/services.go`、`internal/kernel/engine.go`、`internal/kernel/vcs/` 与各端的项目、会话界面。
 
@@ -101,7 +101,7 @@
 - **填了根目录**。机器向下扫描两层找仓库，跳过规则沿用 `internal/machine/setup.go` 里 `FindRepos` 的规则，找到的仓库列出来并默认全选。添加时，尚未登记的仓库各登记为一个独立 worktree 项目，已登记的直接引用，然后以这个文件夹为根目录建组。新登记的项目以"根目录名-文件夹名"命名，例如 `~/code/shop/api` 登记为 `shop-api`；重名时按现有规则加后缀。
 - **没填根目录**。清单是这个环境已登记的 Git 项目，默认都不勾选。这样建出的组没有根目录。
 
-两种情况下清单末尾都有"添加其他仓库…"，选一个仓库文件夹加进清单；它不在根目录里也可以。远程环境上"选择…"换成现有的文件夹浏览。
+两种情况下清单末尾都有"添加其他仓库…"，选一个仓库文件夹加进清单。组有根目录时，这个仓库也必须在根目录里，机器端会拒绝根目录以外的成员（4.1.1 第 4 条）。远程环境上"选择…"换成现有的文件夹浏览。
 
 **类型由用户选，Hermesh 只在一种情况下替用户落在项目组上**：用户选中的目录不是 Git 仓库，且里面找到两个及以上仓库。这时表单打开在"项目组"、根目录已填好。用户切回"项目"就是今天的行为（作为原地项目添加），表单下方留一行说明"这个目录不是 git 仓库，里面有 N 个仓库"和一个"建成项目组"的链接。除此之外没有别的提醒；添加为原地项目之后，Hermesh 不再就这个文件夹提醒，之后可以到该项目的设置里改成项目组（第三阶段，见 4.7）。
 
@@ -152,7 +152,14 @@
 
 ### 3.7 移动端
 
-iOS 与 Android 在第三阶段对齐桌面端：选项目组、选仓库、逐仓库看准备步骤、改动和 Git 状态。手机端已有添加项目的流程，建组和编辑组沿用同一套表单。在此之前，手机端把组当作普通的独立 worktree 项目（4.10 第 8 条）：可以在组上新建会话、继续对话、看汇总的 Git 状态，不能选基准分支，也不能建组和编辑组。
+iOS 与 Android 在第三阶段对齐桌面端，两端的界面、用词和流程相同：
+
+- **建组**。"添加项目"表单不加"类型"这一行，改为两个入口：最近仓库列表下的"新建项目组…"（没有根目录，从已登记的 Git 项目里选）；选中的目录不是仓库且里面有两个及以上仓库时，表单下方多一节"建成项目组…"，打开时根目录已填好。两者打开同一张"新建项目组"表单：名称、根目录（只读）、仓库清单（勾选、项目名、"新项目"标记、路径与分支）。设置 → 项目里也有"新建项目组…"。
+- **编辑**。项目组的页面列出根目录、描述、各仓库与"新会话默认带上"开关，左滑"移出"（多于两个仓库时），"添加仓库…"，以及"移除项目组…"。原地项目的页面在机器支持时多一个"建成项目组…"，名称沿用原项目（4.7）。
+- **新建会话**。选中项目组后，工作方式下多一个"仓库 2/3"菜单和"基于 默认分支"菜单（含"从远程开始"、各仓库分支的并集与"仅 …"标注）；有根目录且机器支持时，工作方式可以切到原地。
+- **会话内**。准备步骤逐仓库一行；改动列表按仓库分组；会话菜单里有"添加仓库"，会话运行时显示为"会话空闲时才能添加"；会话预览卡片逐仓库列出状态，分支只出现一次。
+
+不支持项目组的旧版手机把组当作普通的独立 worktree 项目（4.10 第 8 条）。
 
 ---
 
@@ -169,11 +176,11 @@ iOS 与 Android 在第三阶段对齐桌面端：选项目组、选仓库、逐�
 message SetProjectGroup {
   // 与项目共用命名空间；规则同 AddProject.project_id。
   string project_id = 1;
-  // 可选，P2。一个普通文件夹（不是 Git 仓库），所有成员都在它里面。
-  string root_path = 2;
-  repeated ProjectGroupMember members = 3;
+  repeated ProjectGroupMember members = 2;
   // 同 AddProject.description，最多 200 字。
-  string description = 4;
+  string description = 3;
+  // 可选，P2。一个普通文件夹（不是 Git 仓库），所有成员都在它里面。
+  string root_path = 4;
 }
 
 message ProjectGroupMember {
@@ -184,7 +191,7 @@ message ProjectGroupMember {
 }
 ```
 
-删除组沿用 `RemoveProject`。再次发送 `SetProjectGroup` 即修改。
+删除组沿用 `RemoveProject`。再次发送 `SetProjectGroup` 即修改；根目录建好后不能改，要改需移除后重建。目标是远程机器时，手机签名卡片写明组名、机器、全部成员、根目录，以及新会话默认不带的成员（`internal/preview` 与 iOS、Android 的签名预览共用同一组向量）。
 
 机器端校验：
 
@@ -203,7 +210,8 @@ message ProjectGroupMember {
 
 - 机器的 `projects` 表与内核的 `workspaces` 表各加两列：`root_path` 和 `members`（JSON）。有成员的记录就是项目组。
 - `hermesh.machine.v1.Project` 与 `hermesh.local.v1.Project` 增加 `repeated ProjectGroupMember members` 和 `string root_path`。项目组的 `path` 等于 `root_path`，没有根目录时为空；`workspace` 为 `WORKSPACE_WORKTREE`；`repo` 为真，含义是"会话可以有自己的独立 worktree"；`repo_identity` 为空。这样未升级的客户端和 Her 现有的派发规则会把组当作一个普通的独立 worktree 项目，不需要特判（见 4.8 与 4.10）。
-- `MachineStatus.abilities` 新增 `"project_groups"`（P1）。各端只在目标机器上报了这项能力时提供建组入口和组会话入口。P2 的根目录再加 `"project_group_root"`，P3 的部分成员再加 `"project_group_subset"`。
+- `MachineStatus.abilities` 新增 `"project_groups"`（P1）。各端只在目标机器上报了这项能力时提供建组入口和组会话入口。P2 的根目录再加 `"project_group_root"`，P3 的部分成员再加 `"project_group_subset"`，原地工作的组会话再加 `"project_group_in_place"`。
+- `ListMachineRepos` 增加可选的 `under`（本地接口与机器接口相同）：只列出这个文件夹里的仓库，供建组时扫描根目录。
 
 #### 4.1.3 会话
 
@@ -225,9 +233,11 @@ message MemberWorktree {
 }
 ```
 
-- 创建会话的请求增加 `repeated string member_project_ids`（P3）。留空表示按组的默认集合。
+- 创建会话的请求增加 `repeated string member_project_ids = 16`（P3）。留空表示按组的默认集合。
+- 修改会话的请求增加 `repeated string add_member_project_ids = 16`（P3），用于会话中途添加仓库（4.3.7）。
+- 准备步骤 `WorkspaceStep` 增加 `repeated MemberWorktree members = 7`，界面据此逐仓库显示。
 - 会话把自己的成员列表存在 `WorkspaceStrategy.members` 里。此后修改组只影响新会话。
-- 组会话的 `Session.workspace` 恒为 `WORKSPACE_WORKTREE`。原地工作的组会话放在第三阶段（见 4.7）。
+- 组会话的 `Session.workspace` 一般为 `WORKSPACE_WORKTREE`；有根目录的组在原地工作时为 `WORKSPACE_IN_PLACE`（见 4.7）。
 
 #### 4.1.4 检查点与 Git 状态
 
@@ -352,7 +362,7 @@ worktrees 根目录没有显式配置、且与成员不在同一块磁盘时，�
 
 #### 4.3.7 会话中途添加仓库（第三阶段）
 
-会话页的仓库列表提供"添加仓库…"，候选是组里这次会话没带的成员。只在会话空闲时可用。机器在会话的分支上为它建 worktree，起点规则与创建时相同，然后把它追加到 `WorkspaceStrategy.members`，拍一份基线检查点，并在下一轮附上更新后的布局说明。失败时只回滚这一个成员，会话原有的工作区不动。
+会话菜单提供"添加仓库"，候选是组里这次会话没带的成员，请求是 `UpdateSession` 的 `add_member_project_ids`。只在会话空闲时可用，运行中的会话返回错误。机器在会话的分支上为它建 worktree，起点规则与创建时相同，然后把它追加到 `WorkspaceStrategy.members`，拍一份基线检查点，并在下一轮附上更新后的布局说明。失败时只回滚这一个成员，会话原有的工作区不动。
 
 会话中途不提供移出仓库。不再需要的仓库留在工作区里，没有改动就不会出现在改动列表中。
 
@@ -411,7 +421,7 @@ Her 和持有授权的外部 agent 派发任务用的是同一套命令行工具
 |---|---|
 | `project_list` | 项目组与项目同列。组的条目多一个 `members`（成员项目名的数组），`workspace` 为 `worktree`，`repo` 为真。成员项目的条目不变 |
 | Her 的环境内联 | 组的条目后附成员名。组和成员都计入每台机器 15 个的上限 |
-| `session_start` | `project` 可以填组的地址。P3 新增可选的 `repos`（成员项目名的数组），留空用组的默认集合。`base` 的含义见 4.3.5。对组传 `workspace: "in_place"` 在 P3 之前返回错误，`error.hint` 指向改用独立 worktree 或改派成员项目 |
+| `session_start` | `project` 可以填组的地址。P3 新增可选的 `repos`（成员项目名的数组），留空用组的默认集合。`base` 的含义见 4.3.5。Her 的工具说明要求不对组传 `workspace: "in_place"`。机器端对有根目录、且上报了 `project_group_in_place` 的组接受原地会话；没有根目录的组返回错误，`error.hint` 指向改用独立 worktree 或改派成员项目 |
 | `session_diff` | 新增可选的 `repo`，只看一个成员的改动。不传时路径以仓库文件夹开头 |
 | `<session_news>` | `<changes branch="…">` 的格式不变，分支是共同分支名，文件路径以仓库文件夹开头。多个仓库有 PR 时逐个列出 |
 | 批准规则 | 组的地址有自己的"不再询问"记录。对成员项目已有的记录不延伸到组，反过来也一样 |
@@ -491,6 +501,8 @@ Her 自己的对话没有项目，不受影响。
 | **P2 · 根目录与桌面端** | 机器端：根目录、按根目录镜像的布局与散落文件的复制（4.3.2）、能力 `project_group_root`。桌面端："添加项目"表单的"类型"与建组、编辑项目组、新建会话时选组、改动列表按仓库分组、会话行与悬停卡片、储存空间 | 机器端同 P1；`packages/core`、`apps/desktop/src/renderer` |
 | **P3 · 部分成员、移动端与补全** | 默认不带的成员与每次会话选仓库（`off_by_default`、`member_project_ids`、`repos`、能力 `project_group_subset`、桌面端的"仓库"控件）；iOS 与 Android 对齐 P2；会话中途添加成员；原地工作的项目组与原地项目升级 | 机器端同 P1；`apps/desktop/src/renderer`、`packages/HermeshKit`、`apps/ios`、`apps/android` |
 | **P4 · 后续** | 组会话迁移与分叉、根目录为仓库的嵌套布局、只读成员 | 另行设计 |
+
+实现状态（2026-12-13）：P1、P2、P3 已完成，见分支 `claude/festive-pare-0055a2`。端到端覆盖：桌面端 `apps/desktop/e2e/project-groups.spec.ts`，iPhone `testProjectGroups`（`apps/ios/HermeshUITests/ProjectGroupsUITests.swift`），以及用真实编码 agent 和 Her 跑的第 7 节场景。P4 未开始。
 
 ---
 
