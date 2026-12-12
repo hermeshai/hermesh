@@ -39,7 +39,8 @@ android {
         applicationId = "io.hermesh.android"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
+        // Each build handed out counts up (the android-beta workflow's run number), so a new one installs over the last.
+        versionCode = (project.findProperty("hermeshVersionCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("hermeshVersion") as String?) ?: "0.0.0-dev"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -73,6 +74,19 @@ android {
 
     packaging { jniLibs { useLegacyPackaging = false } }
 
+    // The key release builds are signed with, from the environment (the android-beta workflow); without it they are
+    // unsigned. Every build handed out must be signed with this same key, or it cannot install over the last.
+    signingConfigs {
+        System.getenv("HERMESH_ANDROID_KEYSTORE")?.let { keystore ->
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("HERMESH_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("HERMESH_ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("HERMESH_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("boolean", "TEST_IDS", "true")
@@ -81,6 +95,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
             buildConfigField("boolean", "TEST_IDS", "false")
         }
         // The release build as users run it, for measuring (docs/android-performance.md): R8, no debugging, but
