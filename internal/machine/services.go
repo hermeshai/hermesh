@@ -129,10 +129,10 @@ func (s *machineService) projects(ctx context.Context, p *Principal, base bool) 
 		}
 		if pr.Group() {
 			// repo false: a member's folder was moved or is no repository now (docs/project-groups.md §4.11).
-			mp := &machinev1.Project{ProjectId: pr.ID, Workspace: identityv1.Workspace_WORKSPACE_WORKTREE,
+			mp := &machinev1.Project{ProjectId: pr.ID, Workspace: identityv1.Workspace_WORKSPACE_WORKTREE, Path: pr.Path,
 				Description: pr.Description, ActiveSessions: active[pr.ID], Repo: true}
 			for _, m := range pr.Members {
-				mp.Members = append(mp.Members, &identityv1.ProjectGroupMember{ProjectId: m})
+				mp.Members = append(mp.Members, &identityv1.ProjectGroupMember{ProjectId: m, OffByDefault: slices.Contains(pr.Off, m)})
 				mp.Repo = mp.Repo && isRepoTop(paths[m])
 			}
 			out.Projects = append(out.Projects, mp)
@@ -236,9 +236,13 @@ func (s *adminService) PushRevocations(ctx context.Context, req *machinev1.PushR
 	return &machinev1.PushRevocationsResponse{Applied: true}, nil
 }
 
-func (s *adminService) ListRepos(ctx context.Context, _ *machinev1.ListReposRequest) (*machinev1.ListReposResponse, error) {
+func (s *adminService) ListRepos(ctx context.Context, req *machinev1.ListReposRequest) (*machinev1.ListReposResponse, error) {
 	if principalFrom(ctx).Kind != PrincipalOwner {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("owner only"))
+	}
+	if req.Under != "" {
+		repos, err := ReposUnder(ctx, req.Under)
+		return &machinev1.ListReposResponse{Repos: repos}, err
 	}
 	return &machinev1.ListReposResponse{Repos: s.n.FindRepos(ctx)}, nil
 }
@@ -398,7 +402,7 @@ func (n *Machine) execAdmin(ctx context.Context, cmd *identityv1.AdminCommand) (
 		}
 		return "project " + p.ProjectId + " added (a worktree per session)", nil
 	case *identityv1.AdminCommand_SetProjectGroup:
-		return n.setProjectGroup(c.SetProjectGroup)
+		return n.setProjectGroup(ctx, c.SetProjectGroup)
 	case *identityv1.AdminCommand_RemoveProject:
 		if g, err := n.groupOf(c.RemoveProject.ProjectId); err != nil {
 			return "", err
@@ -518,9 +522,10 @@ func (n *Machine) groupOf(projectID string) (string, error) {
 }
 
 // setProjectGroup adds or changes a project group (docs/project-groups.md §4.1.1): at least
-// two of this machine's projects, each a Git repository's top level and none a group. A
-// session already started keeps the members it has.
-func (n *Machine) setProjectGroup(g *identityv1.SetProjectGroup) (string, error) {
+// two of this machine's projects, each a Git repository's top level and none a group, in its
+// root folder when it has one. A session already started keeps the members it has. Given the
+// name and folder of an in-place project, it makes that project the group (§4.7).
+func (n *Machine) setProjectGroup(ctx context.Context, g *identityv1.SetProjectGroup) (string, error) {
 	invalid := func(format string, a ...any) (string, error) {
 		return "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(format, a...))
 	}
@@ -534,12 +539,51 @@ func (n *Machine) setProjectGroup(g *identityv1.SetProjectGroup) (string, error)
 	if utf8.RuneCountInString(desc) > maxDescription {
 		return invalid("the description is longer than %d characters", maxDescription)
 	}
-	if old, err := n.st.Project(g.ProjectId); err != nil {
+	root := ""
+	if g.RootPath != "" {
+		home, _ := os.UserHomeDir()
+		r, err := fullPath(home, g.RootPath)
+		if err != nil {
+			return "", err
+		}
+		if st, err := os.Stat(r); err != nil || !st.IsDir() {
+			return invalid("no folder %s", g.RootPath)
+		}
+		if real, err := filepath.EvalSymlinks(r); err == nil {
+			r = real
+		}
+		if out, err := git(ctx, r, "rev-parse", "--is-inside-work-tree"); err == nil && strings.TrimSpace(out) == "true" {
+			return invalid("%s is in a Git repository: a project group's root folder is a plain folder with its repositories in it", g.RootPath)
+		}
+		root = r
+	}
+	all, err := n.st.Projects()
+	if err != nil {
 		return "", err
-	} else if old != nil && !old.Group() {
+	}
+	old, err := n.st.Project(g.ProjectId)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case old == nil:
+	case old.Group():
+		if !(old.Path == "" && root == "" || old.Path != "" && root != "" && samePath(old.Path, root)) {
+			return "", connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the project group %q has its root folder already; remove the group and make it again to change it", g.ProjectId))
+		}
+	case old.InPlace() && root != "" && samePath(old.Path, root):
+		// An in-place project of a folder with repositories in it becomes a group (§4.7).
+	default:
 		return "", connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("%q is a project, not a project group; choose another name", g.ProjectId))
 	}
-	var members []string
+	if root != "" {
+		for _, ex := range all {
+			if ex.ID != g.ProjectId && ex.Path != "" && samePath(ex.Path, root) {
+				return "", connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("folder %s is already the project %q", root, ex.ID))
+			}
+		}
+	}
+	var members, off []string
 	for _, m := range g.Members {
 		id := m.GetProjectId()
 		if id == g.ProjectId {
@@ -559,21 +603,41 @@ func (n *Machine) setProjectGroup(g *identityv1.SetProjectGroup) (string, error)
 			return invalid("%q is a project group; a group's members are projects", id)
 		case !isRepoTop(p.Path):
 			return invalid("project %q (%s) is not a Git repository's top level", id, p.Path)
+		case root != "" && !inFolder(root, p.Path):
+			return invalid("project %q (%s) is not in the root folder %s", id, p.Path, root)
 		}
 		members = append(members, id)
+		if m.GetOffByDefault() {
+			off = append(off, id)
+		}
 	}
 	if len(members) < 2 {
 		return invalid("a project group needs at least two projects")
 	}
+	if len(off) == len(members) {
+		return invalid("new sessions of a project group take at least one of its projects: leave one on by default")
+	}
 	defer n.changes().project(g.ProjectId)
-	if err := n.st.PutProject(Project{ID: g.ProjectId, Workspace: identityv1.Workspace_WORKSPACE_WORKTREE, Description: desc, Members: members}); err != nil {
+	if err := n.st.PutProject(Project{ID: g.ProjectId, Path: root, Workspace: identityv1.Workspace_WORKSPACE_WORKTREE, Description: desc, Members: members, Off: off}); err != nil {
 		return "", err
 	}
 	if n.sessions != nil {
-		_ = n.sessions.SyncGroup(g.ProjectId, desc, members)
+		_ = n.sessions.SyncGroup(g.ProjectId, root, desc, members, off)
 	}
 	if n.her != nil {
 		n.her.MeshChanged()
 	}
 	return fmt.Sprintf("project group %s set (%s)", g.ProjectId, strings.Join(members, ", ")), nil
+}
+
+// inFolder: path is in the folder dir, below it, links resolved.
+func inFolder(dir, path string) bool {
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		path = r
+	}
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = r
+	}
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

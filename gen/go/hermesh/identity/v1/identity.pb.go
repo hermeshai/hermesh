@@ -2091,7 +2091,13 @@ type SetProjectGroup struct {
 	// repository's top level and none a group.
 	Members []*ProjectGroupMember `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
 	// As AddProject.description.
-	Description   string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// A plain folder (no Git repository, nor in one) that every member is in:
+	// sessions keep the members where they are in it and copy its other files
+	// (docs/project-groups.md §4.3.2). Empty: none, the members side by side.
+	// The project_id of an in-place project with this folder makes that
+	// project this group (§4.7). Machines with "project_group_root".
+	RootPath      string `protobuf:"bytes,4,opt,name=root_path,json=rootPath,proto3" json:"root_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2147,9 +2153,19 @@ func (x *SetProjectGroup) GetDescription() string {
 	return ""
 }
 
+func (x *SetProjectGroup) GetRootPath() string {
+	if x != nil {
+		return x.RootPath
+	}
+	return ""
+}
+
 type ProjectGroupMember struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// New sessions leave it out unless asked for it (§3.3); at least one member
+	// is not. Machines with "project_group_subset".
+	OffByDefault  bool `protobuf:"varint,2,opt,name=off_by_default,json=offByDefault,proto3" json:"off_by_default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2189,6 +2205,13 @@ func (x *ProjectGroupMember) GetProjectId() string {
 		return x.ProjectId
 	}
 	return ""
+}
+
+func (x *ProjectGroupMember) GetOffByDefault() bool {
+	if x != nil {
+		return x.OffByDefault
+	}
+	return false
 }
 
 // The machine's name, as people and agents call it (agents address
@@ -3811,15 +3834,17 @@ const file_hermesh_identity_v1_identity_proto_rawDesc = "" +
 	"\x06agents\x18\x06 \x03(\tB\x02\x18\x01R\x06agents\".\n" +
 	"\rRemoveProject\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\x95\x01\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\xb2\x01\n" +
 	"\x0fSetProjectGroup\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12A\n" +
 	"\amembers\x18\x02 \x03(\v2'.hermesh.identity.v1.ProjectGroupMemberR\amembers\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"3\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1b\n" +
+	"\troot_path\x18\x04 \x01(\tR\brootPath\"Y\n" +
 	"\x12ProjectGroupMember\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\x1d\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12$\n" +
+	"\x0eoff_by_default\x18\x02 \x01(\bR\foffByDefault\"\x1d\n" +
 	"\aSetName\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"#\n" +
 	"\tSetPaused\x12\x16\n" +

@@ -1127,6 +1127,13 @@ public nonisolated struct Hermesh_Identity_V1_SetProjectGroup: Sendable {
   /// As AddProject.description.
   public var description_p: String = String()
 
+  /// A plain folder (no Git repository, nor in one) that every member is in:
+  /// sessions keep the members where they are in it and copy its other files
+  /// (docs/project-groups.md §4.3.2). Empty: none, the members side by side.
+  /// The project_id of an in-place project with this folder makes that
+  /// project this group (§4.7). Machines with "project_group_root".
+  public var rootPath: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1138,6 +1145,10 @@ public nonisolated struct Hermesh_Identity_V1_ProjectGroupMember: Sendable {
   // methods supported on all messages.
 
   public var projectID: String = String()
+
+  /// New sessions leave it out unless asked for it (§3.3); at least one member
+  /// is not. Machines with "project_group_subset".
+  public var offByDefault: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2971,7 +2982,7 @@ nonisolated extension Hermesh_Identity_V1_RemoveProject: SwiftProtobuf.Message, 
 
 nonisolated extension Hermesh_Identity_V1_SetProjectGroup: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SetProjectGroup"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{1}members\0\u{1}description\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{1}members\0\u{1}description\0\u{3}root_path\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2982,6 +2993,7 @@ nonisolated extension Hermesh_Identity_V1_SetProjectGroup: SwiftProtobuf.Message
       case 1: try { try decoder.decodeSingularStringField(value: &self.projectID) }()
       case 2: try { try decoder.decodeRepeatedMessageField(value: &self.members) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.rootPath) }()
       default: break
       }
     }
@@ -2997,6 +3009,9 @@ nonisolated extension Hermesh_Identity_V1_SetProjectGroup: SwiftProtobuf.Message
     if !self.description_p.isEmpty {
       try visitor.visitSingularStringField(value: self.description_p, fieldNumber: 3)
     }
+    if !self.rootPath.isEmpty {
+      try visitor.visitSingularStringField(value: self.rootPath, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3004,6 +3019,7 @@ nonisolated extension Hermesh_Identity_V1_SetProjectGroup: SwiftProtobuf.Message
     if lhs.projectID != rhs.projectID {return false}
     if lhs.members != rhs.members {return false}
     if lhs.description_p != rhs.description_p {return false}
+    if lhs.rootPath != rhs.rootPath {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3011,7 +3027,7 @@ nonisolated extension Hermesh_Identity_V1_SetProjectGroup: SwiftProtobuf.Message
 
 nonisolated extension Hermesh_Identity_V1_ProjectGroupMember: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProjectGroupMember"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}project_id\0\u{3}off_by_default\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3020,6 +3036,7 @@ nonisolated extension Hermesh_Identity_V1_ProjectGroupMember: SwiftProtobuf.Mess
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.projectID) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.offByDefault) }()
       default: break
       }
     }
@@ -3029,11 +3046,15 @@ nonisolated extension Hermesh_Identity_V1_ProjectGroupMember: SwiftProtobuf.Mess
     if !self.projectID.isEmpty {
       try visitor.visitSingularStringField(value: self.projectID, fieldNumber: 1)
     }
+    if self.offByDefault != false {
+      try visitor.visitSingularBoolField(value: self.offByDefault, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Hermesh_Identity_V1_ProjectGroupMember, rhs: Hermesh_Identity_V1_ProjectGroupMember) -> Bool {
     if lhs.projectID != rhs.projectID {return false}
+    if lhs.offByDefault != rhs.offByDefault {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

@@ -3112,9 +3112,9 @@ func (l *Local) ReleaseWorkspacesReq(ctx context.Context, req *machinev1.Release
 }
 
 // checkGroupCheckout checks a group session's workspace at root as one: each member's
-// worktree as a session's checkout is checked, a block naming the member's folder, and
-// anything else at the top, which belongs to no repository, keeps it (docs/project-groups.md
-// §4.3.6). force checks only that each worktree is the session's own.
+// worktree as a session's checkout is checked, a block naming the member's folder; anything
+// else, in no repository, keeps it unless it is a copy of the root folder's as it was made
+// (docs/project-groups.md §4.3.6). force checks only that each worktree is the session's own.
 func (n *Machine) checkGroupCheckout(ctx context.Context, sess *sessionv1.Session, root string, force bool, batch *repoScanBatch) (string, error) {
 	members, err := n.sessions.GroupMembers(sess)
 	if err != nil {
@@ -3127,10 +3127,10 @@ func (n *Machine) checkGroupCheckout(ctx context.Context, sess *sessionv1.Sessio
 		}
 		return fmt.Errorf("%s: %w", mount, err)
 	}
-	mounts := map[string]bool{}
+	var mounts []string
 	var fps []string
 	for _, m := range members {
-		mounts[strings.SplitN(m.Mount, "/", 2)[0]] = true
+		mounts = append(mounts, m.Mount)
 		dir := filepath.Join(root, filepath.FromSlash(m.Mount))
 		if _, err := os.Lstat(dir); os.IsNotExist(err) {
 			continue
@@ -3148,14 +3148,14 @@ func (n *Machine) checkGroupCheckout(ctx context.Context, sess *sessionv1.Sessio
 		fps = append(fps, fp)
 	}
 	if !force {
-		entries, err := os.ReadDir(root)
-		if err != nil {
+		stray, changed, err := n.sessions.GroupStray(sess.SessionId, root, mounts)
+		switch {
+		case err != nil:
 			return "", err
-		}
-		for _, e := range entries {
-			if !mounts[e.Name()] {
-				return "", kept(connect.CodeAborted, machinev1.WorkspaceBlock_WORKSPACE_BLOCK_LOCAL_FILES, e.Name(), "%q at the top of the workspace is in no repository; move it before releasing it", e.Name())
-			}
+		case changed:
+			return "", kept(connect.CodeAborted, machinev1.WorkspaceBlock_WORKSPACE_BLOCK_LOCAL_FILES, stray, "%q, this session's copy of the root folder's file, was changed; the change is in no repository", stray)
+		case stray != "":
+			return "", kept(connect.CodeAborted, machinev1.WorkspaceBlock_WORKSPACE_BLOCK_LOCAL_FILES, stray, "%q in the workspace is in no repository; move it before releasing it", stray)
 		}
 	}
 	return strings.Join(fps, ","), nil

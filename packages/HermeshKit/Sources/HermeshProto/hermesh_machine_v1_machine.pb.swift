@@ -1411,9 +1411,11 @@ public nonisolated struct Hermesh_Machine_V1_Project: Sendable {
   public mutating func clearRepoIdentity() {self._repoIdentity = nil}
 
   /// A project group's members (docs/project-groups.md §4.1.2); empty for a
-  /// project. A group has no path and workspace WORKSPACE_WORKTREE: each
-  /// session has its own worktrees; repo is whether every member's folder is
-  /// a repository now (false: a member was moved, §4.11).
+  /// project. A group's path is its root folder, empty without one; its
+  /// workspace is WORKSPACE_WORKTREE: each session has its own worktrees (a
+  /// group with a root folder may also work in it in place, §4.7); repo is
+  /// whether every member's folder is a repository now (false: a member was
+  /// moved, §4.11).
   public var members: [Hermesh_Identity_V1_ProjectGroupMember] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -1705,6 +1707,11 @@ public nonisolated struct Hermesh_Machine_V1_ListReposRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  /// A folder to look in, two levels down, for a project group's members
+  /// ("~/…" or a full path); empty: the home folder (docs/project-groups.md
+  /// §3.2). Machines with "project_group_root".
+  public var under: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4472,18 +4479,29 @@ nonisolated extension Hermesh_Machine_V1_ReleaseWorkspacesResponse: SwiftProtobu
 
 nonisolated extension Hermesh_Machine_V1_ListReposRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ListReposRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}under\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.under) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.under.isEmpty {
+      try visitor.visitSingularStringField(value: self.under, fieldNumber: 1)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Hermesh_Machine_V1_ListReposRequest, rhs: Hermesh_Machine_V1_ListReposRequest) -> Bool {
+    if lhs.under != rhs.under {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

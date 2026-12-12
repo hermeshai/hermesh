@@ -2815,9 +2815,11 @@ type Project struct {
 	// Normalized Git repository identity for cross-environment matching.
 	RepoIdentity *RepoIdentity `protobuf:"bytes,10,opt,name=repo_identity,json=repoIdentity,proto3" json:"repo_identity,omitempty"`
 	// A project group's members (docs/project-groups.md §4.1.2); empty for a
-	// project. A group has no path and workspace WORKSPACE_WORKTREE: each
-	// session has its own worktrees; repo is whether every member's folder is
-	// a repository now (false: a member was moved, §4.11).
+	// project. A group's path is its root folder, empty without one; its
+	// workspace is WORKSPACE_WORKTREE: each session has its own worktrees (a
+	// group with a root folder may also work in it in place, §4.7); repo is
+	// whether every member's folder is a repository now (false: a member was
+	// moved, §4.11).
 	Members       []*v11.ProjectGroupMember `protobuf:"bytes,11,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3720,7 +3722,11 @@ func (x *ReleaseWorkspacesResponse) GetCleanup() *StorageCleanupStatus {
 }
 
 type ListReposRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A folder to look in, two levels down, for a project group's members
+	// ("~/…" or a full path); empty: the home folder (docs/project-groups.md
+	// §3.2). Machines with "project_group_root".
+	Under         string `protobuf:"bytes,1,opt,name=under,proto3" json:"under,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3753,6 +3759,13 @@ func (x *ListReposRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListReposRequest.ProtoReflect.Descriptor instead.
 func (*ListReposRequest) Descriptor() ([]byte, []int) {
 	return file_hermesh_machine_v1_machine_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *ListReposRequest) GetUnder() string {
+	if x != nil {
+		return x.Under
+	}
+	return ""
 }
 
 type ListReposResponse struct {
@@ -5032,8 +5045,9 @@ const file_hermesh_machine_v1_machine_proto_rawDesc = "" +
 	"\x10freed_data_bytes\x18\x02 \x01(\x04R\x0efreedDataBytes\x12\x1d\n" +
 	"\n" +
 	"data_error\x18\x03 \x01(\tR\tdataError\x12B\n" +
-	"\acleanup\x18\x04 \x01(\v2(.hermesh.machine.v1.StorageCleanupStatusR\acleanup\"\x12\n" +
-	"\x10ListReposRequest\"C\n" +
+	"\acleanup\x18\x04 \x01(\v2(.hermesh.machine.v1.StorageCleanupStatusR\acleanup\"(\n" +
+	"\x10ListReposRequest\x12\x14\n" +
+	"\x05under\x18\x01 \x01(\tR\x05under\"C\n" +
 	"\x11ListReposResponse\x12.\n" +
 	"\x05repos\x18\x01 \x03(\v2\x18.hermesh.machine.v1.RepoR\x05repos\"o\n" +
 	"\x04Repo\x12\x12\n" +

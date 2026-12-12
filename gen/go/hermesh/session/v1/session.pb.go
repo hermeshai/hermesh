@@ -7918,8 +7918,12 @@ type StartSessionRequest struct {
 	// How the session relates to parent_session_id: empty, a sub-agent of it; "her", work that Her
 	// sent from that conversation of hers (docs/her-conversations.md), which may be on another machine.
 	ParentRelationship string `protobuf:"bytes,15,opt,name=parent_relationship,json=parentRelationship,proto3" json:"parent_relationship,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// A project group's members this session works in; empty: those not off by
+	// default (docs/project-groups.md §4.3.5). Machines with
+	// "project_group_subset".
+	MemberProjectIds []string `protobuf:"bytes,16,rep,name=member_project_ids,json=memberProjectIds,proto3" json:"member_project_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *StartSessionRequest) Reset() {
@@ -8055,6 +8059,13 @@ func (x *StartSessionRequest) GetParentRelationship() string {
 		return x.ParentRelationship
 	}
 	return ""
+}
+
+func (x *StartSessionRequest) GetMemberProjectIds() []string {
+	if x != nil {
+		return x.MemberProjectIds
+	}
+	return nil
 }
 
 type StartSessionResponse struct {
@@ -9593,8 +9604,12 @@ type UpdateSessionRequest struct {
 	// For in_place sessions, adopt a new tracked branch (e.g. stay on the
 	// working tree's current branch after a failed branch switch).
 	WorkspaceBranch string `protobuf:"bytes,15,opt,name=workspace_branch,json=workspaceBranch,proto3" json:"workspace_branch,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// A project group's session, idle, takes these members of the group too:
+	// a worktree of each on the session's branch (docs/project-groups.md
+	// §4.3.7). Machines with "project_group_subset".
+	AddMemberProjectIds []string `protobuf:"bytes,16,rep,name=add_member_project_ids,json=addMemberProjectIds,proto3" json:"add_member_project_ids,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *UpdateSessionRequest) Reset() {
@@ -9730,6 +9745,13 @@ func (x *UpdateSessionRequest) GetWorkspaceBranch() string {
 		return x.WorkspaceBranch
 	}
 	return ""
+}
+
+func (x *UpdateSessionRequest) GetAddMemberProjectIds() []string {
+	if x != nil {
+		return x.AddMemberProjectIds
+	}
+	return nil
 }
 
 type UpdateSessionResponse struct {
@@ -12506,7 +12528,10 @@ type FileEntry struct {
 	Dir  bool `protobuf:"varint,2,opt,name=dir,proto3" json:"dir,omitempty"`
 	Link bool `protobuf:"varint,3,opt,name=link,proto3" json:"link,omitempty"`
 	// In bytes; 0 for a folder.
-	Size          uint64 `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	Size uint64 `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	// This session's own copy of a file (or folder) in its project group's root folder
+	// (docs/project-groups.md §4.3.2): in no repository, its changes kept nowhere.
+	Copy          bool `protobuf:"varint,5,opt,name=copy,proto3" json:"copy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12567,6 +12592,13 @@ func (x *FileEntry) GetSize() uint64 {
 		return x.Size
 	}
 	return 0
+}
+
+func (x *FileEntry) GetCopy() bool {
+	if x != nil {
+		return x.Copy
+	}
+	return false
 }
 
 type ListFilesResponse struct {
@@ -16056,7 +16088,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1f\n" +
 	"\vinstance_id\x18\x02 \x01(\tR\n" +
 	"instanceId\" \n" +
-	"\x1eRemoveProviderInstanceResponse\"\x90\x06\n" +
+	"\x1eRemoveProviderInstanceResponse\"\xbe\x06\n" +
 	"\x13StartSessionRequest\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
@@ -16076,7 +16108,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x18question_timeout_seconds\x18\f \x01(\rH\x00R\x16questionTimeoutSeconds\x88\x01\x01\x12\"\n" +
 	"\fconversation\x18\r \x01(\tR\fconversation\x12\x16\n" +
 	"\x06locale\x18\x0e \x01(\tR\x06locale\x12/\n" +
-	"\x13parent_relationship\x18\x0f \x01(\tR\x12parentRelationshipB\x1b\n" +
+	"\x13parent_relationship\x18\x0f \x01(\tR\x12parentRelationship\x12,\n" +
+	"\x12member_project_ids\x18\x10 \x03(\tR\x10memberProjectIdsB\x1b\n" +
 	"\x19_question_timeout_seconds\"\xae\x01\n" +
 	"\x14StartSessionResponse\x125\n" +
 	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\x128\n" +
@@ -16220,7 +16253,7 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x13ManageQueueResponse\x125\n" +
 	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\x128\n" +
 	"\vqueued_runs\x18\x02 \x03(\v2\x17.hermesh.session.v1.RunR\n" +
-	"queuedRuns\"\x83\x05\n" +
+	"queuedRuns\"\xb8\x05\n" +
 	"\x14UpdateSessionRequest\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
@@ -16241,7 +16274,8 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\x10regenerate_title\x18\f \x01(\bR\x0fregenerateTitle\x12\x16\n" +
 	"\x06locale\x18\r \x01(\tR\x06locale\x122\n" +
 	"\x15archive_grace_seconds\x18\x0e \x01(\rR\x13archiveGraceSeconds\x12)\n" +
-	"\x10workspace_branch\x18\x0f \x01(\tR\x0fworkspaceBranch\"}\n" +
+	"\x10workspace_branch\x18\x0f \x01(\tR\x0fworkspaceBranch\x123\n" +
+	"\x16add_member_project_ids\x18\x10 \x03(\tR\x13addMemberProjectIds\"}\n" +
 	"\x15UpdateSessionResponse\x125\n" +
 	"\asession\x18\x01 \x01(\v2\x1b.hermesh.session.v1.SessionR\asession\x12-\n" +
 	"\x12transition_applied\x18\x02 \x01(\tR\x11transitionApplied\"\x91\x04\n" +
@@ -16518,12 +16552,13 @@ const file_hermesh_session_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x15\n" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12\x10\n" +
-	"\x03dir\x18\x04 \x01(\tR\x03dir\"Y\n" +
+	"\x03dir\x18\x04 \x01(\tR\x03dir\"m\n" +
 	"\tFileEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\bR\x03dir\x12\x12\n" +
 	"\x04link\x18\x03 \x01(\bR\x04link\x12\x12\n" +
-	"\x04size\x18\x04 \x01(\x04R\x04size\"\xc9\x01\n" +
+	"\x04size\x18\x04 \x01(\x04R\x04size\x12\x12\n" +
+	"\x04copy\x18\x05 \x01(\bR\x04copy\"\xc9\x01\n" +
 	"\x11ListFilesResponse\x12\x10\n" +
 	"\x03dir\x18\x01 \x01(\tR\x03dir\x127\n" +
 	"\aentries\x18\x02 \x03(\v2\x1d.hermesh.session.v1.FileEntryR\aentries\x12\x1c\n" +

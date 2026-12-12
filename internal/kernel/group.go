@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,9 +43,35 @@ func IsGroupSession(sess *sessionv1.Session) bool {
 	return len(sess.GetWorkspaceStrategy().GetMembers()) > 0
 }
 
+// inPlaceGroup: a group session that works in the group's root folder, in its projects' own
+// checkouts (docs/project-groups.md §4.7).
+func inPlaceGroup(sess *sessionv1.Session) bool {
+	return IsGroupSession(sess) && sess.GetWorkspaceStrategy().GetMode() == identityv1.Workspace_WORKSPACE_IN_PLACE
+}
+
+// memberMount is where a member goes in a group session's workspace: its path in the group's
+// root folder; without one, or for a member moved out of it, its folder's name, or its
+// project's when that is taken.
+func memberMount(root, repo, id string, taken map[string]bool) string {
+	mount := ""
+	if root != "" {
+		if rel, err := filepath.Rel(realDir(root), realDir(repo)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			mount = filepath.ToSlash(rel)
+		}
+	}
+	if mount == "" || taken[mount] {
+		mount = filepath.Base(repo)
+	}
+	if taken[mount] {
+		mount = id
+	}
+	taken[mount] = true
+	return mount
+}
+
 // planGroup names a new session's members in a project group and where each goes in its
-// workspace: its folder's name, or its project's when two folders share one.
-func (e *Engine) planGroup(ctx context.Context, groupID string, members []string) ([]*sessionv1.MemberWorktree, string, error) {
+// workspace (memberMount).
+func (e *Engine) planGroup(ctx context.Context, groupID, root string, members []string) ([]*sessionv1.MemberWorktree, string, error) {
 	var out []*sessionv1.MemberWorktree
 	first := ""
 	taken := map[string]bool{}
@@ -56,58 +83,87 @@ func (e *Engine) planGroup(ctx context.Context, groupID string, members []string
 		if first == "" {
 			first = ws.Path
 		}
-		mount := filepath.Base(ws.Path)
-		if taken[mount] {
-			mount = id
-		}
-		taken[mount] = true
-		out = append(out, &sessionv1.MemberWorktree{ProjectId: id, Mount: mount})
+		out = append(out, &sessionv1.MemberWorktree{ProjectId: id, Mount: memberMount(root, ws.Path, id, taken)})
 	}
 	return out, first, nil
 }
 
-// groupWorkspaceDir is where a group session's workspace is: as recorded, else where it is
-// made, on the disk of its first member (vcs.WorktreePathForRepo).
+// groupRoot is the root folder of a group session's project group, "" without one.
+func (e *Engine) groupRoot(sess *sessionv1.Session) string {
+	if ws, err := e.st.Workspace(sess.ProjectId); err == nil {
+		return ws.Path
+	}
+	return ""
+}
+
+// groupWorkspaceDir is where a group session's workspace is: the group's root folder when it
+// works in place; else as recorded, else where it is made, on the disk of the group's root
+// folder or, without one, of its first member (vcs.WorktreePathForRepo).
 func (e *Engine) groupWorkspaceDir(sess *sessionv1.Session) string {
+	if inPlaceGroup(sess) {
+		return e.groupRoot(sess)
+	}
 	if wt := sess.GetWorkspaceStrategy().GetWorktreePath(); wt != "" {
 		return wt
 	}
-	first := ""
-	if ms := sess.GetWorkspaceStrategy().GetMembers(); len(ms) > 0 {
+	anchor := e.groupRoot(sess)
+	if ms := sess.GetWorkspaceStrategy().GetMembers(); anchor == "" && len(ms) > 0 {
 		if ws, err := e.st.Workspace(ms[0].ProjectId); err == nil {
-			first = ws.Path
+			anchor = ws.Path
 		}
 	}
-	return e.vcs.WorktreePathForRepo(first, sess.SessionId)
+	return e.vcs.WorktreePathForRepo(anchor, sess.SessionId)
 }
 
-// GroupMembers is a group session's members, each with its repository and its worktree.
+// GroupMembers is a group session's members, each with its repository and its worktree; in
+// place, its worktree is its repository's own checkout.
 func (e *Engine) GroupMembers(sess *sessionv1.Session) ([]GroupMember, error) {
 	root := e.groupWorkspaceDir(sess)
+	inPlace := inPlaceGroup(sess)
 	var out []GroupMember
 	for _, m := range sess.GetWorkspaceStrategy().GetMembers() {
 		ws, err := e.st.Workspace(m.ProjectId)
 		if err != nil {
 			return nil, fmt.Errorf("project %q of this session's project group is no longer on this machine", m.ProjectId)
 		}
+		dir := filepath.Join(root, filepath.FromSlash(m.Mount))
+		if inPlace {
+			dir = ws.Path
+		}
 		out = append(out, GroupMember{
-			ProjectID: m.ProjectId, Repo: ws.Path, Mount: m.Mount,
-			Dir:     filepath.Join(root, filepath.FromSlash(m.Mount)),
+			ProjectID: m.ProjectId, Repo: ws.Path, Mount: m.Mount, Dir: dir,
 			BaseRef: m.BaseRef, BaseFellBack: m.BaseFellBack,
 		})
 	}
 	return out, nil
 }
 
-// groupStrategy sets a new group session's strategy: worktrees, all its members (P1), its
-// branch named; the base ref is what was asked, each member's own default when empty.
-func (e *Engine) groupStrategy(ctx context.Context, projectID string, ws store.WorkspaceRow, req *sessionv1.WorkspaceStrategy) (*sessionv1.WorkspaceStrategy, string, error) {
-	if req.GetMode() == identityv1.Workspace_WORKSPACE_IN_PLACE {
-		return nil, "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project %q is a project group: its sessions work in worktrees of its projects; start it with workspace worktree, or in one of its projects in place", projectID))
-	}
-	members, first, err := e.planGroup(ctx, projectID, ws.Members)
+// groupStrategy sets a new group session's strategy: its members (those asked for, else the
+// group's not off by default), in worktrees on one branch, named here, from the base ref
+// asked for, each member's own default when empty; or in place in the group's root folder.
+func (e *Engine) groupStrategy(ctx context.Context, projectID string, ws store.WorkspaceRow, req *sessionv1.WorkspaceStrategy, want []string) (*sessionv1.WorkspaceStrategy, string, error) {
+	ids, err := groupMembersAsked(projectID, ws, want)
 	if err != nil {
 		return nil, "", err
+	}
+	inPlace := req.GetMode() == identityv1.Workspace_WORKSPACE_IN_PLACE
+	if inPlace {
+		switch {
+		case ws.Path == "":
+			return nil, "", connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project group %q has no root folder, so its sessions work in worktrees of its projects; start it with workspace worktree, or in one of its projects in place", projectID))
+		case req.GetBaseRef() != "" || req.GetBranch() != "":
+			return nil, "", connect.NewError(connect.CodeInvalidArgument, errors.New("an in-place session of a project group works on each project's own branch: it takes no base_ref or branch"))
+		}
+	}
+	members, first, err := e.planGroup(ctx, projectID, ws.Path, ids)
+	if err != nil {
+		return nil, "", err
+	}
+	if inPlace {
+		return &sessionv1.WorkspaceStrategy{Mode: identityv1.Workspace_WORKSPACE_IN_PLACE, Members: members}, ws.Path, nil
+	}
+	if ws.Path != "" {
+		first = ws.Path
 	}
 	s := &sessionv1.WorkspaceStrategy{
 		Mode:       identityv1.Workspace_WORKSPACE_WORKTREE,
@@ -117,6 +173,35 @@ func (e *Engine) groupStrategy(ctx context.Context, projectID string, ws store.W
 		Members:    members,
 	}
 	return s, first, nil
+}
+
+// groupMembersAsked is which of a group's projects a new session takes: those asked for, in
+// the group's order, else those not off by default (docs/project-groups.md §4.3.5).
+func groupMembersAsked(projectID string, ws store.WorkspaceRow, want []string) ([]string, error) {
+	if len(want) == 0 {
+		var ids []string
+		for _, m := range ws.Members {
+			if !slices.Contains(ws.MembersOff, m) {
+				ids = append(ids, m)
+			}
+		}
+		if len(ids) == 0 {
+			ids = ws.Members
+		}
+		return ids, nil
+	}
+	for _, id := range want {
+		if !slices.Contains(ws.Members, id) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project %q is not in the project group %q (its projects: %s)", id, projectID, strings.Join(ws.Members, ", ")))
+		}
+	}
+	var ids []string
+	for _, m := range ws.Members {
+		if slices.Contains(want, m) {
+			ids = append(ids, m)
+		}
+	}
+	return ids, nil
 }
 
 // groupBase is where a member's worktree starts: the session's base ref when the member has
@@ -142,9 +227,18 @@ func (e *Engine) groupBase(ctx context.Context, strat *sessionv1.WorkspaceStrate
 			return base, false, nil
 		}
 	}
+	// Its own default: the project's base ref, HEAD being the branch checked out now (as for a
+	// project's own session), named so that the session says where it started.
 	def := cmp.Or(memberDefault, "HEAD")
+	if def == "HEAD" {
+		def = cmp.Or(vcs.CurrentBranch(ctx, m.Repo), "HEAD")
+	}
 	if base, ok := resolve(def); ok {
 		return base, strat.GetBaseRef() != "", nil
+	}
+	// A branch of its own only, not on the remote: from where it is here.
+	if strat.GetFromRemote() && vcs.IsCommit(ctx, m.Repo, def) {
+		return def, strat.GetBaseRef() != "", nil
 	}
 	return "", false, runtime.Fail(sessionv1.FailureKind_FAILURE_KIND_BASE_REF_UNAVAILABLE,
 		fmt.Sprintf("Cannot create the worktree of %q: neither %q nor its own base ref %q resolves to a commit in %q.", m.ProjectID, strat.GetBaseRef(), def, m.Repo))
@@ -160,8 +254,21 @@ func (e *Engine) prepareGroup(ctx context.Context, sess *sessionv1.Session, step
 		return fail(err)
 	}
 	root := e.groupWorkspaceDir(sess)
+	if inPlaceGroup(sess) {
+		// In the root folder, each project on its own branch as it is (§4.7).
+		step.Action, step.Path = sessionv1.WorkspaceAction_WORKSPACE_ACTION_KEEP, root
+		for _, m := range members {
+			step.Members = append(step.Members, &sessionv1.MemberWorktree{ProjectId: m.ProjectID, Mount: m.Mount, BaseRef: vcs.CurrentBranch(ctx, m.Repo)})
+		}
+		if st, err := os.Stat(root); err != nil || !st.IsDir() {
+			return fail(fmt.Errorf("the project group's root folder %s is not there", root))
+		}
+		put("completed")
+		return root, false, nil
+	}
 	branch := cmp.Or(strat.GetBranch(), "hermesh/"+sess.SessionId)
-	step.Action, step.Branch, step.Path = sessionv1.WorkspaceAction_WORKSPACE_ACTION_CREATE, branch, root
+	// The base asked for, which members without it don't start from (their own BaseRef says where they do).
+	step.Action, step.Branch, step.Path, step.BaseRef = sessionv1.WorkspaceAction_WORKSPACE_ACTION_CREATE, branch, root, strat.GetBaseRef()
 	put("running")
 
 	plan := make([]*sessionv1.MemberWorktree, len(members))
@@ -199,13 +306,37 @@ func (e *Engine) prepareGroup(ctx context.Context, sess *sessionv1.Session, step
 					_ = e.vcs.DeleteBranch(bg, d.m.Repo, branch)
 				}
 			}
-			_ = os.Remove(root) // only when nothing else is in it
+			_ = os.RemoveAll(root) // made here: what is left are copies and folders
 			return fail(fmt.Errorf("%s: %w", m.ProjectID, err))
 		}
 		done = append(done, made{m, !hadBranch})
 	}
+	if err := e.copyGroupLooseFiles(sess, root); err != nil {
+		e.log.Warn("copy the root folder's files", "session", sess.SessionId, "err", err)
+	}
 	put("completed")
 	return root, true, nil
+}
+
+// copyGroupLooseFiles copies the group's root folder's loose files into the session's
+// workspace at ws, when the group has a root folder.
+func (e *Engine) copyGroupLooseFiles(sess *sessionv1.Session, ws string) error {
+	gw, err := e.st.Workspace(sess.ProjectId)
+	if err != nil || gw.Path == "" {
+		return nil
+	}
+	var mounts []string
+	for _, m := range sess.GetWorkspaceStrategy().GetMembers() {
+		mounts = append(mounts, m.Mount)
+	}
+	all := slices.Clone(mounts)
+	taken := map[string]bool{}
+	for _, id := range gw.Members {
+		if mw, err := e.st.Workspace(id); err == nil {
+			all = append(all, memberMount(gw.Path, mw.Path, id, taken))
+		}
+	}
+	return e.copyLooseFiles(sess.SessionId, gw.Path, ws, mounts, all)
 }
 
 // recordGroupWorkspace writes down a group session's workspace, branch and members.
@@ -243,6 +374,11 @@ func (e *Engine) restoreGroup(ctx context.Context, sess *sessionv1.Session) (str
 		return "", runtime.Fail(sessionv1.FailureKind_FAILURE_KIND_WORKSPACE, err.Error())
 	}
 	root := e.groupWorkspaceDir(sess)
+	if inPlaceGroup(sess) {
+		return root, nil
+	}
+	_, statErr := os.Stat(root)
+	gone := os.IsNotExist(statErr)
 	branch := cmp.Or(sess.GetWorkspaceStrategy().GetBranch(), "hermesh/"+sess.SessionId)
 	var latest *sessionv1.Checkpoint
 	if ckpts, cErr := e.st.Checkpoints(sess.SessionId); cErr == nil && len(ckpts) > 0 {
@@ -261,6 +397,11 @@ func (e *Engine) restoreGroup(ctx context.Context, sess *sessionv1.Session) (str
 			}
 		}
 	}
+	if gone {
+		if err := e.copyGroupLooseFiles(sess, root); err != nil {
+			e.log.Warn("copy the root folder's files", "session", sess.SessionId, "err", err)
+		}
+	}
 	if sess.GetWorkspaceStrategy().GetWorktreePath() == "" {
 		_ = e.recordGroupWorkspace(sess.SessionId, root, branch, sess.GetWorkspaceStrategy().GetMembers())
 	}
@@ -277,9 +418,12 @@ func MemberCheckpointOf(cp *sessionv1.Checkpoint, projectID string) *sessionv1.M
 	return nil
 }
 
-// RemoveGroupWorkspace removes a group session's worktrees, then its folder when nothing else
-// is left in it; the branches stay.
+// RemoveGroupWorkspace removes a group session's worktrees, then its folder with the copies in
+// it once they are all gone; the branches stay. In place there is nothing of its own.
 func (e *Engine) RemoveGroupWorkspace(ctx context.Context, sess *sessionv1.Session) error {
+	if inPlaceGroup(sess) {
+		return nil
+	}
 	members, err := e.GroupMembers(sess)
 	var errs []error
 	if err != nil {
@@ -290,11 +434,10 @@ func (e *Engine) RemoveGroupWorkspace(ctx context.Context, sess *sessionv1.Sessi
 			errs = append(errs, fmt.Errorf("%s: %w", m.ProjectID, err))
 		}
 	}
-	root := e.groupWorkspaceDir(sess)
-	if err := os.Remove(root); err != nil && !os.IsNotExist(err) {
-		errs = append(errs, err)
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
-	return errors.Join(errs...)
+	return os.RemoveAll(e.groupWorkspaceDir(sess))
 }
 
 // instructionFiles are the files at a repository's top level that tell agents how to work
@@ -314,11 +457,20 @@ func (e *Engine) groupLayoutNote(sessionID string) string {
 		return ""
 	}
 	branch := cmp.Or(sess.GetWorkspaceStrategy().GetBranch(), "hermesh/"+sessionID)
+	root := e.groupRoot(sess)
+	inPlace := inPlaceGroup(sess)
 	var b strings.Builder
-	fmt.Fprintf(&b, "This session works in the project group %q: the working folder holds a Git worktree of each of its repositories, side by side, all on the branch %s.\n", sess.ProjectId, branch)
+	switch {
+	case inPlace:
+		fmt.Fprintf(&b, "This session works in place in the root folder of the project group %q: each of these folders is one of its repositories, in its own checkout, on its own branch.\n", sess.ProjectId)
+	case root != "":
+		fmt.Fprintf(&b, "This session works in the project group %q: the working folder holds a Git worktree of each of its repositories, laid out as in the group's root folder, all on the branch %s.\n", sess.ProjectId, branch)
+	default:
+		fmt.Fprintf(&b, "This session works in the project group %q: the working folder holds a Git worktree of each of its repositories, side by side, all on the branch %s.\n", sess.ProjectId, branch)
+	}
 	for _, m := range members {
 		fmt.Fprintf(&b, "- %s/ is the project %s", m.Mount, m.ProjectID)
-		if m.BaseRef != "" {
+		if !inPlace && m.BaseRef != "" {
 			fmt.Fprintf(&b, ", started from %s", m.BaseRef)
 		}
 		var files []string
@@ -332,8 +484,15 @@ func (e *Engine) groupLayoutNote(sessionID string) string {
 		}
 		b.WriteString(".\n")
 	}
-	b.WriteString("Each of these folders is its own Git repository: commit, push and open pull requests in each one separately, from inside it. " +
-		"The working folder itself is not a repository: do not run git init there. Files at its top level belong to no repository and are not kept; put what you deliver in one of the repositories.")
+	b.WriteString("Each of these folders is its own Git repository: commit, push and open pull requests in each one separately, from inside it. ")
+	switch {
+	case inPlace:
+		b.WriteString("The working folder itself is not a repository: do not run git init there; put what you deliver in one of the repositories.")
+	case root != "":
+		b.WriteString("The working folder itself is not a repository: do not run git init there. The other files in it are this session's own copies of the root folder's files: change them if a build needs it, but the changes stay in this session; files made outside the repositories belong to none and are not kept, so put what you deliver in one of the repositories.")
+	default:
+		b.WriteString("The working folder itself is not a repository: do not run git init there. Files at its top level belong to no repository and are not kept; put what you deliver in one of the repositories.")
+	}
 	return b.String()
 }
 
@@ -513,7 +672,7 @@ func (e *Engine) restoreGroupCheckpoint(ctx context.Context, sess *sessionv1.Ses
 		if mc.GetGitTreeOid() == "" {
 			continue
 		}
-		if mc.HeadOid != "" {
+		if mc.HeadOid != "" && !inPlaceGroup(sess) {
 			_ = e.vcs.ResetWorktreeHeadIfUnpushed(ctx, m.Dir, branch, mc.HeadOid)
 		}
 		if err := e.vcs.RestoreTree(ctx, m.Dir, mc.GitTreeOid); err != nil {
@@ -545,8 +704,18 @@ func (e *Engine) groupGitStatus(ctx context.Context, sess *sessionv1.Session, ba
 		first = ckpts[0]
 	}
 	branch := cmp.Or(sess.GetWorkspaceStrategy().GetBranch(), sess.Branch)
+	inPlace := inPlaceGroup(sess)
 	out := &sessionv1.GitStatus{State: sessionv1.GitState_GIT_STATE_CLEAN, Branch: branch}
-	for _, m := range members {
+	for i, m := range members {
+		if inPlace {
+			// Each project on its own branch; the roll-up names one only when they share it.
+			branch = vcs.CurrentBranch(ctx, m.Repo)
+			if i == 0 {
+				out.Branch = branch
+			} else if out.Branch != branch {
+				out.Branch = ""
+			}
+		}
 		bc := MemberCheckpointOf(first, m.ProjectID)
 		dirty := map[string]bool{}
 		for _, f := range first.GetFiles() {
@@ -680,4 +849,199 @@ func rollUpGroup(gs *sessionv1.GitStatus) {
 		p := withPR[0]
 		gs.PrUrl, gs.PrNumber, gs.PrState, gs.PrTitle, gs.RepoUrl = p.PrUrl, p.PrNumber, p.PrState, p.PrTitle, p.RepoUrl
 	}
+}
+
+// addGroupMembers adds projects of its group to an idle group session (docs/project-groups.md
+// §4.3.7): each one's worktree on the session's branch, from where the others started, its
+// baseline in the session's first checkpoint, and the agent told of the new layout at the next
+// turn. One at a time: a failure undoes only that one. Before the first turn they are only
+// written down; in place they work in their own checkouts.
+func (e *Engine) addGroupMembers(ctx context.Context, sess *sessionv1.Session, ids []string) error {
+	if !IsGroupSession(sess) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("add_member_project_ids is for a project group's session"))
+	}
+	switch sess.GetStatus() {
+	case sessionv1.SessionStatus_SESSION_STATUS_QUEUED, sessionv1.SessionStatus_SESSION_STATUS_PREPARING,
+		sessionv1.SessionStatus_SESSION_STATUS_RUNNING, sessionv1.SessionStatus_SESSION_STATUS_WAITING_INPUT:
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("projects are added to a session while it is idle: wait for its turn to end, or stop it"))
+	}
+	if sess.ActiveRunId != "" {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("projects are added to a session while it is idle: wait for its turn to end, or stop it"))
+	}
+	gw, err := e.st.Workspace(sess.ProjectId)
+	if err != nil {
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the project group %q is no longer on this machine", sess.ProjectId))
+	}
+	strat := sess.GetWorkspaceStrategy()
+	taken := map[string]bool{}
+	have := map[string]bool{}
+	for _, m := range strat.GetMembers() {
+		taken[m.Mount], have[m.ProjectId] = true, true
+	}
+	var add []string
+	for _, id := range ids {
+		if !slices.Contains(gw.Members, id) {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project %q is not in the project group %q (its projects: %s)", id, sess.ProjectId, strings.Join(gw.Members, ", ")))
+		}
+		if !have[id] && !slices.Contains(add, id) {
+			add = append(add, id)
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	inPlace := inPlaceGroup(sess)
+	started := inPlace || strat.GetWorktreePath() != ""
+	root := e.groupWorkspaceDir(sess)
+	if started && !inPlace {
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			if _, err := e.restoreGroup(ctx, sess); err != nil {
+				return connect.NewError(connect.CodeFailedPrecondition, err)
+			}
+		}
+	}
+	branch := cmp.Or(strat.GetBranch(), "hermesh/"+sess.SessionId)
+	for _, id := range add {
+		mw, err := e.st.Workspace(id)
+		if err != nil || !vcs.IsGitRepo(ctx, mw.Path) {
+			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("project %q of the project group %q is not a Git repository on this machine now", id, sess.ProjectId))
+		}
+		m := GroupMember{ProjectID: id, Repo: mw.Path, Mount: memberMount(gw.Path, mw.Path, id, taken)}
+		m.Dir = filepath.Join(root, filepath.FromSlash(m.Mount))
+		if inPlace {
+			m.Dir = mw.Path
+		}
+		mt := &sessionv1.MemberWorktree{ProjectId: id, Mount: m.Mount}
+		var cp *sessionv1.Checkpoint
+		undo := func() {}
+		switch {
+		case inPlace:
+			cp, err = e.vcs.CaptureCheckpoint(ctx, m.Dir, newID("ckpt"), sess.SessionId, "", 0, "")
+		case started:
+			base, fell, bErr := e.groupBase(ctx, strat, m, mw.DefaultBaseRef)
+			if bErr != nil {
+				return bErr
+			}
+			mt.BaseRef, mt.BaseFellBack = base, fell
+			hadBranch := vcs.HasLocalBranch(ctx, m.Repo, branch)
+			if _, _, _, err := e.vcs.PrepareWorktreeAt(ctx, m.Repo, m.Dir, sess.SessionId, base, branch); err != nil {
+				return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s: %w", id, err))
+			}
+			undo = func() {
+				bg := context.WithoutCancel(ctx)
+				_ = e.vcs.RemoveWorktree(bg, m.Repo, m.Dir)
+				if !hadBranch {
+					_ = e.vcs.DeleteBranch(bg, m.Repo, branch)
+				}
+			}
+			cp, err = e.vcs.CaptureNewWorktreeCheckpoint(ctx, m.Dir, newID("ckpt"), sess.SessionId)
+		}
+		if err != nil {
+			undo()
+			return connect.NewError(connect.CodeInternal, fmt.Errorf("%s: %w", id, err))
+		}
+		var first *sessionv1.Checkpoint
+		if ckpts, _ := e.st.Checkpoints(sess.SessionId); len(ckpts) > 0 && ckpts[0].RunOrdinal == 0 {
+			first = ckpts[0]
+		}
+		_, err = e.st.Mutate(func(tx *store.Tx) error {
+			sNow, err := tx.GetSession(sess.SessionId)
+			if err != nil {
+				return err
+			}
+			sNow.WorkspaceStrategy.Members = append(sNow.WorkspaceStrategy.Members, mt)
+			if err := putSessionSynced(tx, sNow); err != nil {
+				return err
+			}
+			if cp != nil && first != nil {
+				first.Members = append(first.Members, &sessionv1.MemberCheckpoint{ProjectId: id, GitTreeOid: cp.GitTreeOid, HeadOid: cp.HeadOid})
+				first.Files = append(first.Files, inMount(cp.Files, m)...)
+				return tx.PutCheckpoint(first)
+			}
+			return nil
+		})
+		if err != nil {
+			undo()
+			return err
+		}
+		if sNow, err := e.st.Session(sess.SessionId); err == nil {
+			sess = sNow
+		}
+	}
+	if started && !inPlace {
+		if err := e.copyGroupLooseFiles(sess, root); err != nil {
+			e.log.Warn("copy the root folder's files", "session", sess.SessionId, "err", err)
+		}
+	}
+	// A running agent read the layout when it started: it hears of the new one with its next turn.
+	if psID := sess.ActiveProviderSessionId; psID != "" {
+		note := e.groupLayoutNote(sess.SessionId)
+		_, _ = e.st.Mutate(func(tx *store.Tx) error {
+			ps, err := tx.GetProviderSession(psID)
+			if err != nil {
+				return err
+			}
+			ps.PostRewindNotice = strings.TrimSpace(ps.PostRewindNotice + "\n\n[Hermesh] Note: projects were added to this session. " + note)
+			return tx.PutProviderSession(ps)
+		})
+	}
+	return nil
+}
+
+// forkGroup makes the workspace of a fork of a group session: the same members, each a
+// worktree on the fork's own branch, started from the source's branch, with its files in cp;
+// the root folder's files copied again. In place, the fork works in the root folder too.
+func (e *Engine) forkGroup(ctx context.Context, src *sessionv1.Session, sessionID string, cp *sessionv1.Checkpoint) (*sessionv1.WorkspaceStrategy, error) {
+	ss := src.GetWorkspaceStrategy()
+	members := cloneMembers(ss.GetMembers())
+	if inPlaceGroup(src) {
+		for _, m := range members {
+			m.BaseRef, m.BaseFellBack = "", false
+		}
+		return &sessionv1.WorkspaceStrategy{Mode: identityv1.Workspace_WORKSPACE_IN_PLACE, Members: members}, nil
+	}
+	fork := &sessionv1.Session{SessionId: sessionID, ProjectId: src.ProjectId, WorkspaceStrategy: &sessionv1.WorkspaceStrategy{Mode: identityv1.Workspace_WORKSPACE_WORKTREE, Members: members}}
+	gms, err := e.GroupMembers(fork)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	root := e.groupWorkspaceDir(fork)
+	branch := "hermesh/" + sessionID
+	from := cmp.Or(ss.GetBranch(), "hermesh/"+src.SessionId)
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, err
+	}
+	var done []GroupMember
+	undo := func() {
+		bg := context.WithoutCancel(ctx)
+		for _, d := range done {
+			_ = e.vcs.RemoveWorktree(bg, d.Repo, d.Dir)
+			_ = e.vcs.DeleteBranch(bg, d.Repo, branch)
+		}
+		_ = os.RemoveAll(root)
+	}
+	for i, m := range gms {
+		base := from
+		if !vcs.HasLocalBranch(ctx, m.Repo, from) {
+			// The source never made its worktree of it: where it would have started.
+			base = cmp.Or(members[i].BaseRef, "HEAD")
+		}
+		if _, _, _, err := e.vcs.PrepareWorktreeAt(ctx, m.Repo, m.Dir, sessionID, base, branch); err != nil {
+			undo()
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s: %w", m.ProjectID, err))
+		}
+		done = append(done, m)
+		members[i].BaseRef, members[i].BaseFellBack = base, false
+		if tree := MemberCheckpointOf(cp, m.ProjectID).GetGitTreeOid(); tree != "" {
+			if err := e.vcs.RestoreTree(ctx, m.Dir, tree); err != nil {
+				undo()
+				return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("restore %s's files: %w", m.ProjectID, err))
+			}
+		}
+	}
+	fork.WorkspaceStrategy.WorktreePath, fork.WorkspaceStrategy.Branch = root, branch
+	if err := e.copyGroupLooseFiles(fork, root); err != nil {
+		e.log.Warn("copy the root folder's files", "session", sessionID, "err", err)
+	}
+	return fork.WorkspaceStrategy, nil
 }

@@ -739,15 +739,18 @@ func (e *Engine) SyncWorkspace(projectID, path, defaultBaseRef string, mode iden
 	return err
 }
 
-// SyncGroup keeps a project group's workspace row synchronized with the machine's: no
-// folder of its own, a worktree of each member per session (docs/project-groups.md).
-func (e *Engine) SyncGroup(projectID, description string, members []string) error {
+// SyncGroup keeps a project group's workspace row synchronized with the machine's: its root
+// folder (empty without one), a worktree of each member per session, and the members new
+// sessions leave out unless asked for (docs/project-groups.md).
+func (e *Engine) SyncGroup(projectID, root, description string, members, off []string) error {
 	_, err := e.st.Mutate(func(tx *store.Tx) error {
 		return tx.PutWorkspace(store.WorkspaceRow{
 			ProjectID:     projectID,
+			Path:          root,
 			WorkspaceMode: int32(identityv1.Workspace_WORKSPACE_WORKTREE),
 			Description:   description,
 			Members:       members,
+			MembersOff:    off,
 		})
 	})
 	return err
@@ -2764,14 +2767,17 @@ func (e *Engine) StartSession(ctx context.Context, p *Principal, req *sessionv1.
 	if err := checkProviderInteractionMode(instCfg, req.InteractionMode); err != nil {
 		return nil, err
 	}
-	// A project group has no folder of its own: its sessions take a worktree of each member
-	// (docs/project-groups.md §4.3). Members a request names are not taken from it.
+	// A project group's sessions take a worktree of each member they work in, or work in the
+	// group's root folder in place (docs/project-groups.md §4.3, §4.7). Members a request's
+	// strategy names are not taken from it: member_project_ids says which.
 	var groupWS *sessionv1.WorkspaceStrategy
 	selDir := ws.Path
 	if len(ws.Members) > 0 {
-		if groupWS, selDir, err = e.groupStrategy(ctx, projectID, ws, req.Workspace); err != nil {
+		if groupWS, selDir, err = e.groupStrategy(ctx, projectID, ws, req.Workspace, req.MemberProjectIds); err != nil {
 			return nil, err
 		}
+	} else if len(req.MemberProjectIds) > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("project %q is not a project group: member_project_ids is for a group's session", projectID))
 	}
 	if sel, err = e.completeSelection(ctx, instCfg, selDir, sel); err != nil {
 		return nil, err
@@ -9750,6 +9756,14 @@ func (e *Engine) UpdateSession(ctx context.Context, p *Principal, req *sessionv1
 	if err := e.migrationFrozen(sess.SessionId); err != nil {
 		return nil, err
 	}
+	if len(req.AddMemberProjectIds) > 0 {
+		if err := e.addGroupMembers(ctx, sess, req.AddMemberProjectIds); err != nil {
+			return nil, err
+		}
+		if sess, err = e.st.Session(req.SessionId); err != nil {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("session not found"))
+		}
+	}
 
 	nextSel := proto.Clone(sess.ModelSelection).(*sessionv1.ModelSelection)
 	if req.ModelSelection != nil && req.ModelSelection.InstanceId != "" {
@@ -11116,12 +11130,15 @@ func (e *Engine) ForkSession(ctx context.Context, p *Principal, req *sessionv1.F
 		}
 	}
 
-	if IsGroupSession(srcProj.Session) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a project group's session cannot be forked yet; start a new session in the group"))
-	}
 	newSessionID := e.newSessionID()
 	wsStrategy := proto.Clone(req.Workspace).(*sessionv1.WorkspaceStrategy)
-	if wsStrategy == nil {
+	if IsGroupSession(srcProj.Session) {
+		gs, err := e.forkGroup(ctx, srcProj.Session, newSessionID, forkCheckpoint(srcProj.Checkpoints, includedRuns, upTo))
+		if err != nil {
+			return nil, err
+		}
+		wsStrategy = gs
+	} else if wsStrategy == nil {
 		wsStrategy = &sessionv1.WorkspaceStrategy{
 			Mode:    srcProj.Session.GetWorkspaceStrategy().GetMode(),
 			BaseRef: srcProj.Session.GetWorkspaceStrategy().GetBranch(),
@@ -11131,7 +11148,7 @@ func (e *Engine) ForkSession(ctx context.Context, p *Principal, req *sessionv1.F
 	if err != nil {
 		return nil, err
 	}
-	if wsStrategy.Mode == identityv1.Workspace_WORKSPACE_WORKTREE {
+	if wsStrategy.Mode == identityv1.Workspace_WORKSPACE_WORKTREE && !IsGroupSession(srcProj.Session) {
 		baseRef := wsStrategy.BaseRef
 		if baseRef == "" {
 			baseRef = ws.DefaultBaseRef
@@ -11839,8 +11856,63 @@ func (e *Engine) notifyInPlaceLocked() {
 	e.inPlaceNotify = make(chan struct{})
 }
 
-func (e *Engine) busyInPlaceSession(projectID, except string) *sessionv1.Session {
+// sessionsInPlaceOf are the sessions of projectID, and the in-place sessions of the project
+// groups it is in, which work in its folder too (docs/project-groups.md §4.7).
+func (e *Engine) sessionsInPlaceOf(projectID string) ([]*sessionv1.Session, error) {
 	sessions, err := e.st.ListSessions(projectID, false, 0)
+	if err != nil {
+		return nil, err
+	}
+	wss, _ := e.st.Workspaces()
+	for _, w := range wss {
+		if !slices.Contains(w.Members, projectID) {
+			continue
+		}
+		gs, err := e.st.ListSessions(w.ProjectID, false, 0)
+		if err != nil {
+			continue
+		}
+		for _, s := range gs {
+			if inPlaceGroup(s) && slices.ContainsFunc(s.GetWorkspaceStrategy().GetMembers(), func(m *sessionv1.MemberWorktree) bool { return m.ProjectId == projectID }) {
+				sessions = append(sessions, s)
+			}
+		}
+	}
+	return sessions, nil
+}
+
+// ActiveInPlaceMembers counts, for each project, the active in-place sessions of project
+// groups it is in: they work in its own checkout, so they count as its too (§4.8.3).
+// groupActive is the active sessions of each project, so groups with none are not looked at.
+func (e *Engine) ActiveInPlaceMembers(groupActive map[string]uint32) map[string]uint32 {
+	out := map[string]uint32{}
+	wss, _ := e.st.Workspaces()
+	for _, w := range wss {
+		if len(w.Members) == 0 || w.Path == "" || groupActive[w.ProjectID] == 0 {
+			continue
+		}
+		gs, err := e.st.ListSessions(w.ProjectID, false, 0)
+		if err != nil {
+			continue
+		}
+		for _, s := range gs {
+			if !inPlaceGroup(s) {
+				continue
+			}
+			switch s.GetStatus() {
+			case sessionv1.SessionStatus_SESSION_STATUS_QUEUED, sessionv1.SessionStatus_SESSION_STATUS_PREPARING,
+				sessionv1.SessionStatus_SESSION_STATUS_RUNNING, sessionv1.SessionStatus_SESSION_STATUS_WAITING_INPUT:
+				for _, m := range s.GetWorkspaceStrategy().GetMembers() {
+					out[m.ProjectId]++
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (e *Engine) busyInPlaceSession(projectID, except string) *sessionv1.Session {
+	sessions, err := e.sessionsInPlaceOf(projectID)
 	if err != nil {
 		return &sessionv1.Session{}
 	}
@@ -11864,7 +11936,7 @@ func (e *Engine) busyInPlaceSession(projectID, except string) *sessionv1.Session
 }
 
 func (e *Engine) blockingInPlaceForSwitchLocked(projectID, except string, myTicket uint64) (blocker *sessionv1.Session, waitingInput bool) {
-	sessions, err := e.st.ListSessions(projectID, false, 0)
+	sessions, err := e.sessionsInPlaceOf(projectID)
 	if err != nil {
 		return &sessionv1.Session{}, false
 	}

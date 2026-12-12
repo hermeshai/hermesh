@@ -4317,6 +4317,14 @@ public nonisolated struct Hermesh_Session_V1_StartSessionRequest: @unchecked Sen
     set {_uniqueStorage()._parentRelationship = newValue}
   }
 
+  /// A project group's members this session works in; empty: those not off by
+  /// default (docs/project-groups.md §4.3.5). Machines with
+  /// "project_group_subset".
+  public var memberProjectIds: [String] {
+    get {_storage._memberProjectIds}
+    set {_uniqueStorage()._memberProjectIds = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4968,6 +4976,14 @@ public nonisolated struct Hermesh_Session_V1_UpdateSessionRequest: @unchecked Se
   public var workspaceBranch: String {
     get {_storage._workspaceBranch}
     set {_uniqueStorage()._workspaceBranch = newValue}
+  }
+
+  /// A project group's session, idle, takes these members of the group too:
+  /// a worktree of each on the session's branch (docs/project-groups.md
+  /// §4.3.7). Machines with "project_group_subset".
+  public var addMemberProjectIds: [String] {
+    get {_storage._addMemberProjectIds}
+    set {_uniqueStorage()._addMemberProjectIds = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5909,6 +5925,10 @@ public nonisolated struct Hermesh_Session_V1_FileEntry: Sendable {
 
   /// In bytes; 0 for a folder.
   public var size: UInt64 = 0
+
+  /// This session's own copy of a file (or folder) in its project group's root folder
+  /// (docs/project-groups.md §4.3.2): in no repository, its changes kept nowhere.
+  public var copy: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -11720,7 +11740,7 @@ nonisolated extension Hermesh_Session_V1_RemoveProviderInstanceResponse: SwiftPr
 
 nonisolated extension Hermesh_Session_V1_StartSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".StartSessionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}command_id\0\u{3}machine_id\0\u{3}project_id\0\u{1}title\0\u{3}model_selection\0\u{3}runtime_mode\0\u{3}interaction_mode\0\u{1}workspace\0\u{3}initial_prompt\0\u{1}attachments\0\u{3}parent_session_id\0\u{3}question_timeout_seconds\0\u{1}conversation\0\u{1}locale\0\u{3}parent_relationship\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}command_id\0\u{3}machine_id\0\u{3}project_id\0\u{1}title\0\u{3}model_selection\0\u{3}runtime_mode\0\u{3}interaction_mode\0\u{1}workspace\0\u{3}initial_prompt\0\u{1}attachments\0\u{3}parent_session_id\0\u{3}question_timeout_seconds\0\u{1}conversation\0\u{1}locale\0\u{3}parent_relationship\0\u{3}member_project_ids\0")
 
   fileprivate class _StorageClass {
     var _commandID: String = String()
@@ -11738,6 +11758,7 @@ nonisolated extension Hermesh_Session_V1_StartSessionRequest: SwiftProtobuf.Mess
     var _conversation: String = String()
     var _locale: String = String()
     var _parentRelationship: String = String()
+    var _memberProjectIds: [String] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -11763,6 +11784,7 @@ nonisolated extension Hermesh_Session_V1_StartSessionRequest: SwiftProtobuf.Mess
       _conversation = source._conversation
       _locale = source._locale
       _parentRelationship = source._parentRelationship
+      _memberProjectIds = source._memberProjectIds
     }
   }
 
@@ -11796,6 +11818,7 @@ nonisolated extension Hermesh_Session_V1_StartSessionRequest: SwiftProtobuf.Mess
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._conversation) }()
         case 14: try { try decoder.decodeSingularStringField(value: &_storage._locale) }()
         case 15: try { try decoder.decodeSingularStringField(value: &_storage._parentRelationship) }()
+        case 16: try { try decoder.decodeRepeatedStringField(value: &_storage._memberProjectIds) }()
         default: break
         }
       }
@@ -11853,6 +11876,9 @@ nonisolated extension Hermesh_Session_V1_StartSessionRequest: SwiftProtobuf.Mess
       if !_storage._parentRelationship.isEmpty {
         try visitor.visitSingularStringField(value: _storage._parentRelationship, fieldNumber: 15)
       }
+      if !_storage._memberProjectIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._memberProjectIds, fieldNumber: 16)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -11877,6 +11903,7 @@ nonisolated extension Hermesh_Session_V1_StartSessionRequest: SwiftProtobuf.Mess
         if _storage._conversation != rhs_storage._conversation {return false}
         if _storage._locale != rhs_storage._locale {return false}
         if _storage._parentRelationship != rhs_storage._parentRelationship {return false}
+        if _storage._memberProjectIds != rhs_storage._memberProjectIds {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -12935,7 +12962,7 @@ nonisolated extension Hermesh_Session_V1_ManageQueueResponse: SwiftProtobuf.Mess
 
 nonisolated extension Hermesh_Session_V1_UpdateSessionRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpdateSessionRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}command_id\0\u{3}machine_id\0\u{3}session_id\0\u{3}model_selection\0\u{3}runtime_mode\0\u{3}interaction_mode\0\u{1}title\0\u{3}has_archived\0\u{1}archived\0\u{3}has_pinned\0\u{1}pinned\0\u{3}regenerate_title\0\u{1}locale\0\u{3}archive_grace_seconds\0\u{3}workspace_branch\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}command_id\0\u{3}machine_id\0\u{3}session_id\0\u{3}model_selection\0\u{3}runtime_mode\0\u{3}interaction_mode\0\u{1}title\0\u{3}has_archived\0\u{1}archived\0\u{3}has_pinned\0\u{1}pinned\0\u{3}regenerate_title\0\u{1}locale\0\u{3}archive_grace_seconds\0\u{3}workspace_branch\0\u{3}add_member_project_ids\0")
 
   fileprivate class _StorageClass {
     var _commandID: String = String()
@@ -12953,6 +12980,7 @@ nonisolated extension Hermesh_Session_V1_UpdateSessionRequest: SwiftProtobuf.Mes
     var _locale: String = String()
     var _archiveGraceSeconds: UInt32 = 0
     var _workspaceBranch: String = String()
+    var _addMemberProjectIds: [String] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12978,6 +13006,7 @@ nonisolated extension Hermesh_Session_V1_UpdateSessionRequest: SwiftProtobuf.Mes
       _locale = source._locale
       _archiveGraceSeconds = source._archiveGraceSeconds
       _workspaceBranch = source._workspaceBranch
+      _addMemberProjectIds = source._addMemberProjectIds
     }
   }
 
@@ -13011,6 +13040,7 @@ nonisolated extension Hermesh_Session_V1_UpdateSessionRequest: SwiftProtobuf.Mes
         case 13: try { try decoder.decodeSingularStringField(value: &_storage._locale) }()
         case 14: try { try decoder.decodeSingularUInt32Field(value: &_storage._archiveGraceSeconds) }()
         case 15: try { try decoder.decodeSingularStringField(value: &_storage._workspaceBranch) }()
+        case 16: try { try decoder.decodeRepeatedStringField(value: &_storage._addMemberProjectIds) }()
         default: break
         }
       }
@@ -13068,6 +13098,9 @@ nonisolated extension Hermesh_Session_V1_UpdateSessionRequest: SwiftProtobuf.Mes
       if !_storage._workspaceBranch.isEmpty {
         try visitor.visitSingularStringField(value: _storage._workspaceBranch, fieldNumber: 15)
       }
+      if !_storage._addMemberProjectIds.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._addMemberProjectIds, fieldNumber: 16)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -13092,6 +13125,7 @@ nonisolated extension Hermesh_Session_V1_UpdateSessionRequest: SwiftProtobuf.Mes
         if _storage._locale != rhs_storage._locale {return false}
         if _storage._archiveGraceSeconds != rhs_storage._archiveGraceSeconds {return false}
         if _storage._workspaceBranch != rhs_storage._workspaceBranch {return false}
+        if _storage._addMemberProjectIds != rhs_storage._addMemberProjectIds {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -15000,7 +15034,7 @@ nonisolated extension Hermesh_Session_V1_ListFilesRequest: SwiftProtobuf.Message
 
 nonisolated extension Hermesh_Session_V1_FileEntry: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileEntry"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}dir\0\u{1}link\0\u{1}size\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}dir\0\u{1}link\0\u{1}size\0\u{1}copy\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15012,6 +15046,7 @@ nonisolated extension Hermesh_Session_V1_FileEntry: SwiftProtobuf.Message, Swift
       case 2: try { try decoder.decodeSingularBoolField(value: &self.dir) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.link) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.size) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.copy) }()
       default: break
       }
     }
@@ -15030,6 +15065,9 @@ nonisolated extension Hermesh_Session_V1_FileEntry: SwiftProtobuf.Message, Swift
     if self.size != 0 {
       try visitor.visitSingularUInt64Field(value: self.size, fieldNumber: 4)
     }
+    if self.copy != false {
+      try visitor.visitSingularBoolField(value: self.copy, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -15038,6 +15076,7 @@ nonisolated extension Hermesh_Session_V1_FileEntry: SwiftProtobuf.Message, Swift
     if lhs.dir != rhs.dir {return false}
     if lhs.link != rhs.link {return false}
     if lhs.size != rhs.size {return false}
+    if lhs.copy != rhs.copy {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

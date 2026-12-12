@@ -325,10 +325,19 @@ message SetProjectGroup {
   repeated ProjectGroupMember members = 2;
   // As AddProject.description.
   string description = 3;
+  // A plain folder (no Git repository, nor in one) that every member is in:
+  // sessions keep the members where they are in it and copy its other files
+  // (docs/project-groups.md §4.3.2). Empty: none, the members side by side.
+  // The project_id of an in-place project with this folder makes that
+  // project this group (§4.7). Machines with "project_group_root".
+  string root_path = 4;
 }
 
 message ProjectGroupMember {
   string project_id = 1;
+  // New sessions leave it out unless asked for it (§3.3); at least one member
+  // is not. Machines with "project_group_subset".
+  bool off_by_default = 2;
 }
 
 // The machine's name, as people and agents call it (agents address

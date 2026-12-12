@@ -1133,6 +1133,10 @@ message StartSessionRequest {
   // How the session relates to parent_session_id: empty, a sub-agent of it; "her", work that Her
   // sent from that conversation of hers (docs/her-conversations.md), which may be on another machine.
   string parent_relationship = 15;
+  // A project group's members this session works in; empty: those not off by
+  // default (docs/project-groups.md §4.3.5). Machines with
+  // "project_group_subset".
+  repeated string member_project_ids = 16;
 }
 
 message StartSessionResponse {
@@ -1330,6 +1334,10 @@ message UpdateSessionRequest {
   // For in_place sessions, adopt a new tracked branch (e.g. stay on the
   // working tree's current branch after a failed branch switch).
   string workspace_branch = 15;
+  // A project group's session, idle, takes these members of the group too:
+  // a worktree of each on the session's branch (docs/project-groups.md
+  // §4.3.7). Machines with "project_group_subset".
+  repeated string add_member_project_ids = 16;
 }
 
 message UpdateSessionResponse {
@@ -1698,6 +1706,9 @@ message FileEntry {
   bool link = 3;
   // In bytes; 0 for a folder.
   uint64 size = 4;
+  // This session's own copy of a file (or folder) in its project group's root folder
+  // (docs/project-groups.md §4.3.2): in no repository, its changes kept nowhere.
+  bool copy = 5;
 }
 
 message ListFilesResponse {

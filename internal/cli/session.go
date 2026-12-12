@@ -252,6 +252,7 @@ func herRelationship(conversation string) string {
 func (a *app) startCmd() *cobra.Command {
 	var project, agent, base, model, effort, prompt, promptFile, title, locale, idem string
 	var socket, runtimeMode, interactionMode, workspaceMode, branch, herConversation string
+	var repos []string
 	var options []string
 	var questionTimeout time.Duration
 	var files []string
@@ -318,6 +319,7 @@ func (a *app) startCmd() *cobra.Command {
 					Locale:                 effLocale,
 					ModelSelection:         buildModelSelection(agent, model, effort, options),
 					Workspace:              ws,
+					MemberProjectIds:       repos,
 					RuntimeMode:            parseRuntimeModeFlag(runtimeMode),
 					InteractionMode:        parseInteractionModeFlag(interactionMode),
 					InitialPrompt:          text,
@@ -354,6 +356,7 @@ func (a *app) startCmd() *cobra.Command {
 					Locale:                 effLocale,
 					ModelSelection:         buildModelSelection(agent, model, effort, options),
 					Workspace:              ws,
+					MemberProjectIds:       repos,
 					RuntimeMode:            parseRuntimeModeFlag(runtimeMode),
 					InteractionMode:        parseInteractionModeFlag(interactionMode),
 					InitialPrompt:          text,
@@ -394,6 +397,7 @@ func (a *app) startCmd() *cobra.Command {
 	f.BoolVar(&wait, "wait", false, waitHelp)
 	f.DurationVar(&timeout, "timeout", 0, timeoutHelp)
 	f.StringVar(&workspaceMode, "workspace", "", "how this session uses the project directory: worktree (isolated git worktree and branch; requires repo=true) or in_place (edit the project directory directly); default: the project's workspace mode")
+	f.StringSliceVar(&repos, "repos", nil, "a project group's session: the member projects it works in, comma-separated (default: the group's members not off by default)")
 	// Owner / local-socket flags hidden from embedded MCP/Her tool schemas:
 	f.StringVar(&socket, "socket", "", "local owner API socket")
 	f.StringVar(&runtimeMode, "runtime-mode", "", "runtime permission mode (plan_readonly, supervised, auto, full_access)")

@@ -66,7 +66,7 @@ func TestGroupSessionWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := eng.SyncGroup("shop", "", []string{"api", "api-v2", "web"}); err != nil {
+	if err := eng.SyncGroup("shop", "", "", []string{"api", "api-v2", "web"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	owner := OwnerPrincipal("dev_owner", "Owner")
@@ -145,8 +145,27 @@ func TestGroupSessionWorkspace(t *testing.T) {
 			t.Errorf("restored %s is on %q", m, got)
 		}
 	}
-	if _, err := eng.ForkSession(ctx, owner, &sessionv1.ForkSessionRequest{SourceSessionId: sid}); err == nil || !strings.Contains(err.Error(), "project group") {
-		t.Errorf("fork: %v", err)
+	// A fork: the same members, each on the fork's own branch, with the files forked from.
+	fk, err := eng.ForkSession(ctx, owner, &sessionv1.ForkSessionRequest{SourceSessionId: sid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := fk.Session.GetWorkspaceStrategy()
+	if len(fs.GetMembers()) != 3 || fs.GetWorktreePath() == "" || fs.GetWorktreePath() == root || fs.GetBranch() != "hermesh/"+fk.Session.SessionId {
+		t.Fatalf("fork's strategy: %v", fs)
+	}
+	if b, err := os.ReadFile(filepath.Join(fs.GetWorktreePath(), "web", "page.txt")); err != nil || string(b) != "hello" {
+		t.Errorf("the fork's web/page.txt: %q %v", b, err)
+	}
+	if got := gitOut(t, filepath.Join(fs.GetWorktreePath(), "api"), "branch", "--show-current"); got != fs.GetBranch() {
+		t.Errorf("the fork's api is on %q", got)
+	}
+	if _, err := eng.DispatchMessage(ctx, owner, &sessionv1.DispatchMessageRequest{SessionId: fk.Session.SessionId, Text: "write api/f.txt|fork"}); err != nil {
+		t.Fatal(err)
+	}
+	waitForSessionStatus(t, eng, owner, fk.Session.SessionId, sessionv1.SessionStatus_SESSION_STATUS_IDLE)
+	if _, err := os.Stat(filepath.Join(root, "api", "f.txt")); !os.IsNotExist(err) {
+		t.Errorf("the fork wrote into the source: %v", err)
 	}
 	if _, err := eng.PrepareMigrationSnapshot(ctx, owner, &sessionv1.PrepareMigrationSnapshotRequest{MigrationId: "m1", SessionId: sid, DryRun: true}); err == nil || !strings.Contains(err.Error(), "project group") {
 		t.Errorf("move: %v", err)
@@ -167,7 +186,7 @@ func TestGroupSessionRollsBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := eng.SyncGroup("shop", "", []string{"api", "web"}); err != nil {
+	if err := eng.SyncGroup("shop", "", "", []string{"api", "web"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// web's branch is checked out elsewhere already: its worktree cannot be made.
@@ -210,7 +229,7 @@ func TestGroupSessionCheckpoints(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := eng.SyncGroup("shop", "", []string{"api", "web"}); err != nil {
+	if err := eng.SyncGroup("shop", "", "", []string{"api", "web"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	owner := OwnerPrincipal("dev_owner", "Owner")
@@ -321,7 +340,7 @@ func TestGroupSessionPullRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := eng.SyncGroup("shop", "", []string{"api", "web"}); err != nil {
+	if err := eng.SyncGroup("shop", "", "", []string{"api", "web"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	owner := OwnerPrincipal("dev_owner", "Owner")
@@ -390,7 +409,7 @@ func TestGroupSessionMissingMember(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := eng.SyncGroup("shop", "", []string{"api", "web"}); err != nil {
+	if err := eng.SyncGroup("shop", "", "", []string{"api", "web"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(filepath.Join(code, "web"), filepath.Join(code, "web-moved")); err != nil {
