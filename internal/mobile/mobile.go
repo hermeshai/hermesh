@@ -1,6 +1,6 @@
-// Package mobile runs the owner role inside the iPhone app, in the app's own
-// process: hermeshd's owner without a local machine (an iPhone approves,
-// it never runs agents). It serves the local API on a loopback port on iOS
+// Package mobile runs the owner role inside the iPhone and Android apps, in
+// the app's own process: hermeshd's owner without a local machine (a phone
+// approves, it never runs agents). It serves the local API on a loopback port on iOS
 // and on a Unix socket on Android, protected by a token minted at each start.
 package mobile
 
