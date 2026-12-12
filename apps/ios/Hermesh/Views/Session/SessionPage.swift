@@ -442,6 +442,9 @@ struct SessionPage: View {
         }
         .onChange(of: showingBackgroundTasks && !allBgTasks.isEmpty, initial: true) { _, visible in
             bgPanelState.isVisible = visible
+            if !isNew {
+                model.sessionFiles.model(sessionID, api: model.api).backgroundPanelOpen = visible
+            }
         }
         .fullScreenCover(item: $boxLightbox) { SessionImageLightbox(presentation: $0) }
         .task(id: sessionID) { await start() }
@@ -486,7 +489,12 @@ struct SessionPage: View {
             }
             model.addedProject = nil
         }
-        .onDisappear { if !isNew, let projection, projection.session.sessionID == sessionID { model.conversations.keep(sessionID, projection) } }
+        .onDisappear {
+            if !isNew {
+                model.sessionFiles.model(sessionID, api: model.api).backgroundPanelOpen = false
+                if let projection, projection.session.sessionID == sessionID { model.conversations.keep(sessionID, projection) }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !isNew, let projection, projection.session.sessionID == sessionID {
                 model.conversations.keep(sessionID, projection)
@@ -1173,7 +1181,7 @@ struct SessionPage: View {
                 files.openLightbox(run: r, path: p, machineID: s.machineID)
                 return .handled
             }
-            // A wide screen: a tab of the side panel, the menu shrinking to its rail to give it room.
+            // A wide screen: a tab of the side panel, the menu elastically yielding to its rail as needed.
             if model.wide != nil {
                 switch route {
                 case .sessionFile(_, let r, let p, let line, let end):
@@ -1183,7 +1191,6 @@ struct SessionPage: View {
                     files.openProject()
                 default: model.path.append(route)
                 }
-                model.menuRail = true
                 return .handled
             }
             model.path.append(route)
@@ -1333,7 +1340,8 @@ struct SessionPage: View {
                 sv.contentOffset.y += now.height - was.height
             }
         }
-        .onChange(of: sessionID) { _, _ in
+        .onChange(of: sessionID) { oldID, _ in
+            if !oldID.isEmpty { model.sessionFiles.model(oldID, api: model.api).backgroundPanelOpen = false }
             windowStart = nil
             loadingEarlierItems = false
             earlierBlockedOffline = false
@@ -1554,7 +1562,6 @@ struct SessionPage: View {
             files.panelOpen = false
             files.panelMax = false
             files.panelDrawer = false
-            model.menuRail = true
             showingBackgroundTasks = true
         } else {
             withAnimation(.snappy(duration: 0.26)) { showingBackgroundTasks = true }
