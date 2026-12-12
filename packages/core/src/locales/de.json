@@ -212,6 +212,12 @@
     "was": "{{branch}} (vorher {{previous}})",
     "from": "Basis",
     "folder": "Ordner",
-    "stopped": "Vor Abschluss gestoppt"
+    "stopped": "Vor Abschluss gestoppt",
+    "groupCreating": "Worktrees in {{count}} Repositorys werden angelegt",
+    "groupCreated": "Neuer Branch in {{count}} Repositorys",
+    "groupKept": "Direkt in {{count}} Repositorys",
+    "memberFrom": "{{folder}} · von {{base}}",
+    "memberOn": "{{folder}} · auf {{branch}}",
+    "memberFellBack": "{{asked}} fehlt: eigener Standard-Basis-Branch"
   }
 }
