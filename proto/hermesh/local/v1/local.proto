@@ -454,7 +454,9 @@ message AcceptShareInviteRequest {
   string link = 1;
 }
 message AcceptShareInviteResponse {
-  reserved 1;
+  // Never set: a link names nobody any more (sharer is who made it). Kept,
+  // as this package's fields are not deleted.
+  string sharer_name = 1 [deprecated = true];
   // Who made the link, as the center knows them.
   SharePerson sharer = 2;
 }
