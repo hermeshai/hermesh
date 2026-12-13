@@ -550,14 +550,13 @@ func TestSharedWithMeIsVerified(t *testing.T) {
 	refused("a chain that is not the sharer's", func(e *relayv1.SharedWithMe) { e.SharerChain = eve.chain })
 	refused("a machine that is not the sharer's", func(e *relayv1.SharedWithMe) { e.MachineCert = nil })
 	// A sharer names a session of this owner's own machine, to stand in for it.
-	o.mu.Lock()
-	o.lastMachines = []*localv1.Machine{{MachineId: "m_" + strings.Repeat("ab", 16)}}
-	o.mu.Unlock()
-	own := "s_" + kernel.SessionPrefix("m_"+strings.Repeat("ab", 16)) + "_01jown00000000000000000001"
+	mine, own, _ := bo.newMachine()
+	l.eventually("Bo's device lists Bo's machine", func() bool {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return slices.ContainsFunc(o.lastMachines, func(x *localv1.Machine) bool { return x.MachineId == mine.MachineID() })
+	})
 	refused("a share naming this owner's own session", func(e *relayv1.SharedWithMe) { e.Share = share(own) })
-	if slices.Contains([]string{shared}, own) {
-		t.Fatal("unreachable")
-	}
 }
 
 func TestShareLink(t *testing.T) {
