@@ -814,6 +814,9 @@ message GetAccountResponse {
   // The name others see the account by ("" for none, and on a self-hosted
   // relay).
   string name = 3;
+  // The account's address as verified ("" for none): what an invite by
+  // email shows the other person.
+  string email = 4;
 }
 
 message GetMCPRequest {}

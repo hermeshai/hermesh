@@ -5802,7 +5802,10 @@ type GetAccountResponse struct {
 	AvatarUrl string `protobuf:"bytes,2,opt,name=avatar_url,json=avatarUrl,proto3" json:"avatar_url,omitempty"`
 	// The name others see the account by ("" for none, and on a self-hosted
 	// relay).
-	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// The account's address as verified ("" for none): what an invite by
+	// email shows the other person.
+	Email         string `protobuf:"bytes,4,opt,name=email,proto3" json:"email,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5854,6 +5857,13 @@ func (x *GetAccountResponse) GetAvatarUrl() string {
 func (x *GetAccountResponse) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *GetAccountResponse) GetEmail() string {
+	if x != nil {
+		return x.Email
 	}
 	return ""
 }
@@ -7869,12 +7879,13 @@ const file_hermesh_relay_v1_relay_proto_rawDesc = "" +
 	"\x11EraseOwnerRequest\x121\n" +
 	"\x05order\x18\x01 \x01(\v2\x1b.hermesh.identity.v1.SignedR\x05order\"\x14\n" +
 	"\x12EraseOwnerResponse\"\x13\n" +
-	"\x11GetAccountRequest\"a\n" +
+	"\x11GetAccountRequest\"w\n" +
 	"\x12GetAccountResponse\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12\x1d\n" +
 	"\n" +
 	"avatar_url\x18\x02 \x01(\tR\tavatarUrl\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\"\x0f\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x14\n" +
+	"\x05email\x18\x04 \x01(\tR\x05email\"\x0f\n" +
 	"\rGetMCPRequest\"\"\n" +
 	"\x0eGetMCPResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\"%\n" +

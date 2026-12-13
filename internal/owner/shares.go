@@ -646,7 +646,7 @@ func localPerson(p *relayv1.Person) *localv1.SharePerson {
 func (s *sharing) state() *localv1.Sharing {
 	o := s.o
 	o.mu.Lock()
-	out := &localv1.Sharing{Available: o.relayInfo.GetSharing(), AccountName: o.accountName, ByEmail: o.relayInfo.GetShareByEmail(), AccountEmail: o.account}
+	out := &localv1.Sharing{Available: o.relayInfo.GetSharing(), AccountName: o.accountName, ByEmail: o.relayInfo.GetShareByEmail(), AccountEmail: o.accountEmail}
 	me, avatar := o.ownerID, o.avatarURL
 	relayURL, console := o.relayURL, o.relayInfo.GetConsoleUrl()
 	lm := o.localMachine

@@ -2393,6 +2393,10 @@ public nonisolated struct Hermesh_Relay_V1_GetAccountResponse: Sendable {
   /// relay).
   public var name: String = String()
 
+  /// The account's address as verified ("" for none): what an invite by
+  /// email shows the other person.
+  public var email: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6886,7 +6890,7 @@ nonisolated extension Hermesh_Relay_V1_GetAccountRequest: SwiftProtobuf.Message,
 
 nonisolated extension Hermesh_Relay_V1_GetAccountResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".GetAccountResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0\u{3}avatar_url\0\u{1}name\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}account\0\u{3}avatar_url\0\u{1}name\0\u{1}email\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6897,6 +6901,7 @@ nonisolated extension Hermesh_Relay_V1_GetAccountResponse: SwiftProtobuf.Message
       case 1: try { try decoder.decodeSingularStringField(value: &self.account) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.avatarURL) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.email) }()
       default: break
       }
     }
@@ -6912,6 +6917,9 @@ nonisolated extension Hermesh_Relay_V1_GetAccountResponse: SwiftProtobuf.Message
     if !self.name.isEmpty {
       try visitor.visitSingularStringField(value: self.name, fieldNumber: 3)
     }
+    if !self.email.isEmpty {
+      try visitor.visitSingularStringField(value: self.email, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6919,6 +6927,7 @@ nonisolated extension Hermesh_Relay_V1_GetAccountResponse: SwiftProtobuf.Message
     if lhs.account != rhs.account {return false}
     if lhs.avatarURL != rhs.avatarURL {return false}
     if lhs.name != rhs.name {return false}
+    if lhs.email != rhs.email {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

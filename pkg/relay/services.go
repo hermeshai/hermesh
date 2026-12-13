@@ -731,6 +731,9 @@ func (o *ownerControl) GetAccount(ctx context.Context, _ *relayv1.GetAccountRequ
 	if o.s.cfg.AccountName != nil {
 		res.Name = o.s.cfg.AccountName(peerFrom(ctx).t.ownerID)
 	}
+	if o.s.cfg.AccountEmail != nil {
+		res.Email = o.s.cfg.AccountEmail(peerFrom(ctx).t.ownerID)
+	}
 	return res, nil
 }
 
