@@ -431,6 +431,7 @@ func (s *sharing) setWith(ctx context.Context, l *relayv1.ListSharedWithMeRespon
 		if c := o.liveClient(); c != nil {
 			c.Forget(id)
 		}
+		o.saveDirectAddrs(id, nil) // where it was is no business of this device's now
 	}
 	// What this device kept of a session that is no longer shared goes with it.
 	for _, g := range gone {
@@ -471,8 +472,14 @@ func (s *sharing) followOnce(ctx context.Context, machineID string, m *sharedMac
 	defer stream.Close()
 	began := false
 	for stream.Receive() {
-		began = true
 		u := stream.Msg()
+		if u.Status != nil {
+			s.o.saveDirectAddrs(machineID, combineDirectAddrs(u.Status.DirectQuicAddrs, u.Status.DirectAddrs))
+			if !began {
+				go s.o.upgradeShared(ctx, machineID)
+			}
+		}
+		began = true
 		s.mu.Lock()
 		if s.with[machineID] != m {
 			// Replaced meanwhile: what it holds was carried over.
@@ -494,6 +501,29 @@ func (s *sharing) followOnce(ctx context.Context, machineID string, m *sharedMac
 		s.o.rep.kick()
 	}
 	return began
+}
+
+// upgradeShared moves a shared machine reached through the relay onto one
+// of its direct doors, once its Watch named them: on the same office
+// network the two need not go round through the relay. Network changes
+// later go through peer.Client.UpgradeToDirect as for this owner's own.
+func (o *Owner) upgradeShared(ctx context.Context, machineID string) {
+	c, d := o.liveClient(), o.dialer()
+	if c == nil || d == nil {
+		return
+	}
+	if path, _, alive := c.MachineTunnel(machineID); !alive || path != "relay" {
+		return
+	}
+	addrs := o.directAddrs(machineID)
+	if len(addrs) == 0 {
+		return
+	}
+	dctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	if n, err := d.DialDirect(dctx, machineID, addrs); err == nil {
+		c.AdoptDirect(machineID, n)
+	}
 }
 
 // stop ends every follow (the replica's sources stopped).
