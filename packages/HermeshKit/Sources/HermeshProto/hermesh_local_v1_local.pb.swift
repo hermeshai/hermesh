@@ -842,6 +842,12 @@ public nonisolated struct Hermesh_Local_V1_AcceptShareInviteResponse: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
+  /// Never set: a link names nobody any more (sharer is who made it). Kept,
+  /// as this package's fields are not deleted.
+  ///
+  /// NOTE: This field was marked as deprecated in the .proto file.
+  public var sharerName: String = String()
+
   /// Who made the link, as the center knows them.
   public var sharer: Hermesh_Local_V1_SharePerson {
     get {_sharer ?? Hermesh_Local_V1_SharePerson()}
@@ -5702,7 +5708,7 @@ nonisolated extension Hermesh_Local_V1_AcceptShareInviteRequest: SwiftProtobuf.M
 
 nonisolated extension Hermesh_Local_V1_AcceptShareInviteResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AcceptShareInviteResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}sharer\0\u{c}\u{1}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}sharer_name\0\u{1}sharer\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5710,6 +5716,7 @@ nonisolated extension Hermesh_Local_V1_AcceptShareInviteResponse: SwiftProtobuf.
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.sharerName) }()
       case 2: try { try decoder.decodeSingularMessageField(value: &self._sharer) }()
       default: break
       }
@@ -5721,6 +5728,9 @@ nonisolated extension Hermesh_Local_V1_AcceptShareInviteResponse: SwiftProtobuf.
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.sharerName.isEmpty {
+      try visitor.visitSingularStringField(value: self.sharerName, fieldNumber: 1)
+    }
     try { if let v = self._sharer {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
     } }()
@@ -5728,6 +5738,7 @@ nonisolated extension Hermesh_Local_V1_AcceptShareInviteResponse: SwiftProtobuf.
   }
 
   public static func ==(lhs: Hermesh_Local_V1_AcceptShareInviteResponse, rhs: Hermesh_Local_V1_AcceptShareInviteResponse) -> Bool {
+    if lhs.sharerName != rhs.sharerName {return false}
     if lhs._sharer != rhs._sharer {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
