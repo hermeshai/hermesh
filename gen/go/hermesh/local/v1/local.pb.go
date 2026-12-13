@@ -1667,6 +1667,11 @@ func (x *AcceptShareInviteRequest) GetLink() string {
 
 type AcceptShareInviteResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Never set: a link names nobody any more (sharer is who made it). Kept,
+	// as this package's fields are not deleted.
+	//
+	// Deprecated: Marked as deprecated in hermesh/local/v1/local.proto.
+	SharerName string `protobuf:"bytes,1,opt,name=sharer_name,json=sharerName,proto3" json:"sharer_name,omitempty"`
 	// Who made the link, as the center knows them.
 	Sharer        *SharePerson `protobuf:"bytes,2,opt,name=sharer,proto3" json:"sharer,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1701,6 +1706,14 @@ func (x *AcceptShareInviteResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AcceptShareInviteResponse.ProtoReflect.Descriptor instead.
 func (*AcceptShareInviteResponse) Descriptor() ([]byte, []int) {
 	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{21}
+}
+
+// Deprecated: Marked as deprecated in hermesh/local/v1/local.proto.
+func (x *AcceptShareInviteResponse) GetSharerName() string {
+	if x != nil {
+		return x.SharerName
+	}
+	return ""
 }
 
 func (x *AcceptShareInviteResponse) GetSharer() *SharePerson {
@@ -13009,9 +13022,11 @@ const file_hermesh_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\".\n" +
 	"\x18AcceptShareInviteRequest\x12\x12\n" +
-	"\x04link\x18\x01 \x01(\tR\x04link\"X\n" +
-	"\x19AcceptShareInviteResponse\x125\n" +
-	"\x06sharer\x18\x02 \x01(\v2\x1d.hermesh.local.v1.SharePersonR\x06sharerJ\x04\b\x01\x10\x02\"-\n" +
+	"\x04link\x18\x01 \x01(\tR\x04link\"w\n" +
+	"\x19AcceptShareInviteResponse\x12#\n" +
+	"\vsharer_name\x18\x01 \x01(\tB\x02\x18\x01R\n" +
+	"sharerName\x125\n" +
+	"\x06sharer\x18\x02 \x01(\v2\x1d.hermesh.local.v1.SharePersonR\x06sharer\"-\n" +
 	"\x10DropShareRequest\x12\x19\n" +
 	"\bshare_id\x18\x01 \x01(\tR\ashareId\"\x13\n" +
 	"\x11DropShareResponse\"+\n" +
