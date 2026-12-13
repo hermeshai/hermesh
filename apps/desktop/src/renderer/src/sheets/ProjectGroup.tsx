@@ -84,7 +84,7 @@ export function ProjectGroupSheet({ machineId, projectId }: { machineId: string;
           <span className="fv mono pg-root" title={root}>{root || t("group.noRoot")}</span>
         </div>
       </div>
-      <div className="pj-sec pg-sec">
+      <div className="pj-sec pj-split">
         <span>{t("addGroup.repos")}</span>
         {subset && <span>{t("group.takeByDefault")}</span>}
       </div>

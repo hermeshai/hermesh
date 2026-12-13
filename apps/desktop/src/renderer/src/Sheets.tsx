@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { AddDeviceSheet, AddMachineSheet, AddProjectSheet } from "./sheets/Add";
+import { AddDeviceSheet, AddMachineSheet } from "./sheets/Add";
+import { AddProjectSheet } from "./sheets/AddProject";
 import { ConfirmSheet } from "./sheets/Confirm";
 import { RewindSheet } from "./sheets/Rewind";
 import { ImportSessionsSheet } from "./sheets/ImportSessions";

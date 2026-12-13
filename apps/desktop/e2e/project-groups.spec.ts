@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { launch, pickFrom, snap, thisComputer } from "./app";
+import { launch, pickAnswers, pickFrom, snap, thisComputer } from "./app";
 
 // Project groups on the desktop (docs/project-groups.md §3): a folder of three repositories made a group from Add
 // a Project, one of them left out of new sessions in its settings, a session on the other two (both changed, the
@@ -39,12 +39,15 @@ test("a project group: made from a folder of repositories, one left out by defau
     await page.getByTestId("nav-new-thread").click();
     await pickFrom(page.getByRole("button", { name: "环境" }), page.getByTestId("machine-item-owner-mac"));
 
-    // Add a Project, as a project group: the root folder's repositories, all ticked, each to be added as a project.
+    // Add a Project, a folder of repositories typed in: a project group of them, offered first, with the folder as its
+    // root; the repositories all ticked, each to be added as a project.
     await pickFrom(page.getByRole("button", { name: "项目" }), page.getByTestId("project-add"));
     const sheet = page.getByRole("dialog", { name: "添加项目" });
-    await sheet.getByTestId("add-type-group").click();
-    await sheet.getByLabel("根目录").fill(root);
+    await sheet.getByLabel("搜索最近的仓库，或输入路径").fill(root);
+    await sheet.getByLabel("搜索最近的仓库，或输入路径").press("Enter");
     await expect(sheet.getByLabel("项目名")).toHaveValue("shop");
+    await expect(sheet.getByRole("radio", { name: /项目组/ })).toHaveAttribute("aria-checked", "true");
+    await expect(sheet.getByTestId("add-project-place")).toContainText("3 个仓库");
     const repos = sheet.getByTestId("add-group-repos");
     for (const id of ["shop-api", "shop-web", "shop-infra"]) {
       await expect(repos.getByTestId(`add-group-repo-${id}`)).toContainText("新项目");
@@ -52,6 +55,9 @@ test("a project group: made from a folder of repositories, one left out by defau
     }
     await expect(sheet).toContainText("已选 3/3");
     await snap(page, "group-add");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await snap(page, "group-add-dark");
+    await page.emulateMedia({ colorScheme: "light" });
     await sheet.getByRole("button", { name: "添加", exact: true }).click();
     await expect(sheet).toBeHidden();
     await expect(page.getByTestId("launch-project-chip")).toHaveText("shop");
@@ -134,6 +140,75 @@ test("a project group: made from a folder of repositories, one left out by defau
     await expect(panel.getByTestId("changes-repo")).toHaveText([/shop-api/, /shop-web/, /shop-infra/], { timeout: 20_000 });
     await snap(page, "group-changes-all");
     expect(fs.existsSync(path.join(root, "infra", "deploy.txt"))).toBe(false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a new project group from Add a Project, its root picked; a folder of repositories added in place, made a group from its settings", async () => {
+  test.setTimeout(120_000);
+  const shop = shopRoot("app", "docs");
+  const lab = path.join(path.dirname(shop), "lab");
+  fs.renameSync(shop, lab);
+  const { app, page } = await launch();
+  try {
+    await page.getByTestId("nav-new-thread").click();
+    await pickFrom(page.getByRole("button", { name: "环境" }), page.getByTestId("machine-item-owner-mac"));
+    await pickFrom(page.getByRole("button", { name: "项目" }), page.getByTestId("project-add"));
+    const sheet = page.getByRole("dialog", { name: "添加项目" });
+    const find = sheet.getByLabel("搜索最近的仓库，或输入路径");
+    await find.fill("lab");
+
+    // New Project Group…: no root yet, nothing to add; the root picked, its repositories listed, all ticked.
+    await sheet.getByTestId("add-project-new-group").click();
+    const place = sheet.getByTestId("add-project-place");
+    await expect(place).toContainText("可选：选了以后，里面的仓库自动列出来");
+    await expect(sheet.getByRole("button", { name: "添加", exact: true })).toBeDisabled();
+    await pickAnswers(app, lab);
+    await place.getByRole("button", { name: "选择…" }).click();
+    await expect(place).toContainText(lab);
+    await expect(place).toContainText("2 个仓库");
+    await expect(sheet.getByLabel("项目名")).toHaveValue("lab");
+    for (const id of ["lab-app", "lab-docs"]) await expect(sheet.getByTestId(`add-group-repo-${id}`).getByRole("checkbox")).toBeChecked();
+    await expect(sheet).toContainText("已选 2/2");
+    await expect(sheet.getByRole("button", { name: "添加", exact: true })).toBeEnabled();
+    await snap(page, "group-new");
+
+    // Back: the first step, what was typed still there. The folder typed in this time, to work in place.
+    await sheet.getByRole("button", { name: "返回" }).click();
+    await expect(find).toHaveValue("lab");
+    await find.fill(lab);
+    await find.press("Enter");
+    await expect(sheet.getByRole("radio", { name: /项目组/ })).toHaveAttribute("aria-checked", "true");
+    await sheet.getByRole("radio", { name: /原地/ }).click();
+    await expect(sheet.getByRole("radio", { name: /原地/ })).toHaveAttribute("aria-checked", "true");
+    await expect(sheet.getByTestId("add-group-repos")).toBeHidden();
+    await sheet.getByRole("button", { name: "添加", exact: true }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId("launch-project-chip")).toHaveText("lab");
+
+    // Adding it again says it is one already, and a new session takes it as it is.
+    await pickFrom(page.getByRole("button", { name: "项目" }), page.getByTestId("project-add"));
+    await find.fill(lab);
+    await find.press("Enter");
+    await expect(sheet.getByTestId("add-project-existing")).toContainText("已经是项目「lab」");
+    await expect(sheet.getByLabel("项目名")).toBeDisabled();
+    await page.keyboard.press("Escape");
+
+    // From its settings, made a project group: under its own name, the folder its root, its repositories ticked.
+    const settings = await openSettings(app, page, "env");
+    await settings.getByRole("main", { name: thisComputer }).getByRole("list", { name: "owner-mac" }).getByRole("listitem", { name: "项目" }).click();
+    const list = settings.getByRole("main", { name: "项目" }).getByRole("listbox", { name: "项目" });
+    await settings.getByLabel("「lab」的工作方式").selectOption("group");
+    const upgrade = settings.getByRole("dialog", { name: "改成项目组" });
+    await expect(upgrade.getByLabel("项目名")).toHaveValue("lab");
+    await expect(upgrade.getByLabel("项目名")).toBeDisabled();
+    await expect(upgrade.getByTestId("add-project-place")).toContainText("2 个仓库");
+    await expect(upgrade).toContainText("已选 2/2");
+    await snap(settings, "group-upgrade", "disabled");
+    await upgrade.getByRole("button", { name: "添加", exact: true }).click();
+    await expect(upgrade).toBeHidden();
+    await expect(list.getByRole("option", { name: "lab", exact: true })).toContainText("2 个仓库");
   } finally {
     await app.close();
   }

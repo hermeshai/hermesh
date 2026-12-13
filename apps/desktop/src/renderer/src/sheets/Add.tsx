@@ -1,27 +1,14 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PairingKind, Workspace } from "@hermesh/proto/identity";
-import {
-  folderCrumbs,
-  folderName,
-  grantsReaching,
-  isAbsolutePath,
-  isUnchoosableFolderRoot,
-  joinFolderPath,
-  machineCan,
-  normalizeBrowserPath,
-  projectIdFromFolder,
-} from "@hermesh/core";
-import type { ListFoldersResponse, Repo } from "@hermesh/proto/machine";
+import { PairingKind } from "@hermesh/proto/identity";
+import { folderCrumbs, folderName, isUnchoosableFolderRoot, joinFolderPath, normalizeBrowserPath } from "@hermesh/core";
+import type { ListFoldersResponse } from "@hermesh/proto/machine";
 import { Mark } from "@hermesh/ui";
 import { encode } from "uqr";
 import { local } from "../api";
-import { EnvironmentBadge, Icon } from "../icons";
-import { i18n } from "../../../shared/i18n";
-import { forgetWorktree } from "../session/choices";
+import { Icon } from "../icons";
 import { needsUpdate } from "../skew";
 import { errorText, useStore } from "../store";
-import { AddGroupForm } from "./AddGroup";
 import { ErrorLine, useAction, useWaitForPairings } from "./common";
 
 const releases = "https://github.com/hermeshai/hermesh/releases/latest/download";
@@ -302,299 +289,6 @@ function QR({ text }: { text: string }) {
 }
 
 /**
- * A project: a directory on an online machine where agents may work (for
- * agent only, when added under it in settings). On this Mac it can be picked;
- * on any machine its recent repositories are listed and its folders browsed
- * (ListRepos, ListFolders: read when asked, never kept). Before adding, it
- * says which agents' access would reach the new project at once
- * (docs/thread-composer.md §3.2). then: told the project once added. Where the machine has project groups, a
- * Type row makes it a group instead (docs/project-groups.md §3.2): kind, root and groupId open it as one.
- */
-export function AddProjectSheet({
-  machineId,
-  agent,
-  then,
-  kind: startKind = "project",
-  root: startRoot,
-  groupId,
-}: {
-  machineId?: string;
-  agent?: string;
-  then?: (projectId: string, worktree: boolean) => void;
-  kind?: "project" | "group";
-  root?: string;
-  groupId?: string;
-}) {
-  const { t } = useTranslation("sheets");
-  const st = useStore();
-  // This Mac adds to itself in process, online or not.
-  const online = st.machines.filter((m) => m.online || m.local);
-  const [chosen, setMid] = useState(machineId);
-  // The one asked for or chosen, else this Mac, else any (also once the list arrives).
-  const mid = (online.find((m) => m.machineId === chosen) ?? online.find((m) => m.local) ?? online[0])?.machineId ?? "";
-  const [path, setPath] = useState("");
-  const [id, setId] = useState("");
-  const [worktree, setWorktree] = useState(true);
-  const [base, setBase] = useState("");
-  const [browsing, setBrowsing] = useState<string | null>(null);
-  const act = useAction();
-  const machine = online.find((m) => m.machineId === mid);
-  const here = machine?.local ?? false;
-  const groups = machineCan(machine, "project_groups");
-  const [kind, setKind] = useState(startKind);
-  // A group made from a folder chosen here: its root, and a new form each time.
-  const [seed, setSeed] = useState({ root: startRoot ?? "", id: groupId ?? "", n: 0 });
-  // The folder chosen is no repository and has several in it (n of them): a group, unless the owner says otherwise.
-  const [several, setSeveral] = useState<{ path: string; n: number } | null>(null);
-  // The machine's recent repositories, read when the sheet opens on it (not those already projects).
-  const [repos, setRepos] = useState<Repo[] | null>(null);
-  useEffect(() => {
-    if (!mid) return;
-    let gone = false;
-    setRepos(null);
-    local.listMachineRepos({ machineId: mid }).then((r) => !gone && setRepos(r.repos), () => !gone && setRepos([]));
-    return () => {
-      gone = true;
-    };
-  }, [mid]);
-  const added = new Set(st.projects.filter((p) => p.machineId === mid).map((p) => p.path));
-  // The machine refuses a folder inside a repository, naming the repository's top (ValidateRepo).
-  const insideRepo = /is inside repository (.+); register the repository root/.exec(act.error)?.[1] ?? "";
-  const reaching = grantsReaching(st.clients, mid, id.trim());
-  const platform = machine?.status?.platform ?? "";
-  const taken = new Set(st.projects.filter((p) => p.machineId === mid).map((p) => p.projectId));
-
-  const choosePath = (p: string) => {
-    setPath(p);
-    setSeveral(null);
-    const folder = folderName(p);
-    setId(folder ? projectIdFromFolder(folder, taken) : "");
-  };
-  // A folder chosen (not typed) that is no repository but has two or more in it: the form turns to a group with it
-  // as the root, once; the owner can turn it back (§3.2).
-  const askSeveral = (p: string) => {
-    if (!groups || !machineCan(machine, "project_group_root")) return;
-    local.listMachineRepos({ machineId: mid, under: p }).then(
-      (r) => {
-        if (r.repos.length < 2) return;
-        setSeveral({ path: p, n: r.repos.length });
-        toGroup(p);
-      },
-      () => {},
-    );
-  };
-  const toGroup = (root: string) => {
-    setSeed((s) => ({ root, id: root ? projectIdFromFolder(folderName(root), taken) : "", n: s.n + 1 }));
-    setKind("group");
-  };
-  const pick = async () => {
-    const p = await window.hermesh?.pickDirectory();
-    if (!p) return;
-    choosePath(p);
-    void local.listMachineFolders({ machineId: mid, path: p }).then((f) => !f.repo && askSeveral(p), () => {});
-  };
-  // A repository chosen from the list or the folder browser: worktrees when it is one.
-  const chooseFolder = (p: string, repo: boolean) => {
-    choosePath(p);
-    setWorktree(repo);
-    setBrowsing(null);
-    if (!repo) askSeveral(p);
-  };
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
-    const projectId = id.trim();
-    const ok = await act.go(() =>
-      local.addProject({
-        machineId: mid,
-        projectId,
-        path: path.trim(),
-        workspace: worktree ? Workspace.WORKTREE : Workspace.IN_PLACE,
-        defaultBaseRef: worktree ? base.trim() : "",
-        agents: agent ? [agent] : [],
-      }),
-    );
-    if (ok) {
-      forgetWorktree(mid, projectId);
-      st.set({ sheet: null });
-      st.show(t("addProject.added", { name: projectId }));
-      st.refresh();
-      then?.(projectId, worktree);
-    }
-  };
-
-  if (browsing !== null && machine)
-    return <FolderBrowser machine={machine.machineId} machineName={machine.machineName} start={browsing} onBack={() => setBrowsing(null)} onChoose={chooseFolder} />;
-
-  const typeRow = groups && !groupId && (
-    <div className="frow">
-      <span className="fl">{t("addGroup.type")}</span>
-      <span className="fv">
-        <div className="seg" role="group" aria-label={t("addGroup.type")}>
-          <button type="button" className={kind === "project" ? "on" : ""} aria-pressed={kind === "project"} onClick={() => setKind("project")}>{t("addGroup.project")}</button>
-          <button type="button" className={kind === "group" ? "on" : ""} aria-pressed={kind === "group"} data-testid="add-type-group" onClick={() => (kind !== "group" && toGroup(several?.path ?? ""))}>{t("addGroup.group")}</button>
-        </div>
-      </span>
-    </div>
-  );
-  const machineRow = (
-        <div className="frow">
-          <span className="fl">{t("addProject.machine")}</span>
-          <span className="fv">
-            {online.length ? (
-              <div className="seg" role="group" aria-label={t("addProject.machine")}>
-                {online.map((m) => (
-                  <button type="button" key={m.machineId} className={m.machineId === mid ? "on" : ""} aria-pressed={m.machineId === mid} onClick={() => setMid(m.machineId)} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <EnvironmentBadge machine={m} size="sm" />
-                    <span>{m.machineName}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              t("addProject.noMachines")
-            )}
-          </span>
-        </div>
-  );
-
-  if (kind === "group")
-    return (
-      <AddGroupForm
-        key={`${mid}:${seed.n}`}
-        machine={machine}
-        root={seed.root}
-        id={seed.id}
-        fixedId={!!groupId}
-        then={then}
-        head={
-          <>
-            <h3 id="sheet-title">{t(groupId ? "addGroup.upgradeTitle" : "addProject.title")}</h3>
-            <p className="sub">{t(groupId ? "addGroup.upgradeSub" : "addGroup.sub")}</p>
-            <div className="fgroup" style={{ marginBottom: 10 }}>
-              {typeRow}
-              {!groupId && machineRow}
-            </div>
-          </>
-        }
-      />
-    );
-
-  return (
-    <form onSubmit={add}>
-      <h3 id="sheet-title">{t("addProject.title")}</h3>
-      <p className="sub">{t("addProject.sub")}</p>
-      <div className="fgroup">
-        {typeRow}
-        {machineRow}
-        <div className="frow">
-          <label className="fl" htmlFor="pj-path">{t("addProject.folder")}</label>
-          <span className="fv">
-            <input id="pj-path" className="field mono" style={{ width: 260 }} autoFocus placeholder={here ? t("addProject.folderPlaceholder") : platform.startsWith("windows/") ? "C:\\code\\my-app" : "/home/me/code/my-app"} value={path} onChange={(e) => choosePath(e.target.value)} />
-          </span>
-          {here ? (
-            <button type="button" className="btn sm" onClick={pick}>{t("addProject.choose")}</button>
-          ) : (
-            <button type="button" className="btn sm" onClick={() => setBrowsing("~")}>{t("addProject.browse")}</button>
-          )}
-        </div>
-        <div className="frow">
-          <label className="fl" htmlFor="pj-id">{t("addProject.name")}</label>
-          <span className="fv">
-            <input id="pj-id" className="field mono" style={{ width: 260 }} value={id} onChange={(e) => setId(e.target.value)} />
-          </span>
-        </div>
-        <div className="frow">
-          <span className="fl">{t("addProject.workspace")}</span>
-          <span className="fv">
-            <div className="seg" role="group" aria-label={t("addProject.workspace")}>
-              <button type="button" className={worktree ? "on" : ""} aria-pressed={worktree} onClick={() => setWorktree(true)}>{t("addProject.worktree")}</button>
-              <button type="button" className={worktree ? "" : "on"} aria-pressed={!worktree} onClick={() => setWorktree(false)}>{t("addProject.inPlace")}</button>
-            </div>
-          </span>
-        </div>
-        {worktree && (
-          <div className="frow">
-            <label className="fl" htmlFor="pj-base">{t("addProject.baseRef")}</label>
-            <span className="fv">
-              <input id="pj-base" className="field mono" style={{ width: 260 }} placeholder={t("addProject.baseRefPlaceholder")} value={base} onChange={(e) => setBase(e.target.value)} />
-            </span>
-          </div>
-        )}
-      </div>
-      <p className="sub" style={{ margin: "10px 0 0" }}>
-        {worktree ? t("addProject.worktreeHint") : t("addProject.inPlaceHint")}
-      </p>
-      {!path.trim() && mid && (
-        <>
-          <div className="pj-sec">{t("addProject.recent")}</div>
-          <div className="pj-box" data-testid="add-project-recent">
-            {repos === null ? (
-              <div className="pj-empty">{t("addProject.finding")}</div>
-            ) : (
-              repos
-                .filter((r) => !added.has(r.path))
-                .slice(0, 5)
-                .map((r) => (
-                  <button key={r.path} type="button" className="pj-row" onClick={() => chooseFolder(r.path, true)}>
-                    <Icon name="folder" />
-                    <span className="pj-path">{r.path}</span>
-                    {r.branch && (
-                      <span className="pj-val">
-                        <Icon name="branch" className="sm" />
-                        {r.branch}
-                      </span>
-                    )}
-                  </button>
-                ))
-            )}
-            <button type="button" className="pj-row" onClick={() => setBrowsing("~")}>
-              <Icon name="search" />
-              <span>{t("addProject.browseOther")}</span>
-              <span className="pj-val"><Icon name="chevR" className="sm" /></span>
-            </button>
-          </div>
-        </>
-      )}
-      {id.trim() !== "" && reaching.length > 0 && (
-        <p className="sheet-note" data-testid="add-project-reach">
-          {[
-            reaching.some((g) => g.all) && t("addProject.reachAll", { names: names(reaching.filter((g) => g.all).map((g) => g.client)) }),
-            reaching.some((g) => !g.all) && t("addProject.reachNamed", { names: names(reaching.filter((g) => !g.all).map((g) => g.client)), project: id.trim() }),
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        </p>
-      )}
-      {several && several.path === path && (
-        <p className="sheet-note" data-testid="add-project-several">
-          {t("addGroup.several", { n: several.n })}{" "}
-          <button type="button" className="link" onClick={() => toGroup(several.path)}>{t("addGroup.makeGroup")}</button>
-        </p>
-      )}
-      {insideRepo && path.trim() !== "" ? (
-        <p className="sheet-note" data-testid="add-project-inside-repo">
-          {t("addProject.insideRepo", { root: insideRepo })}{" "}
-          <button type="button" className="link" onClick={() => (choosePath(insideRepo), setWorktree(true))}>{t("addProject.useRoot")}</button>
-        </p>
-      ) : (
-        <ErrorLine text={act.error} />
-      )}
-      <div className="sheet-foot">
-        <button type="button" className="btn" onClick={() => st.set({ sheet: null })}>{t("cancel")}</button>
-        <button type="submit" className="btn primary" disabled={act.busy || !mid || !id.trim() || !isAbsolutePath(path.trim(), platform)}>
-          {act.busy ? t("addProject.adding") : t("addProject.add")}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/** Agents by name, as the lists name them (Her by hers). */
-function names(clients: { label: string; herMachineId: string }[]): string {
-  const sep = i18n.language.startsWith("zh") || i18n.language.startsWith("ja") ? "、" : ", ";
-  return [...new Set(clients.map((c) => (c.herMachineId ? "Her" : c.label)))].join(sep);
-}
-
-/**
  * A machine's folders, one level at a time (ListFolders, as the iPhone's
  * Add a Project browses): the way back up, its folders (a repository's
  * branch beside it), hidden ones on request, a path typed in. A folder
@@ -605,7 +299,7 @@ export function FolderBrowser({ machine, machineName, start, onBack, onChoose }:
   machineName: string;
   start: string;
   onBack: () => void;
-  onChoose: (path: string, repo: boolean) => void;
+  onChoose: (path: string, repo: boolean, listing: ListFoldersResponse) => void;
 }) {
   const { t } = useTranslation("sheets");
   const [path, setPath] = useState(start);
@@ -748,7 +442,7 @@ export function FolderBrowser({ machine, machineName, start, onBack, onChoose }:
         </label>
         <button type="button" className="btn" disabled={!shown || !!error || !!making} onClick={() => setMaking({ name: "", git: true })}>{t("addProject.newFolder")}</button>
         <button type="button" className="btn" onClick={onBack}>{t("addProject.back")}</button>
-        <button type="button" className="btn primary" disabled={unchoosable || !shown || !!error} onClick={() => shown && onChoose(shown.path, shown.repo)}>
+        <button type="button" className="btn primary" disabled={unchoosable || !shown || !!error} onClick={() => shown && onChoose(shown.path, shown.repo, shown)}>
           {unchoosable ? t("addProject.openOne") : t("addProject.chooseThis", { name: leaf })}
         </button>
       </div>
