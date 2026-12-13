@@ -107,7 +107,7 @@ func TestGroupSessionRoot(t *testing.T) {
 		t.Errorf("a copy is a link: %v", err)
 	}
 	// The scripts' paths to the members reach the session's own worktrees.
-	if b, err := os.ReadFile(filepath.Join(ws, "scripts", "..", "api", "README.md")); err != nil || string(b) != "api\n" {
+	if b, err := os.ReadFile(filepath.Join(ws, "scripts", "..", "api", "README.md")); err != nil || strings.TrimSpace(string(b)) != "api" { // Git on Windows checks it out with CRLF
 		t.Errorf("../api from scripts: %q %v", b, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(ws, "services", "web", "page.txt")); string(b) != "hello" {

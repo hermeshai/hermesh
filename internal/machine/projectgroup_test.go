@@ -304,7 +304,7 @@ func TestProjectGroupErase(t *testing.T) {
 		t.Errorf("web's Git in the kept workspace: %q", out)
 	}
 	for _, repo := range []string{api, web} {
-		if out := gitOut(t, repo, "worktree", "list"); strings.Count(strings.TrimSpace(out), "\n") != 1 || !strings.Contains(out, filepath.Join("kept", filepath.Base(moved))) {
+		if out := gitOut(t, repo, "worktree", "list"); strings.Count(strings.TrimSpace(out), "\n") != 1 || !strings.Contains(filepath.FromSlash(out), filepath.Join("kept", filepath.Base(moved))) { // Git prints / on Windows
 			t.Errorf("%s worktrees:\n%s", repo, out)
 		}
 	}
