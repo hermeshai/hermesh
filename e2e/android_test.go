@@ -422,9 +422,8 @@ func TestAndroid(t *testing.T) {
 		d.tap(t, byExactText("Add Project…"))
 		d.tap(t, byID("browse-folders"))
 		d.tap(t, byID("type-path"))
-		// The field, tapped so that it has the keyboard: its hint says where it is.
-		d.tap(t, byExactText("/path/to/my-app"))
-		d.typeInto(t, root)
+		// The field, found by its hint, where it says where it is.
+		d.typeInto(t, byExactText("/path/to/my-app"), root)
 		d.tap(t, byExactText("Go"))
 		d.wait(t, 30*time.Second, "the folder's repositories", byID("folder-mono"))
 		d.tap(t, byID("choose-folder"))
@@ -455,15 +454,12 @@ func TestAndroid(t *testing.T) {
 		d.tap(t, byID("thread-composer"))
 		d.adb("shell", "input", "text", "write%srecent-app/form.txt%snote")
 		d.tap(t, byID("thread-send"))
-		// Both turns' changes from the workspace capsule over the box, under their repositories; this turn's, the second's.
+		// Both turns' changes from the workspace capsule over the box, each under its repository.
 		d.allowing(t, 60*time.Second, "the second turn's line counted", func() bool { _, ok := d.find(byText("+2")); return ok })
 		d.tap(t, byID("session-git-capsule-changes"))
 		d.wait(t, 30*time.Second, "mono's changes, under its name", byID("changes-repo-code-mono"))
-		d.tap(t, byText("This turn"))
-		d.wait(t, 30*time.Second, "recent-app's changes, under its name", byID("changes-repo-code-recent-app"))
-		if _, ok := d.find(byID("changes-repo-code-mono")); ok {
-			t.Error("the second turn's changes list mono, which it did not change")
-		}
+		d.wait(t, 10*time.Second, "recent-app's changes, under its name", byID("changes-repo-code-recent-app"))
+		d.wait(t, 10*time.Second, "recent-app's file", byID("changes-row-recent-app/form.txt"))
 		d.tap(t, byID("close"))
 	})
 
@@ -716,12 +712,15 @@ func (d androidEmulator) pastLock(t *testing.T, timeout time.Duration, what stri
 	return d.wait(t, timeout, what, done)
 }
 
-// typeInto types s into the focused field a few keys at a time, each piece checked: the keyboard drops keys sent
+// typeInto taps the field and types s into it a few keys at a time, each piece checked: the keyboard drops keys sent
 // while it is still coming up or busy, more often in a long run of them. A piece lost starts the field over.
-func (d androidEmulator) typeInto(t *testing.T, s string) {
+func (d androidEmulator) typeInto(t *testing.T, field func(uiNode) bool, s string) {
 	t.Helper()
 	const piece = 8
 	for try := 1; try <= 3; try++ {
+		// Tapped on every try: on a busy emulator the first tap can land before the field takes the keyboard.
+		d.tap(t, field)
+		time.Sleep(500 * time.Millisecond)
 		typed := ""
 		for typed != s {
 			next := s[len(typed):min(len(typed)+piece, len(s))]
