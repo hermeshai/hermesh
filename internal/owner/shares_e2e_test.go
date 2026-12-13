@@ -55,7 +55,7 @@ func newShareLab(t *testing.T) *shareLab {
 			l.names[id] = strings.TrimSpace(name)
 			return l.names[id], nil
 		},
-		Account: func(id string) string { l.mu.Lock(); defer l.mu.Unlock(); return l.emails[id] },
+		AccountEmail: func(id string) string { l.mu.Lock(); defer l.mu.Unlock(); return l.emails[id] },
 		OwnerByEmail: func(email string) string {
 			l.mu.Lock()
 			defer l.mu.Unlock()

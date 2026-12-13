@@ -76,6 +76,10 @@ type Config struct {
 	// that address, if any, to tell its devices of an invite.
 	MailShareInvite func(ctx context.Context, m ShareInviteMail) (sent bool, err error)
 	OwnerByEmail    func(email string) string
+	// AccountEmail is the address of the account an owner belongs to, as
+	// verified when it signed in ("" for none; never a name in its place):
+	// invites go out from it, and those sent to it are the owner's.
+	AccountEmail func(ownerID string) string
 	// Claim links a new owner in hosted mode (the code is the account's
 	// one-time link code). The root and device certs are already checked
 	// for self-consistency; the hook must call RegisterOwner.

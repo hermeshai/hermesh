@@ -50,7 +50,7 @@ func newWorld(t *testing.T) *world {
 		AccountAvatar:   func(id string) string { return "https://avatars.test/" + id },
 		AccountHint:     func(id string) string { return "x***@example.com" },
 		AccountProvider: func(string) string { return "github" },
-		Account: func(id string) string {
+		AccountEmail: func(id string) string {
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			return w.email[id]

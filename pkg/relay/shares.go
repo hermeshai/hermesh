@@ -783,8 +783,8 @@ func (s *Server) listSharedWith(ownerID string) (*relayv1.ListSharedWithMeRespon
 	slices.SortFunc(out.Shares, func(a, b *relayv1.SharedWithMe) int { return bytes.Compare(a.Share.GetBody(), b.Share.GetBody()) })
 	// Email invites to the owner's own address: the account shows it was
 	// theirs when they signed in with it.
-	if s.cfg.Account != nil {
-		if email, err := cleanEmail(s.cfg.Account(ownerID)); err == nil {
+	if s.cfg.AccountEmail != nil {
+		if email, err := cleanEmail(s.cfg.AccountEmail(ownerID)); err == nil {
 			invites, err := s.shareStore().ShareInvitesTo(email, time.Now())
 			if err != nil {
 				return nil, err
@@ -829,8 +829,8 @@ func (o *ownerControl) InviteShareByEmail(ctx context.Context, req *relayv1.Invi
 	}
 	// The email names its sender by address: a name is anyone's to choose.
 	mine := ""
-	if s.cfg.Account != nil {
-		mine, _ = cleanEmail(s.cfg.Account(t.ownerID))
+	if s.cfg.AccountEmail != nil {
+		mine, _ = cleanEmail(s.cfg.AccountEmail(t.ownerID))
 	}
 	if mine == "" {
 		return nil, errf(connect.CodeFailedPrecondition, "your account has no email address to send invites from")
