@@ -236,6 +236,8 @@ export type BotAvatarResult = {
 export type BotConversationNewParams = {
   bot_id: string;
   model?: string | null;
+  /** The conversation is a place on a chat channel: a group, or someone's direct chat with the bot (docs/her-channels.md §6.3). */
+  place?: BotPlaceParams | null;
   thinking?: ThinkingLevel | null;
 };
 
@@ -302,6 +304,14 @@ export type BotOpenParams = {
   resume_epoch?: string | null;
   /** Client's currently held session id for incremental resume. */
   session_id?: string | null;
+};
+
+/** A place on a chat channel a conversation is. */
+export type BotPlaceParams = {
+  /** What the place is called where a search of the bot's conversations names it, such as 飞书群「前端组」. */
+  label: string;
+  /** What the bot is told of the place, after its system prompt: who is there, who sees what it sends, how messages name who said them. */
+  note: string;
 };
 
 /** Result of `bots/create` and `bots/update`. */
@@ -577,6 +587,26 @@ export type BrowserOpenSetupParams = {
   what: BrowserSetupPlace;
 };
 
+/** List or manage learned browser navigation paths for exact origins. */
+export type BrowserPathsParams = {
+  action: "list";
+} | {
+  action: "enable";
+  origin: string;
+} | {
+  action: "pause";
+  origin: string;
+} | {
+  action: "forget";
+  origin: string;
+} | {
+  action: "clear";
+};
+
+export type BrowserPathsResult = {
+  sites: BrowserSitePaths[];
+};
+
 /** What the extension asks of the app (`browser/request`). */
 export type BrowserRequest = {
   kind: "open_session";
@@ -615,6 +645,12 @@ export type BrowserSiteIconParams = {
 export type BrowserSiteIconResult = {
   /** A `data:` URI; not set when the site has none to give, or is not an https site. */
   icon?: string | null;
+};
+
+export type BrowserSitePaths = {
+  enabled: boolean;
+  origin: string;
+  paths: string[];
 };
 
 /** The result of `browser/status`, and the parameters of `browser/changed`. */
@@ -5326,6 +5362,7 @@ export interface Methods {
   "browser/live_start": [BrowserLiveStartParams, BrowserLiveStartResult];
   "browser/live_stop": [BrowserLiveStopParams, Empty];
   "browser/open_setup": [BrowserOpenSetupParams, Empty];
+  "browser/paths": [BrowserPathsParams, BrowserPathsResult];
   "browser/reveal": [BrowserRevealParams, Empty];
   "browser/site_icon": [BrowserSiteIconParams, BrowserSiteIconResult];
   "browser/status": [Record<string, never>, BrowserStatus];
