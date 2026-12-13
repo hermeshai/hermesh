@@ -11,12 +11,15 @@ export const officialCenter = "https://hermesh.io";
 export type AppLink =
   | { kind: "link"; code: string; owner?: string; account?: string }
   | { kind: "join"; owner: string; account?: string }
-  | { kind: "wake"; code: string };
+  | { kind: "wake"; code: string }
+  | { kind: "share"; url: string; name?: string };
 
 /**
  * hermesh://link?code=… (the browser sign-in came back with a link code),
  * hermesh://join?owner=… (the account already has an owner: join it)
- * or hermesh://wake?code=… (an agent's wake link, docs/agent-names.md §7.2).
+ * hermesh://wake?code=… (an agent's wake link, docs/agent-names.md §7.2)
+ * or hermesh://share?… (an invite to observe a session, docs/collaboration.md §3.2:
+ * the owner's kernel reads the rest; name is who made it, as the link says).
  */
 export function parseAppLink(s: string): AppLink | null {
   let u: URL;
@@ -38,6 +41,10 @@ export function parseAppLink(s: string): AppLink | null {
   if (u.host === "wake") {
     const code = u.searchParams.get("code");
     return code ? { kind: "wake", code } : null;
+  }
+  if (u.host === "share") {
+    const name = u.searchParams.get("name");
+    return u.searchParams.get("offer") ? { kind: "share", url: s, ...(name && { name }) } : null;
   }
   return null;
 }
