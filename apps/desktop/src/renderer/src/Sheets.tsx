@@ -112,7 +112,7 @@ function Body({ sheet }: { sheet: Sheet }) {
     case "share":
       return <ShareSheet machineId={sheet.machineId} sessionId={sheet.sessionId} title={sheet.title} />;
     case "shareAccept":
-      return <AcceptShareSheet url={sheet.url} name={sheet.name} />;
+      return <AcceptShareSheet url={sheet.url} />;
     case "shareWho":
       return <ShareWhoSheet sessionId={sheet.sessionId} />;
   }

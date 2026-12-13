@@ -50,14 +50,18 @@
   },
   "accept": {
     "title": "{{name}} lädt dich ein, eine Sitzung zu beobachten",
+    "fromCenter": "Name und Bild stammen aus dem Hermesh-Konto der Person.",
     "body": "Wenn du annimmst, bestätigt {{name}} auf dem eigenen Gerät. Bis dahin siehst du nichts. Beim Zusehen sehen alle, die diese Sitzung sehen können, deinen Spitznamen, dein Bild und ob du online bist.",
     "seen": "Andere sehen",
-    "nickNote": "Du kannst deinen Spitznamen ändern.",
+    "nickNote": "Du kannst deinen Spitznamen ändern. Andere sehen außerdem dein Bild, wie du dich anmeldest, und deine E-Mail-Adresse, teilweise verdeckt.",
     "later": "Später",
     "button": "Annehmen",
     "waitingTitle": "Warten auf die Bestätigung von {{name}}",
     "waitingBody": "Nach der Bestätigung erscheint die Sitzung in der Seitenleiste unter „Mit mir geteilt“.",
-    "ok": "OK"
+    "ok": "OK",
+    "loading": "Link wird geprüft …",
+    "failedTitle": "Diese Einladung lässt sich nicht öffnen",
+    "gone": "Dieser Link wurde von jemand anderem verwendet, zurückgezogen oder ist abgelaufen. Bitte um einen neuen."
   },
   "sidebar": {
     "group": "Mit mir geteilt",

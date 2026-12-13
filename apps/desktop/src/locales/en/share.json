@@ -50,14 +50,18 @@
   },
   "accept": {
     "title": "{{name}} invites you to observe a session",
+    "fromCenter": "The name and picture come from their Hermesh account.",
     "body": "Once you accept, {{name}} confirms on their device. You see nothing until then. While you watch, the people who can see this session see your nickname, picture and whether you’re online.",
     "seen": "They’ll see",
-    "nickNote": "You can change your nickname.",
+    "nickNote": "You can change your nickname. They’ll also see your picture, how you sign in and your email address, partly hidden.",
     "later": "Not Now",
     "button": "Accept",
     "waitingTitle": "Waiting for {{name}} to confirm",
     "waitingBody": "Once they confirm, the session appears under Shared with Me in the sidebar.",
-    "ok": "OK"
+    "ok": "OK",
+    "loading": "Checking this link…",
+    "failedTitle": "This invite can’t be opened",
+    "gone": "This link was used by someone else, withdrawn, or has expired. Ask them for a new one."
   },
   "sidebar": {
     "group": "Shared with Me",

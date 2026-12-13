@@ -56,7 +56,7 @@ export function MainWindow() {
         const l = parseAppLink(url);
         if (!l) return;
         if (l.kind === "share") {
-          set({ sheet: { kind: "shareAccept", url: l.url, name: l.name } });
+          set({ sheet: { kind: "shareAccept", url: l.url } });
           return;
         }
         if (l.kind === "wake") {

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useTranslation } from "react-i18next";
 import { agoText, dateOf } from "@hermesh/core";
 import { grantColor } from "@hermesh/ui";
@@ -7,7 +8,7 @@ import { local } from "../api";
 import { Icon } from "../icons";
 import { ErrorLine, SignerWaiting, useAction } from "../sheets/common";
 import { QR } from "../sheets/Add";
-import { useStore } from "../store";
+import { errorText, useStore } from "../store";
 import { avatarSrc, facesFor, personName, presenceOf, requestsOf, sharedSession, sharesOf, viewerOf, type Face } from "./model";
 import "./share.css";
 
@@ -273,23 +274,58 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
   );
 }
 
-/** An invite link opened on this device (§3.2): who made it, the nickname others will see, Accept; then the wait for the owner. */
-export function AcceptShareSheet({ url, name }: { url: string; name?: string }) {
+/** What went wrong with an invite link: one used by someone else, withdrawn or expired is not found. */
+function inviteError(e: unknown, gone: string): string {
+  return ConnectError.from(e).code === Code.NotFound ? gone : errorText(e);
+}
+
+/** An invite link opened on this device (§3.2): who made it, as the center knows them (a link names nobody), what they will see of this account, Accept; then the wait for the owner. */
+export function AcceptShareSheet({ url }: { url: string }) {
   const { t } = useTranslation("share");
   const st = useStore();
   const act = useAction();
   const [nick, setNick] = useState(st.sharing?.accountName ?? "");
-  const [sharer, setSharer] = useState<string | null>(null);
-  const who = sharer ?? name ?? "";
-  const sharerPerson: SharePerson = { $typeName: "hermesh.local.v1.SharePerson", ownerId: who, name: who, avatarUrl: "", accountHint: "", provider: "" };
-  if (sharer !== null) {
+  const [sharer, setSharer] = useState<SharePerson>();
+  const [failed, setFailed] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  useEffect(() => {
+    let live = true;
+    local.previewShareInvite({ link: url }).then(
+      (p) => live && setSharer(p.sharer),
+      (e) => live && setFailed(inviteError(e, t("accept.gone"))),
+    );
+    return () => {
+      live = false;
+    };
+  }, [url, t]);
+  const close = () => st.set({ sheet: null });
+  if (failed) {
+    return (
+      <div className="share-center" data-testid="share-accept-failed">
+        <h3 id="sheet-title">{t("accept.failedTitle")}</h3>
+        <p className="sub">{failed}</p>
+        <div className="sheet-foot">
+          <button className="btn primary" onClick={close}>{t("accept.ok")}</button>
+        </div>
+      </div>
+    );
+  }
+  if (!sharer) {
+    return (
+      <div className="share-center" data-testid="share-accept-loading">
+        <p className="sub" id="sheet-title">{t("accept.loading")}</p>
+      </div>
+    );
+  }
+  const who = personName(sharer);
+  if (accepted) {
     return (
       <div className="share-center" data-testid="share-accepted">
-        <PersonAvatar person={sharerPerson} size="lg" />
+        <PersonAvatar person={sharer} size="lg" />
         <h3 id="sheet-title">{t("accept.waitingTitle", { name: who })}</h3>
         <p className="sub">{t("accept.waitingBody")}</p>
         <div className="sheet-foot">
-          <button className="btn primary" onClick={() => st.set({ sheet: null })}>{t("accept.ok")}</button>
+          <button className="btn primary" onClick={close}>{t("accept.ok")}</button>
         </div>
       </div>
     );
@@ -297,20 +333,24 @@ export function AcceptShareSheet({ url, name }: { url: string; name?: string }) 
   const accept = async () => {
     const n = nick.trim();
     if (!n) return;
-    let got = "";
     const ok = await act.go(async () => {
       if (n !== st.sharing?.accountName) await local.setAccountName({ name: n });
-      got = (await local.acceptShareInvite({ link: url })).sharerName;
+      try {
+        await local.acceptShareInvite({ link: url });
+      } catch (e) {
+        throw new Error(inviteError(e, t("accept.gone")));
+      }
     });
     if (ok) {
       localStorage.setItem(nickShownKey, "1");
-      setSharer(got || name || "");
+      setAccepted(true);
     }
   };
   return (
     <div className="share-center" data-testid="share-accept">
-      <PersonAvatar person={sharerPerson} size="lg" />
+      <PersonAvatar person={sharer} size="lg" />
       <h3 id="sheet-title">{t("accept.title", { name: who })}</h3>
+      <p className="from" data-testid="share-accept-from">{t("accept.fromCenter")}</p>
       <p className="sub">{t("accept.body", { name: who })}</p>
       <div className="facts">
         <div className="fact">
@@ -333,7 +373,7 @@ export function AcceptShareSheet({ url, name }: { url: string; name?: string }) 
       </div>
       <ErrorLine text={act.error} />
       <div className="sheet-foot">
-        <button className="btn" disabled={act.busy} onClick={() => st.set({ sheet: null })}>{t("accept.later")}</button>
+        <button className="btn" disabled={act.busy} onClick={close}>{t("accept.later")}</button>
         <button className="btn primary" disabled={act.busy || !nick.trim()} data-testid="share-accept-go" onClick={() => void accept()}>{t("accept.button")}</button>
       </div>
     </div>

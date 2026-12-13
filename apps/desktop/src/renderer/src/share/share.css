@@ -51,6 +51,7 @@
 
 .share-center{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px}
 .share-center .sub{margin:0}
+.share-center .from{margin:-4px 0 2px;font-size:11.5px;color:var(--l3)}
 .share-center .sheet-foot{align-self:stretch}
 .share-center .facts{align-self:stretch;text-align:left;border-radius:10px;background:var(--fill);padding:10px 12px;margin-top:6px}
 .share-center .fact{display:flex;gap:12px;align-items:flex-start}

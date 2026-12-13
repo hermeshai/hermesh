@@ -12,7 +12,7 @@ export type AppLink =
   | { kind: "link"; code: string; owner?: string; account?: string }
   | { kind: "join"; owner: string; account?: string }
   | { kind: "wake"; code: string }
-  | { kind: "share"; url: string; name?: string };
+  | { kind: "share"; url: string };
 
 /**
  * hermesh://link?code=… (the browser sign-in came back with a link code),
@@ -42,10 +42,9 @@ export function parseAppLink(s: string): AppLink | null {
     const code = u.searchParams.get("code");
     return code ? { kind: "wake", code } : null;
   }
-  if (u.host === "share") {
-    const name = u.searchParams.get("name");
-    return u.searchParams.get("offer") ? { kind: "share", url: s, ...(name && { name }) } : null;
-  }
+  // A name in it (older apps wrote one) is not used: who made the link is
+  // what the center says (PreviewShareInvite).
+  if (u.host === "share") return u.searchParams.get("offer") ? { kind: "share", url: s } : null;
   return null;
 }
 
