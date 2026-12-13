@@ -580,7 +580,7 @@ func TestFilesBothWays(t *testing.T) {
 	e.ch.Say(channel.Message{Place: ownerD, From: owner, ID: "om_f", Time: time.Now(), Text: "看看这个", Files: []channel.File{{Key: "k", Name: "数据.csv"}}})
 	e.wait("the reply", func() bool { return len(e.sent(kind(channel.Reply))) == 1 })
 	p := e.prompts()[0].Prompt.Text
-	if !strings.Contains(p, "[附件：数据.csv，已存到 ") || !strings.Contains(p, "inbox/数据.csv]") {
+	if !strings.Contains(p, "[附件：数据.csv，已存到 ") || !strings.Contains(p, filepath.Join("inbox", "数据.csv")+"]") {
 		t.Fatalf("prompt: %q", p)
 	}
 	if r := e.sent(kind(channel.Reply))[0]; len(r.Out.Files) != 1 || r.Out.Files[0].Name != "报告.png" || !r.Out.Files[0].Image || !filepath.IsAbs(r.Out.Files[0].Path) {
