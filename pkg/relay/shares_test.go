@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -155,9 +156,18 @@ func (p *person) newMachine() *machine.Machine {
 
 var bg = context.Background()
 
+// offer registers a link of p's.
+func (p *person) offer(id string) {
+	p.w.t.Helper()
+	if _, err := p.owner.OfferShare(bg, &relayv1.OfferShareRequest{OfferId: id}); err != nil {
+		p.w.t.Fatal(err)
+	}
+}
+
 // publishAsked publishes share in answer to a request p makes for it.
 func (a *person) publishAsked(p *person, share *identityv1.Signed) error {
 	offer := "offer_" + identity.RandomCode(8)
+	a.offer(offer)
 	if _, err := p.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: p.request(p.device, a, offer)}); err != nil {
 		return err
 	}
@@ -276,7 +286,8 @@ func TestShareThroughRelay(t *testing.T) {
 	aSees, bSees := watch(a), watch(b)
 	aSees("empty lists", func(u *relayv1.OwnerUpdate) bool { return u.Shares != nil && u.SharedWithMe != nil })
 
-	// b asks; a is told who asks, by their account.
+	// b asks with a's link; a is told who asks, by their account.
+	a.offer("offer1")
 	if _, err := b.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: b.request(b.device, a, "offer1")}); err != nil {
 		t.Fatal(err)
 	}
@@ -343,6 +354,7 @@ func TestShareThroughRelay(t *testing.T) {
 	}
 
 	// An answer to b's request cannot be a share with someone else.
+	a.offer("offer2")
 	if _, err := b.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: b.request(b.device, a, "offer2")}); err != nil {
 		t.Fatal(err)
 	}
@@ -439,13 +451,28 @@ func TestShareRelayRefuses(t *testing.T) {
 		t.Fatalf("stored: %v", l.Shares)
 	}
 
-	// Requests: in someone else's name, for someone not here, and too many.
+	// Requests: in someone else's name, for someone not here, with no link.
 	c := w.newPerson("Gu")
 	if _, err := b.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: c.request(c.device, a, "o")}); code(err) != connect.CodePermissionDenied {
 		t.Errorf("a request in someone else's name: %v", err)
 	}
 	if _, err := b.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: b.request(b.device, stranger, "o")}); code(err) != connect.CodeNotFound {
 		t.Errorf("a request to someone not here: %v", err)
+	}
+	if _, err := b.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: b.request(b.device, a, "never_made")}); code(err) != connect.CodeNotFound {
+		t.Errorf("a request with a link a never made: %v", err)
+	}
+	if _, err := b.owner.LookupShareOffer(bg, &relayv1.LookupShareOfferRequest{SharerOwnerId: a.ownerID, OfferId: "never_made"}); code(err) != connect.CodeNotFound {
+		t.Errorf("looking up a link a never made: %v", err)
+	}
+	// a makes a link: whoever holds it learns a's name and picture, no more.
+	a.offer("same")
+	got, err := b.owner.LookupShareOffer(bg, &relayv1.LookupShareOfferRequest{SharerOwnerId: a.ownerID, OfferId: "same"})
+	if err != nil || !proto.Equal(got.Sharer, &relayv1.Person{OwnerId: a.ownerID, Name: "An", AvatarUrl: "https://avatars.test/" + a.ownerID}) || got.ExpiresAt == nil {
+		t.Fatalf("looking up a's link: %v %v", got, err)
+	}
+	if _, err := a.owner.LookupShareOffer(bg, &relayv1.LookupShareOfferRequest{SharerOwnerId: a.ownerID, OfferId: "same"}); code(err) != connect.CodeFailedPrecondition {
+		t.Errorf("a looking up its own link: %v", err)
 	}
 	// The same offer again takes no second place.
 	for range 3 {
@@ -456,23 +483,58 @@ func TestShareRelayRefuses(t *testing.T) {
 	if l, _ := a.owner.ListShares(bg, &relayv1.ListSharesRequest{}); len(l.GetRequests()) != 1 {
 		t.Fatalf("requests waiting: %d", len(l.GetRequests()))
 	}
-	// a declines it.
+	// One link is one person's: once b asked with it, c can neither look it up nor ask.
+	if _, err := c.owner.LookupShareOffer(bg, &relayv1.LookupShareOfferRequest{SharerOwnerId: a.ownerID, OfferId: "same"}); code(err) != connect.CodeNotFound {
+		t.Errorf("c looking up a link b asked with: %v", err)
+	}
+	if _, err := c.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: c.request(c.device, a, "same")}); code(err) != connect.CodeNotFound {
+		t.Errorf("c asking with a link b asked with: %v", err)
+	}
+	// a declines it: the link is spent.
 	if _, err := a.owner.DeclineShareRequest(bg, &relayv1.DeclineShareRequestRequest{OfferId: "same"}); err != nil {
 		t.Fatal(err)
 	}
 	if l, _ := a.owner.ListShares(bg, &relayv1.ListSharesRequest{}); len(l.GetRequests()) != 0 {
 		t.Fatalf("requests waiting after declining: %d", len(l.GetRequests()))
 	}
-	// One owner's requests are limited by the minute.
+	if _, err := b.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: b.request(b.device, a, "same")}); code(err) != connect.CodeNotFound {
+		t.Errorf("asking again with a declined link: %v", err)
+	}
+	// One owner's lookups and requests are limited by the minute.
 	var refused error
-	for i := range 20 {
-		if _, err := b.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: b.request(b.device, a, "o"+string(rune('a'+i)))}); err != nil {
+	for range 20 {
+		if _, err := c.owner.LookupShareOffer(bg, &relayv1.LookupShareOfferRequest{SharerOwnerId: a.ownerID, OfferId: "x"}); code(err) != connect.CodeNotFound {
 			refused = err
 			break
 		}
 	}
 	if code(refused) != connect.CodeResourceExhausted {
-		t.Fatalf("20 requests in a row: %v", refused)
+		t.Fatalf("20 lookups in a row: %v", refused)
+	}
+	// A sharer's links waiting to be used are bounded.
+	for i := range 50 {
+		a.offer(fmt.Sprintf("of_%d", i))
+	}
+	if _, err := a.owner.OfferShare(bg, &relayv1.OfferShareRequest{OfferId: "one_too_many"}); code(err) != connect.CodeResourceExhausted {
+		t.Fatalf("the 51st link: %v", err)
+	}
+	if _, err := a.owner.OfferShare(bg, &relayv1.OfferShareRequest{OfferId: ""}); code(err) != connect.CodeInvalidArgument {
+		t.Fatalf("a link without an id: %v", err)
+	}
+}
+
+// Nobody can ask anything of an owner who made no link: such a person is
+// never shown a request, nor told anyone's name.
+func TestNoRequestWithoutALink(t *testing.T) {
+	w := newWorld(t)
+	v, x := w.newPerson("Vee"), w.newPerson("Mallory")
+	for i := range 5 {
+		if _, err := x.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: x.request(x.device, v, fmt.Sprintf("guess_%d", i))}); code(err) != connect.CodeNotFound {
+			t.Fatalf("a request of someone who made no link: %v", err)
+		}
+	}
+	if l, err := v.owner.ListShares(bg, &relayv1.ListSharesRequest{}); err != nil || len(l.Requests) != 0 {
+		t.Fatalf("what Vee is shown: %v %v", l, err)
 	}
 }
 
