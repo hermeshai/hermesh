@@ -46,7 +46,7 @@ type Sent struct {
 func NewChannel() *Channel {
 	return &Channel{
 		KindName: "feishu",
-		Caps:     channel.Capabilities{Edit: true, Buttons: true, Quote: true, Reactions: true, MaxText: 4000, MaxFile: 1 << 20},
+		Caps:     channel.Capabilities{Edit: true, Buttons: true, Quote: true, Reactions: true, Groups: true, MaxText: 4000, MaxFile: 1 << 20},
 		SelfP:    channel.Person{ID: "bot", Name: "Her"},
 		ready:    make(chan struct{}),
 		groups:   map[string]channel.Place{},

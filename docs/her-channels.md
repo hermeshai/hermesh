@@ -571,13 +571,24 @@ hub、Her、内核都不用改。
 - **准入检查。** 用 `getChatMember` 判断单聊的人是否在机器人所在的某个群里。
 - **群迁移。** 普通群升级为超级群时群标识会变，映射随之迁移。
 
+### 6.7.1 微信适配
+
+微信走腾讯的 iLink 机器人网关（`ilinkai.weixin.qq.com`），协议参照本机 movieclaw 项目的微信渠道和腾讯发布的 `@tencent-weixin/openclaw-weixin` 包，代码在 `internal/channel/weixin`。
+
+- **接入：扫码登录。** `get_bot_qrcode?bot_type=3` 拿到二维码，轮询 `get_qrcode_status`：`wait` → `scaned` → `confirmed`（带回 `bot_token`、机器人标识、扫码人的微信标识和网关地址）。手机要求核对数字时（`need_verifycode`）App 显示输入框，`channels/register_code` 把数字交上去；输错显示“数字不对”，错太多（`verify_code_blocked`）要重新取码。二维码 5 分钟有效，没扫过的过期后自动换新，最多换 3 次；`scaned_but_redirect` 时改问它给的地址。扫码的人直接就是主人，不用认领码。
+- **只有单聊。** 机器人只能和扫码的主人单聊，不能进群；`Capabilities.Groups` 为假，欢迎语、“接下来”和 App 里都不提群。
+- **传输。** `getupdates` 长轮询，游标（`get_updates_buf`）和每个人最近的 `context_token` 存在机器的存储里（`channels/weixin/<机器人>`），重启后接着读。回复必须带上对方最近一条消息的 `context_token`。
+- **消息形态。** 没有编辑、按钮、引用和表情回应：不发进度消息，批准写成“请在 Hermesh 里批准”，问题列出编号选项。Markdown 转成纯文本（标题、列表、引用、链接、代码都有对应写法），长于 3800 字的分成几条。**每条 sendmessage 只带一项**：Her 的每次 `send_to_user` 是一条消息，文字和每个附件也各是一条。
+- **文件。** 图片、视频、文件和语音走微信 CDN（`novac2c.cdn.weixin.qq.com/c2c`），内容用 AES-128-ECB 加密：发送时先 `getuploadurl`，把密文传到 CDN，用返回的 `x-encrypted-param` 组成消息；收到时按消息里的密钥解密。语音用微信自己的转写文字，没有转写时写明“一条语音，没能转成文字”。上限 100 MB。
+- **失效。** 网关返回 -14（或 HTTP 401/403）表示登录失效：账号显示“凭据已失效”，App 提供“重新扫码”；用同一个微信再扫，原来的账号换上新凭据，各场所的对话都在。
+
 ### 6.8 App 的接口
 
 渠道由 hermeshd 管，App 通过 Her 的同一条连接调用：`HerService.Call` 里方法名以 `channels/` 开头的请求由 hermeshd 自己回答，不进 her。机器在 `HerStatus.methods` 里列出这些方法；没列出的机器不显示渠道卡片。没有推送：渠道页面打开时每 2 秒重新读一次。
 
 | 方法 | 参数 | 结果 |
 |---|---|---|
-| `channels/list` | — | `{accounts: Account[], kinds: ["feishu","lark","telegram"], manual: Manual}` |
+| `channels/list` | — | `{accounts: Account[], kinds: ["feishu","lark","telegram","weixin"], manual: Manual}` |
 | `channels/places` | `account_id` | `{places: Place[]}`，主人单聊在最前，其余按最近活动 |
 | `channels/set_paused` | `account_id`, `place`（Place.key）, `on` | `{}` |
 | `channels/set_blocked` | `account_id`, `person`（Person.id）, `on` | `{}`；主人不能被拉黑 |
@@ -585,8 +596,9 @@ hub、Her、内核都不用改。
 | `channels/claim_code` | `account_id` | `{code, until}`：新的认领码 |
 | `channels/remove` | `account_id` | `{}`：断开并删除凭据；各场所的对话保留 |
 | `channels/connect` | `kind: "telegram", token`，或 `kind: "feishu"\|"lark", app_id, app_secret` | `{account_id, name, code, until}`；凭据先校验，失败时错误信息可以直接显示 |
-| `channels/register` | `kind: "feishu"\|"lark"` | `{id, url, expires}`：扫码创建应用；`url` 就是二维码的内容，也是手机上“在飞书中打开”的链接 |
-| `channels/registration` | `id` | `{state: "waiting"\|"connected"\|"expired"\|"denied"\|"failed", account_id?, name?, error?}` |
+| `channels/register` | `kind: "feishu"\|"lark"\|"weixin"` | `{id, url, expires}`：扫码创建应用或登录微信；`url` 就是二维码的内容，也是手机上“在飞书中打开”的链接 |
+| `channels/registration` | `id` | `{state: "waiting"\|"connected"\|"expired"\|"denied"\|"failed", account_id?, name?, error?, url?}`；微信还有 `"scanned"`（等手机上确认）、`"need_code"`/`"bad_code"`（输手机上的数字）和 `"blocked"`，`url` 是二维码换新后的内容 |
+| `channels/register_code` | `id`, `code` | `{}`：微信登录时手机上显示的数字 |
 | `channels/register_cancel` | `id` | `{}` |
 
 ```
@@ -602,7 +614,7 @@ Manual  = { scopes: {scopes: {tenant: string[], user: []}},   // 手动创建应
             events: string[], callbacks: string[] }           // 要订阅的事件和回调，和扫码创建的应用一样
 ```
 
-测试替身：hermeshd 读 `HERMESH_TELEGRAM_API`（Telegram Bot API 的地址）、`HERMESH_FEISHU_OPEN`（飞书开放平台的地址）和 `HERMESH_FEISHU_ACCOUNTS`（扫码创建应用的地址），e2e 用它们把渠道接到本地的假服务上（`e2e/telegramfake_test.go`、`e2e/feishufake_test.go`）。正式环境不设置。
+测试替身：hermeshd 读 `HERMESH_TELEGRAM_API`（Telegram Bot API 的地址）、`HERMESH_FEISHU_OPEN`（飞书开放平台的地址）、`HERMESH_FEISHU_ACCOUNTS`（扫码创建应用的地址）、`HERMESH_WEIXIN_API` 和 `HERMESH_WEIXIN_CDN`（微信网关和 CDN），e2e 用它们把渠道接到本地的假服务上（`e2e/telegramfake_test.go`、`e2e/feishufake_test.go`、`internal/channel/weixin/weixinfake`）。正式环境不设置。
 
 会话列表和对话页靠会话上的 `HerSource`（`channel`、`place_kind`、`place_name`、`account_id`、`place_id`）认出共享场所的对话。渠道里来的每条消息，第一行是 `[飞书群「前端组」· 来自 小周 · 消息号 m1]` 或 `[飞书单聊 · 来自 王磊 · 消息号 m3]`（正则 `^\[([^\]\n]+?) ?· 来自 ([^\]\n]+) · 消息号 (m\d+)\]$`），之后可能有 `[附件：名字，已存到 路径]` 行和一段 `<background>…</background>`。对话页把第一行显示成提问人的标注，背景收起；没有这一行的用户消息是主人在 App 里说的。
 

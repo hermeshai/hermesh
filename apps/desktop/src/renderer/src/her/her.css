@@ -1027,6 +1027,8 @@ button.hp-card:active{transform:scale(.985)}
 .ch-code{align-self:center;display:inline-flex;align-items:center;gap:10px;padding:10px 18px;border:0;border-radius:10px;background:var(--fill2);font:600 20px/1.2 var(--mono);letter-spacing:.04em;color:var(--l1);cursor:pointer;user-select:text}
 .ch-code .ic{width:14px;height:14px;color:var(--l3)}
 .ch-code:hover{background:var(--fill)}
+.ch-digits{align-self:center;width:180px;padding:10px 14px;border:0;border-radius:10px;background:var(--fill2);font:600 22px/1.2 var(--mono);letter-spacing:.3em;text-align:center;color:var(--l1);outline:none}
+.ch-digits:focus{box-shadow:0 0 0 2px var(--accent)}
 .her .set-note.ch-err{margin-top:6px}
 .ch-in{flex:1;min-width:0;max-width:210px;margin-left:auto}
 .ch-ava{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--fill2);color:var(--l2)}
