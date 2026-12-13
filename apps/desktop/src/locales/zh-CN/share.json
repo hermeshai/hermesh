@@ -108,6 +108,25 @@
   },
   "attention": {
     "asks": "{{name}} 请求观察「{{title}}」",
-    "open": "查看"
+    "open": "查看",
+    "invited": "{{name}} 邀请你观察一个会话",
+    "invitedDetail": "邀请发到了你的邮箱。你接受后，对方还要确认。"
+  },
+  "email": {
+    "head": "通过邮件邀请",
+    "placeholder": "对方的邮箱",
+    "send": "发送邀请",
+    "note": "邮件里会显示你的邮箱 {{email}} 和昵称。",
+    "sent": "已发送邀请到 {{email}}",
+    "already": "已经邀请过 {{email}}，对方还没有接受",
+    "took": "领取了发往 {{email}} 的邀请",
+    "waitingHead": "已发邮件邀请",
+    "waiting_other": "等待对方接受 · 还有 {{count}} 天有效",
+    "withdraw": "撤回",
+    "withdrawn": "已撤回发给 {{email}} 的邀请",
+    "tooMany": "你发出的邮件邀请暂时太多了。等对方接受或邀请过期后再发，或者明天再试。",
+    "bad": "请输入一个邮箱地址。",
+    "paused": "邮件邀请暂时不可用，请用链接邀请。",
+    "stopped": "你的账号已停用邮件邀请，请用链接邀请。"
   }
 }

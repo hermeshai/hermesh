@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useTranslation } from "react-i18next";
-import { agoText, dateOf } from "@hermesh/core";
+import { agoText, dateOf, language } from "@hermesh/core";
 import { grantColor } from "@hermesh/ui";
 import type { Share, SharePerson } from "@hermesh/proto/local";
 import { local } from "../api";
@@ -9,7 +9,7 @@ import { Icon } from "../icons";
 import { ErrorLine, SignerWaiting, useAction } from "../sheets/common";
 import { QR } from "../sheets/Add";
 import { errorText, useStore } from "../store";
-import { avatarSrc, facesFor, personName, presenceOf, requestsOf, sharedSession, sharesOf, viewerOf, type Face } from "./model";
+import { avatarSrc, emailInvitesOf, facesFor, looksLikeEmail, mailLocale, personName, presenceOf, requestsOf, sharedSession, sharesOf, viewerOf, type Face } from "./model";
 import "./share.css";
 
 // Sharing a session with another person to observe (docs/collaboration.md §3):
@@ -77,6 +77,7 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
   const sh = st.sharing;
   const shares = sharesOf(sh, sessionId);
   const requests = requestsOf(sh, sessionId);
+  const emailed = emailInvitesOf(sh, sessionId);
   const presence = presenceOf(sh, sessionId);
   const me: SharePerson = { $typeName: "hermesh.local.v1.SharePerson", ownerId: st.status?.ownerId ?? "", name: sh?.accountName ?? "", avatarUrl: st.status?.accountAvatarUrl ?? "", accountHint: "", provider: "" };
   const act = useAction();
@@ -84,6 +85,9 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
   const [qr, setQr] = useState(false);
   const [copied, setCopied] = useState(false);
   const [nick, setNick] = useState<string | null>(null);
+  // What the nickname asked first was for: a link, or the email typed.
+  const [then, setThen] = useState<"link" | "email">("link");
+  const [email, setEmail] = useState("");
   const [signing, setSigning] = useState("");
   const [revoking, setRevoking] = useState<Share | null>(null);
   const close = () => st.set({ sheet: null });
@@ -96,10 +100,23 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
       setQr(false);
       setCopied(false);
     });
+  const sendEmail = () =>
+    act.go(async () => {
+      const to = email.trim().toLowerCase();
+      try {
+        const r = await local.inviteShareByEmail({ machineId, sessionId, email: to, locale: mailLocale(language()) });
+        st.show(t(r.already ? "email.already" : "email.sent", { email: to }));
+        setEmail("");
+      } catch (e) {
+        const k = emailErrorKeys.get(ConnectError.from(e).code);
+        throw k ? new Error(t(k)) : e;
+      }
+    });
   // The first invite says once that the other person sees this account's nickname, and lets it be changed (§3.1); one is needed.
-  const inviteAsked = () => {
+  const inviteAsked = (what: "link" | "email") => {
+    setThen(what);
     if (!sh?.accountName || localStorage.getItem(nickShownKey) !== "1") setNick(sh?.accountName ?? "");
-    else void makeInvite();
+    else void (what === "email" ? sendEmail() : makeInvite());
   };
   const nickGo = async () => {
     const name = (nick ?? "").trim();
@@ -110,7 +127,7 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
     if (!ok) return;
     localStorage.setItem(nickShownKey, "1");
     setNick(null);
-    void makeInvite();
+    void (then === "email" ? sendEmail() : makeInvite());
   };
 
   if (revoking) {
@@ -178,6 +195,7 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
                   <div className="pt">
                     <div className="pn">{t("panel.asks", { name })}</div>
                     {hint && <div className="pd">{hint}</div>}
+                    {r.email && <div className="pd" data-testid="share-request-email">{t("email.took", { email: r.email })}</div>}
                   </div>
                   <div className="racts">
                     <button
@@ -205,6 +223,34 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
                       {t("panel.decline")}
                     </button>
                   </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {emailed.length > 0 && (
+        <>
+          <div className="sub-h">{t("email.waitingHead")}</div>
+          <div className="plist">
+            {emailed.map((e) => {
+              const until = dateOf(e.expiresAt);
+              const days = until ? Math.max(1, Math.round((until.getTime() - Date.now()) / 86_400_000)) : 7;
+              return (
+                <div key={e.offerId} className="prow" data-testid="share-emailed">
+                  <span className="av pav pav-md mailav" aria-hidden="true"><Icon name="mail" /></span>
+                  <div className="pt">
+                    <div className="pn">{e.email}</div>
+                    <div className="pd">{t("email.waiting", { count: days })}</div>
+                  </div>
+                  <button
+                    className="btn sm"
+                    disabled={busy}
+                    data-testid="share-withdraw"
+                    onClick={() => void act.go(() => local.declineShareRequest({ offerId: e.offerId })).then((ok) => ok && st.show(t("email.withdrawn", { email: e.email })))}
+                  >
+                    {t("email.withdraw")}
+                  </button>
                 </div>
               );
             })}
@@ -262,17 +308,46 @@ export function ShareSheet({ machineId, sessionId, title }: { machineId: string;
           </div>
         </>
       )}
+      {sh?.byEmail && nick === null && (
+        <div className="mailinv">
+          <div className="sub-h">{t("email.head")}</div>
+          <div className="rowx">
+            <input
+              className="field"
+              type="email"
+              value={email}
+              placeholder={t("email.placeholder")}
+              data-testid="share-email"
+              onChange={(e) => {
+                setEmail(e.target.value);
+                act.clear();
+              }}
+              onKeyDown={(e) => e.key === "Enter" && looksLikeEmail(email) && !busy && inviteAsked("email")}
+            />
+            <button className="btn" disabled={busy || !looksLikeEmail(email)} data-testid="share-email-go" onClick={() => inviteAsked("email")}>{t("email.send")}</button>
+          </div>
+          <p className="note">{t("email.note", { email: sh.accountEmail })}</p>
+        </div>
+      )}
       <ErrorLine text={act.error} />
       <div className="sheet-foot">
         <span className="hint">{t("panel.hint")}</span>
         {nick === null && !invite && (
-          <button className="btn primary" disabled={busy} data-testid="share-invite" onClick={inviteAsked}>{t("panel.invite")}</button>
+          <button className="btn primary" disabled={busy} data-testid="share-invite" onClick={() => inviteAsked("link")}>{t("panel.invite")}</button>
         )}
         <button className="btn" onClick={close}>{ts("done")}</button>
       </div>
     </div>
   );
 }
+
+/** What went wrong sending an invite by email, as a key of the app's words where the center's are English. */
+const emailErrorKeys = new Map<Code, "email.tooMany" | "email.bad" | "email.paused" | "email.stopped">([
+  [Code.ResourceExhausted, "email.tooMany"],
+  [Code.InvalidArgument, "email.bad"],
+  [Code.Unavailable, "email.paused"],
+  [Code.PermissionDenied, "email.stopped"],
+]);
 
 /** What went wrong with an invite link: one used by someone else, withdrawn or expired is not found. */
 function inviteError(e: unknown, gone: string): string {

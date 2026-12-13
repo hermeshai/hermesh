@@ -78,3 +78,9 @@
 .share-ro button,.share-ro input,.share-ro textarea{pointer-events:none}
 
 .srow.pend{color:var(--l2);cursor:default}
+.mailinv{display:flex;flex-direction:column;gap:6px}
+.mailinv .rowx{display:flex;gap:8px}
+.mailinv .rowx .field{flex:1;min-width:0}
+.mailinv .note{margin:0;font-size:11.5px;color:var(--l3);line-height:1.5}
+.mailav{background:var(--fill);color:var(--l2);display:inline-flex;align-items:center;justify-content:center}
+.mailav svg{width:15px;height:15px}
