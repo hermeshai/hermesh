@@ -255,6 +255,7 @@ func (p *labOwner) newMachineToStop() (m *machine.Machine, shared, private strin
 func (l *shareLab) share(a, b *labDevice, machineID, session string) string {
 	l.t.Helper()
 	bg := context.Background()
+	l.ready(a, b)
 	inv, err := a.local.CreateShareInvite(bg, &localv1.CreateShareInviteRequest{MachineId: machineID, SessionId: session})
 	if err != nil {
 		l.t.Fatal(err)
@@ -665,6 +666,15 @@ func TestSharedMachineReachedDirectly(t *testing.T) {
 	}
 }
 
+// ready waits until the devices know their center lets them share: a
+// link opened before is refused as another server's.
+func (l *shareLab) ready(ds ...*labDevice) {
+	l.t.Helper()
+	l.eventually("the center's sharing known", func() bool {
+		return !slices.ContainsFunc(ds, func(d *labDevice) bool { return !d.state().Available })
+	})
+}
+
 // mailedLink is the link the center put in its last invite to an address.
 func (l *shareLab) mailedLink(to string) string {
 	l.mu.Lock()
@@ -691,6 +701,7 @@ func TestShareByEmail(t *testing.T) {
 	l.mu.Unlock()
 	m, shared, _ := an.newMachine()
 	a, b, c := an.newDevice(), bo.newDevice(), cy.newDevice()
+	l.ready(a, b, c)
 	l.eventually("email invites offered", func() bool { return a.state().ByEmail && a.state().AccountEmail == "an@example.com" })
 
 	inv, err := a.local.InviteShareByEmail(bg, &localv1.InviteShareByEmailRequest{MachineId: m.MachineID(), SessionId: shared, Email: "Bo@Example.com", Locale: "zh"})
