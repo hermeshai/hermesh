@@ -166,8 +166,23 @@ extension HermeshUITests {
         XCTAssertTrue(feishuRow.waitForNonExistence(timeout: 20), "Feishu disconnected")
     }
 
-    private func channelsMenu() throws {
+    /// The session list: the menu on a phone, the sidebar beside the page on an iPad (always there).
+    private func showSessions() {
+        let drawer = app.descendants(matching: .any)["drawer"].firstMatch
+        if drawer.exists && !app.buttons["menu"].exists { return }
         openMenu()
+    }
+
+    /// Opens a place's conversation from the session list.
+    private func openPlace(_ title: String) {
+        showSessions()
+        let row = app.descendants(matching: .any)["drawer"].descendants(matching: .any)["session-\(title)"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "no session \(title)")
+        press(row)
+    }
+
+    private func channelsMenu() throws {
+        showSessions()
         let drawer = app.descendants(matching: .any)["drawer"]
         let front = drawer.descendants(matching: .any)["session-前端组"].firstMatch
         XCTAssertTrue(front.waitForExistence(timeout: 30), "the group's conversation, named after it")
@@ -192,7 +207,7 @@ extension HermeshUITests {
     }
 
     private func channelsConversation() throws {
-        openSession("前端组")
+        openPlace("前端组")
         let asker = app.descendants(matching: .any)["her-asker"].firstMatch
         XCTAssertTrue(asker.waitForExistence(timeout: 30), "who asked")
         XCTAssertTrue(asker.label.contains("小周") && asker.label.contains("Telegram群「前端组」"), asker.label)
@@ -210,7 +225,7 @@ extension HermeshUITests {
         XCTAssertTrue(background.waitForExistence(timeout: 5), "unfolded")
         herShot("Channels: what was said before")
 
-        openSession("小周")
+        openPlace("小周")
         XCTAssertTrue(field.waitForExistence(timeout: 30))
         try waitFor("the person's placeholder (\(shownPlaceholder(field)))") { shownPlaceholder(field) == "发消息给 小周" ? true : nil }
         herShot("Channels: a direct chat")
