@@ -6934,8 +6934,10 @@ func (*CheckAgentsResponse) Descriptor() ([]byte, []int) {
 }
 
 type ListMachineReposRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MachineId string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	// As hermesh.machine.v1.ListReposRequest.under.
+	Under         string `protobuf:"bytes,2,opt,name=under,proto3" json:"under,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6973,6 +6975,13 @@ func (*ListMachineReposRequest) Descriptor() ([]byte, []int) {
 func (x *ListMachineReposRequest) GetMachineId() string {
 	if x != nil {
 		return x.MachineId
+	}
+	return ""
+}
+
+func (x *ListMachineReposRequest) GetUnder() string {
+	if x != nil {
+		return x.Under
 	}
 	return ""
 }
@@ -7511,7 +7520,10 @@ type Project struct {
 	// Its folder is a git repository (hermesh.machine.v1.Project.repo).
 	Repo bool `protobuf:"varint,8,opt,name=repo,proto3" json:"repo,omitempty"`
 	// Normalized Git repository fingerprint for cross-environment matching.
-	RepoIdentity  *v12.RepoIdentity `protobuf:"bytes,9,opt,name=repo_identity,json=repoIdentity,proto3" json:"repo_identity,omitempty"`
+	RepoIdentity *v12.RepoIdentity `protobuf:"bytes,9,opt,name=repo_identity,json=repoIdentity,proto3" json:"repo_identity,omitempty"`
+	// As hermesh.machine.v1.Project.members: a project group's; path is its
+	// root folder, if it has one.
+	Members       []*v11.ProjectGroupMember `protobuf:"bytes,10,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7605,6 +7617,13 @@ func (x *Project) GetRepo() bool {
 func (x *Project) GetRepoIdentity() *v12.RepoIdentity {
 	if x != nil {
 		return x.RepoIdentity
+	}
+	return nil
+}
+
+func (x *Project) GetMembers() []*v11.ProjectGroupMember {
+	if x != nil {
+		return x.Members
 	}
 	return nil
 }
@@ -7928,6 +7947,94 @@ func (*RemoveProjectResponse) Descriptor() ([]byte, []int) {
 	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{131}
 }
 
+type SetProjectGroupRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MachineId     string                 `protobuf:"bytes,1,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	Group         *v11.SetProjectGroup   `protobuf:"bytes,2,opt,name=group,proto3" json:"group,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetProjectGroupRequest) Reset() {
+	*x = SetProjectGroupRequest{}
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[132]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetProjectGroupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetProjectGroupRequest) ProtoMessage() {}
+
+func (x *SetProjectGroupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[132]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetProjectGroupRequest.ProtoReflect.Descriptor instead.
+func (*SetProjectGroupRequest) Descriptor() ([]byte, []int) {
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{132}
+}
+
+func (x *SetProjectGroupRequest) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *SetProjectGroupRequest) GetGroup() *v11.SetProjectGroup {
+	if x != nil {
+		return x.Group
+	}
+	return nil
+}
+
+type SetProjectGroupResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetProjectGroupResponse) Reset() {
+	*x = SetProjectGroupResponse{}
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[133]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetProjectGroupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetProjectGroupResponse) ProtoMessage() {}
+
+func (x *SetProjectGroupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[133]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetProjectGroupResponse.ProtoReflect.Descriptor instead.
+func (*SetProjectGroupResponse) Descriptor() ([]byte, []int) {
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{133}
+}
+
 type Client struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	ClientId     string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
@@ -7955,7 +8062,7 @@ type Client struct {
 
 func (x *Client) Reset() {
 	*x = Client{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[132]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7967,7 +8074,7 @@ func (x *Client) String() string {
 func (*Client) ProtoMessage() {}
 
 func (x *Client) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[132]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7980,7 +8087,7 @@ func (x *Client) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Client.ProtoReflect.Descriptor instead.
 func (*Client) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{132}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *Client) GetClientId() string {
@@ -8089,7 +8196,7 @@ type ListClientsRequest struct {
 
 func (x *ListClientsRequest) Reset() {
 	*x = ListClientsRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[133]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8101,7 +8208,7 @@ func (x *ListClientsRequest) String() string {
 func (*ListClientsRequest) ProtoMessage() {}
 
 func (x *ListClientsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[133]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8114,7 +8221,7 @@ func (x *ListClientsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClientsRequest.ProtoReflect.Descriptor instead.
 func (*ListClientsRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{133}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{135}
 }
 
 type ListClientsResponse struct {
@@ -8126,7 +8233,7 @@ type ListClientsResponse struct {
 
 func (x *ListClientsResponse) Reset() {
 	*x = ListClientsResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[134]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8138,7 +8245,7 @@ func (x *ListClientsResponse) String() string {
 func (*ListClientsResponse) ProtoMessage() {}
 
 func (x *ListClientsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[134]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8151,7 +8258,7 @@ func (x *ListClientsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClientsResponse.ProtoReflect.Descriptor instead.
 func (*ListClientsResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{134}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *ListClientsResponse) GetClients() []*Client {
@@ -8171,7 +8278,7 @@ type UpdateClientRequest struct {
 
 func (x *UpdateClientRequest) Reset() {
 	*x = UpdateClientRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[135]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8183,7 +8290,7 @@ func (x *UpdateClientRequest) String() string {
 func (*UpdateClientRequest) ProtoMessage() {}
 
 func (x *UpdateClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[135]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8196,7 +8303,7 @@ func (x *UpdateClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateClientRequest.ProtoReflect.Descriptor instead.
 func (*UpdateClientRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{135}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *UpdateClientRequest) GetGrantId() string {
@@ -8223,7 +8330,7 @@ type UpdateClientResponse struct {
 
 func (x *UpdateClientResponse) Reset() {
 	*x = UpdateClientResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[136]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8235,7 +8342,7 @@ func (x *UpdateClientResponse) String() string {
 func (*UpdateClientResponse) ProtoMessage() {}
 
 func (x *UpdateClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[136]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8248,7 +8355,7 @@ func (x *UpdateClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateClientResponse.ProtoReflect.Descriptor instead.
 func (*UpdateClientResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{136}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *UpdateClientResponse) GetGrantVersion() uint64 {
@@ -8279,7 +8386,7 @@ type RenameClientRequest struct {
 
 func (x *RenameClientRequest) Reset() {
 	*x = RenameClientRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[137]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8291,7 +8398,7 @@ func (x *RenameClientRequest) String() string {
 func (*RenameClientRequest) ProtoMessage() {}
 
 func (x *RenameClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[137]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8304,7 +8411,7 @@ func (x *RenameClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameClientRequest.ProtoReflect.Descriptor instead.
 func (*RenameClientRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{137}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *RenameClientRequest) GetGrantId() string {
@@ -8344,7 +8451,7 @@ type RenameClientResponse struct {
 
 func (x *RenameClientResponse) Reset() {
 	*x = RenameClientResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[138]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8356,7 +8463,7 @@ func (x *RenameClientResponse) String() string {
 func (*RenameClientResponse) ProtoMessage() {}
 
 func (x *RenameClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[138]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8369,7 +8476,7 @@ func (x *RenameClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameClientResponse.ProtoReflect.Descriptor instead.
 func (*RenameClientResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{138}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *RenameClientResponse) GetGrantVersion() uint64 {
@@ -8388,7 +8495,7 @@ type RevokeClientRequest struct {
 
 func (x *RevokeClientRequest) Reset() {
 	*x = RevokeClientRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[139]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8400,7 +8507,7 @@ func (x *RevokeClientRequest) String() string {
 func (*RevokeClientRequest) ProtoMessage() {}
 
 func (x *RevokeClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[139]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8413,7 +8520,7 @@ func (x *RevokeClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeClientRequest.ProtoReflect.Descriptor instead.
 func (*RevokeClientRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{139}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *RevokeClientRequest) GetGrantId() string {
@@ -8432,7 +8539,7 @@ type RevokeClientResponse struct {
 
 func (x *RevokeClientResponse) Reset() {
 	*x = RevokeClientResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[140]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8444,7 +8551,7 @@ func (x *RevokeClientResponse) String() string {
 func (*RevokeClientResponse) ProtoMessage() {}
 
 func (x *RevokeClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[140]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8457,7 +8564,7 @@ func (x *RevokeClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeClientResponse.ProtoReflect.Descriptor instead.
 func (*RevokeClientResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{140}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *RevokeClientResponse) GetAcks() []*MachineAck {
@@ -8476,7 +8583,7 @@ type SetMCPAllowedRequest struct {
 
 func (x *SetMCPAllowedRequest) Reset() {
 	*x = SetMCPAllowedRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[141]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8488,7 +8595,7 @@ func (x *SetMCPAllowedRequest) String() string {
 func (*SetMCPAllowedRequest) ProtoMessage() {}
 
 func (x *SetMCPAllowedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[141]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8501,7 +8608,7 @@ func (x *SetMCPAllowedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMCPAllowedRequest.ProtoReflect.Descriptor instead.
 func (*SetMCPAllowedRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{141}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *SetMCPAllowedRequest) GetAllowed() bool {
@@ -8523,7 +8630,7 @@ type SetMCPAllowedResponse struct {
 
 func (x *SetMCPAllowedResponse) Reset() {
 	*x = SetMCPAllowedResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[142]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8535,7 +8642,7 @@ func (x *SetMCPAllowedResponse) String() string {
 func (*SetMCPAllowedResponse) ProtoMessage() {}
 
 func (x *SetMCPAllowedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[142]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8548,7 +8655,7 @@ func (x *SetMCPAllowedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMCPAllowedResponse.ProtoReflect.Descriptor instead.
 func (*SetMCPAllowedResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{142}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *SetMCPAllowedResponse) GetAcks() []*MachineAck {
@@ -8586,7 +8693,7 @@ type Wake struct {
 
 func (x *Wake) Reset() {
 	*x = Wake{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[143]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8598,7 +8705,7 @@ func (x *Wake) String() string {
 func (*Wake) ProtoMessage() {}
 
 func (x *Wake) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[143]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8611,7 +8718,7 @@ func (x *Wake) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Wake.ProtoReflect.Descriptor instead.
 func (*Wake) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{143}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *Wake) GetClientId() string {
@@ -8691,7 +8798,7 @@ type WakeRing struct {
 
 func (x *WakeRing) Reset() {
 	*x = WakeRing{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[144]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8703,7 +8810,7 @@ func (x *WakeRing) String() string {
 func (*WakeRing) ProtoMessage() {}
 
 func (x *WakeRing) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[144]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8716,7 +8823,7 @@ func (x *WakeRing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WakeRing.ProtoReflect.Descriptor instead.
 func (*WakeRing) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{144}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *WakeRing) GetAt() *timestamppb.Timestamp {
@@ -8758,7 +8865,7 @@ type WakeCheck struct {
 
 func (x *WakeCheck) Reset() {
 	*x = WakeCheck{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[145]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8770,7 +8877,7 @@ func (x *WakeCheck) String() string {
 func (*WakeCheck) ProtoMessage() {}
 
 func (x *WakeCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[145]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8783,7 +8890,7 @@ func (x *WakeCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WakeCheck.ProtoReflect.Descriptor instead.
 func (*WakeCheck) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{145}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *WakeCheck) GetOk() bool {
@@ -8817,7 +8924,7 @@ type ListWakesRequest struct {
 
 func (x *ListWakesRequest) Reset() {
 	*x = ListWakesRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[146]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8829,7 +8936,7 @@ func (x *ListWakesRequest) String() string {
 func (*ListWakesRequest) ProtoMessage() {}
 
 func (x *ListWakesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[146]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8842,7 +8949,7 @@ func (x *ListWakesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWakesRequest.ProtoReflect.Descriptor instead.
 func (*ListWakesRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{146}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *ListWakesRequest) GetClientId() string {
@@ -8861,7 +8968,7 @@ type ListWakesResponse struct {
 
 func (x *ListWakesResponse) Reset() {
 	*x = ListWakesResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[147]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8873,7 +8980,7 @@ func (x *ListWakesResponse) String() string {
 func (*ListWakesResponse) ProtoMessage() {}
 
 func (x *ListWakesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[147]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8886,7 +8993,7 @@ func (x *ListWakesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWakesResponse.ProtoReflect.Descriptor instead.
 func (*ListWakesResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{147}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *ListWakesResponse) GetWakes() []*Wake {
@@ -8912,7 +9019,7 @@ type SetWakeRequest struct {
 
 func (x *SetWakeRequest) Reset() {
 	*x = SetWakeRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[148]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8924,7 +9031,7 @@ func (x *SetWakeRequest) String() string {
 func (*SetWakeRequest) ProtoMessage() {}
 
 func (x *SetWakeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[148]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8937,7 +9044,7 @@ func (x *SetWakeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWakeRequest.ProtoReflect.Descriptor instead.
 func (*SetWakeRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{148}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *SetWakeRequest) GetClientId() string {
@@ -8994,7 +9101,7 @@ type SetWakeResponse struct {
 
 func (x *SetWakeResponse) Reset() {
 	*x = SetWakeResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[149]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9006,7 +9113,7 @@ func (x *SetWakeResponse) String() string {
 func (*SetWakeResponse) ProtoMessage() {}
 
 func (x *SetWakeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[149]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9019,7 +9126,7 @@ func (x *SetWakeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWakeResponse.ProtoReflect.Descriptor instead.
 func (*SetWakeResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{149}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *SetWakeResponse) GetWake() *Wake {
@@ -9053,7 +9160,7 @@ type CheckWakeRequest struct {
 
 func (x *CheckWakeRequest) Reset() {
 	*x = CheckWakeRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[150]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9065,7 +9172,7 @@ func (x *CheckWakeRequest) String() string {
 func (*CheckWakeRequest) ProtoMessage() {}
 
 func (x *CheckWakeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[150]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9078,7 +9185,7 @@ func (x *CheckWakeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckWakeRequest.ProtoReflect.Descriptor instead.
 func (*CheckWakeRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{150}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *CheckWakeRequest) GetClientId() string {
@@ -9105,7 +9212,7 @@ type CheckWakeResponse struct {
 
 func (x *CheckWakeResponse) Reset() {
 	*x = CheckWakeResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[151]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9117,7 +9224,7 @@ func (x *CheckWakeResponse) String() string {
 func (*CheckWakeResponse) ProtoMessage() {}
 
 func (x *CheckWakeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[151]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9130,7 +9237,7 @@ func (x *CheckWakeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckWakeResponse.ProtoReflect.Descriptor instead.
 func (*CheckWakeResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{151}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *CheckWakeResponse) GetWake() *Wake {
@@ -9157,7 +9264,7 @@ type ClearWakeRequest struct {
 
 func (x *ClearWakeRequest) Reset() {
 	*x = ClearWakeRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[152]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9169,7 +9276,7 @@ func (x *ClearWakeRequest) String() string {
 func (*ClearWakeRequest) ProtoMessage() {}
 
 func (x *ClearWakeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[152]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9182,7 +9289,7 @@ func (x *ClearWakeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearWakeRequest.ProtoReflect.Descriptor instead.
 func (*ClearWakeRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{152}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *ClearWakeRequest) GetClientId() string {
@@ -9207,7 +9314,7 @@ type ClearWakeResponse struct {
 
 func (x *ClearWakeResponse) Reset() {
 	*x = ClearWakeResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[153]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9219,7 +9326,7 @@ func (x *ClearWakeResponse) String() string {
 func (*ClearWakeResponse) ProtoMessage() {}
 
 func (x *ClearWakeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[153]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9232,7 +9339,7 @@ func (x *ClearWakeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearWakeResponse.ProtoReflect.Descriptor instead.
 func (*ClearWakeResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{153}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{155}
 }
 
 type OpenWakeLinkRequest struct {
@@ -9244,7 +9351,7 @@ type OpenWakeLinkRequest struct {
 
 func (x *OpenWakeLinkRequest) Reset() {
 	*x = OpenWakeLinkRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[154]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9256,7 +9363,7 @@ func (x *OpenWakeLinkRequest) String() string {
 func (*OpenWakeLinkRequest) ProtoMessage() {}
 
 func (x *OpenWakeLinkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[154]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9269,7 +9376,7 @@ func (x *OpenWakeLinkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenWakeLinkRequest.ProtoReflect.Descriptor instead.
 func (*OpenWakeLinkRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{154}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *OpenWakeLinkRequest) GetCode() string {
@@ -9290,7 +9397,7 @@ type OpenWakeLinkResponse struct {
 
 func (x *OpenWakeLinkResponse) Reset() {
 	*x = OpenWakeLinkResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[155]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9302,7 +9409,7 @@ func (x *OpenWakeLinkResponse) String() string {
 func (*OpenWakeLinkResponse) ProtoMessage() {}
 
 func (x *OpenWakeLinkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[155]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9315,7 +9422,7 @@ func (x *OpenWakeLinkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenWakeLinkResponse.ProtoReflect.Descriptor instead.
 func (*OpenWakeLinkResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{155}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *OpenWakeLinkResponse) GetClientId() string {
@@ -9351,7 +9458,7 @@ type MachineAck struct {
 
 func (x *MachineAck) Reset() {
 	*x = MachineAck{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[156]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9363,7 +9470,7 @@ func (x *MachineAck) String() string {
 func (*MachineAck) ProtoMessage() {}
 
 func (x *MachineAck) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[156]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9376,7 +9483,7 @@ func (x *MachineAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineAck.ProtoReflect.Descriptor instead.
 func (*MachineAck) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{156}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *MachineAck) GetMachineId() string {
@@ -9418,7 +9525,7 @@ type Unreachable struct {
 
 func (x *Unreachable) Reset() {
 	*x = Unreachable{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[157]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9430,7 +9537,7 @@ func (x *Unreachable) String() string {
 func (*Unreachable) ProtoMessage() {}
 
 func (x *Unreachable) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[157]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9443,7 +9550,7 @@ func (x *Unreachable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Unreachable.ProtoReflect.Descriptor instead.
 func (*Unreachable) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{157}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *Unreachable) GetMachineId() string {
@@ -9484,7 +9591,7 @@ type ListSessionsRequest struct {
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[158]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9496,7 +9603,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[158]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9509,7 +9616,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{158}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *ListSessionsRequest) GetMachineId() string {
@@ -9552,7 +9659,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[159]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9564,7 +9671,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[159]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9577,7 +9684,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{159}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*v1.Session {
@@ -9609,7 +9716,7 @@ type WatchSessionsRequest struct {
 
 func (x *WatchSessionsRequest) Reset() {
 	*x = WatchSessionsRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[160]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9621,7 +9728,7 @@ func (x *WatchSessionsRequest) String() string {
 func (*WatchSessionsRequest) ProtoMessage() {}
 
 func (x *WatchSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[160]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9634,7 +9741,7 @@ func (x *WatchSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchSessionsRequest.ProtoReflect.Descriptor instead.
 func (*WatchSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{160}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{162}
 }
 
 type WatchSessionsResponse struct {
@@ -9656,7 +9763,7 @@ type WatchSessionsResponse struct {
 
 func (x *WatchSessionsResponse) Reset() {
 	*x = WatchSessionsResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[161]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9668,7 +9775,7 @@ func (x *WatchSessionsResponse) String() string {
 func (*WatchSessionsResponse) ProtoMessage() {}
 
 func (x *WatchSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[161]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9681,7 +9788,7 @@ func (x *WatchSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchSessionsResponse.ProtoReflect.Descriptor instead.
 func (*WatchSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{161}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *WatchSessionsResponse) GetSessions() []*v1.Session {
@@ -9739,7 +9846,7 @@ type QueryWorkRequest struct {
 
 func (x *QueryWorkRequest) Reset() {
 	*x = QueryWorkRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[162]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9751,7 +9858,7 @@ func (x *QueryWorkRequest) String() string {
 func (*QueryWorkRequest) ProtoMessage() {}
 
 func (x *QueryWorkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[162]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9764,7 +9871,7 @@ func (x *QueryWorkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryWorkRequest.ProtoReflect.Descriptor instead.
 func (*QueryWorkRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{162}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *QueryWorkRequest) GetTimeZone() string {
@@ -9836,7 +9943,7 @@ type WorkGroup struct {
 
 func (x *WorkGroup) Reset() {
 	*x = WorkGroup{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[163]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9848,7 +9955,7 @@ func (x *WorkGroup) String() string {
 func (*WorkGroup) ProtoMessage() {}
 
 func (x *WorkGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[163]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9861,7 +9968,7 @@ func (x *WorkGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkGroup.ProtoReflect.Descriptor instead.
 func (*WorkGroup) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{163}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *WorkGroup) GetClient() string {
@@ -9907,7 +10014,7 @@ type SessionCount struct {
 
 func (x *SessionCount) Reset() {
 	*x = SessionCount{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[164]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9919,7 +10026,7 @@ func (x *SessionCount) String() string {
 func (*SessionCount) ProtoMessage() {}
 
 func (x *SessionCount) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[164]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9932,7 +10039,7 @@ func (x *SessionCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCount.ProtoReflect.Descriptor instead.
 func (*SessionCount) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{164}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *SessionCount) GetBucket() uint32 {
@@ -9980,7 +10087,7 @@ type TurnCount struct {
 
 func (x *TurnCount) Reset() {
 	*x = TurnCount{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[165]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9992,7 +10099,7 @@ func (x *TurnCount) String() string {
 func (*TurnCount) ProtoMessage() {}
 
 func (x *TurnCount) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[165]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10005,7 +10112,7 @@ func (x *TurnCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnCount.ProtoReflect.Descriptor instead.
 func (*TurnCount) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{165}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *TurnCount) GetBucket() uint32 {
@@ -10074,7 +10181,7 @@ type WorkSource struct {
 
 func (x *WorkSource) Reset() {
 	*x = WorkSource{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[166]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10086,7 +10193,7 @@ func (x *WorkSource) String() string {
 func (*WorkSource) ProtoMessage() {}
 
 func (x *WorkSource) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[166]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10099,7 +10206,7 @@ func (x *WorkSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkSource.ProtoReflect.Descriptor instead.
 func (*WorkSource) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{166}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *WorkSource) GetMachineId() string {
@@ -10148,7 +10255,7 @@ type QueryWorkResponse struct {
 
 func (x *QueryWorkResponse) Reset() {
 	*x = QueryWorkResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[167]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10160,7 +10267,7 @@ func (x *QueryWorkResponse) String() string {
 func (*QueryWorkResponse) ProtoMessage() {}
 
 func (x *QueryWorkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[167]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10173,7 +10280,7 @@ func (x *QueryWorkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryWorkResponse.ProtoReflect.Descriptor instead.
 func (*QueryWorkResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{167}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *QueryWorkResponse) GetSessions() []*SessionCount {
@@ -10237,7 +10344,7 @@ type SetHerRequest struct {
 
 func (x *SetHerRequest) Reset() {
 	*x = SetHerRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[168]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10249,7 +10356,7 @@ func (x *SetHerRequest) String() string {
 func (*SetHerRequest) ProtoMessage() {}
 
 func (x *SetHerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[168]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10262,7 +10369,7 @@ func (x *SetHerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetHerRequest.ProtoReflect.Descriptor instead.
 func (*SetHerRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{168}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *SetHerRequest) GetMachineId() string {
@@ -10294,7 +10401,7 @@ type SetHerResponse struct {
 
 func (x *SetHerResponse) Reset() {
 	*x = SetHerResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[169]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10306,7 +10413,7 @@ func (x *SetHerResponse) String() string {
 func (*SetHerResponse) ProtoMessage() {}
 
 func (x *SetHerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[169]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10319,7 +10426,7 @@ func (x *SetHerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetHerResponse.ProtoReflect.Descriptor instead.
 func (*SetHerResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{169}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{171}
 }
 
 type SetHerAssistantModeRequest struct {
@@ -10335,7 +10442,7 @@ type SetHerAssistantModeRequest struct {
 
 func (x *SetHerAssistantModeRequest) Reset() {
 	*x = SetHerAssistantModeRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[170]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10347,7 +10454,7 @@ func (x *SetHerAssistantModeRequest) String() string {
 func (*SetHerAssistantModeRequest) ProtoMessage() {}
 
 func (x *SetHerAssistantModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[170]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10360,7 +10467,7 @@ func (x *SetHerAssistantModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetHerAssistantModeRequest.ProtoReflect.Descriptor instead.
 func (*SetHerAssistantModeRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{170}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *SetHerAssistantModeRequest) GetMachineId() string {
@@ -10392,7 +10499,7 @@ type SetHerAssistantModeResponse struct {
 
 func (x *SetHerAssistantModeResponse) Reset() {
 	*x = SetHerAssistantModeResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[171]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10404,7 +10511,7 @@ func (x *SetHerAssistantModeResponse) String() string {
 func (*SetHerAssistantModeResponse) ProtoMessage() {}
 
 func (x *SetHerAssistantModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[171]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10417,7 +10524,7 @@ func (x *SetHerAssistantModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetHerAssistantModeResponse.ProtoReflect.Descriptor instead.
 func (*SetHerAssistantModeResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{171}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{173}
 }
 
 type SetHerCommandConnectorRequest struct {
@@ -10430,7 +10537,7 @@ type SetHerCommandConnectorRequest struct {
 
 func (x *SetHerCommandConnectorRequest) Reset() {
 	*x = SetHerCommandConnectorRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[172]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10442,7 +10549,7 @@ func (x *SetHerCommandConnectorRequest) String() string {
 func (*SetHerCommandConnectorRequest) ProtoMessage() {}
 
 func (x *SetHerCommandConnectorRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[172]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10455,7 +10562,7 @@ func (x *SetHerCommandConnectorRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetHerCommandConnectorRequest.ProtoReflect.Descriptor instead.
 func (*SetHerCommandConnectorRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{172}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *SetHerCommandConnectorRequest) GetMachineId() string {
@@ -10480,7 +10587,7 @@ type SetHerCommandConnectorResponse struct {
 
 func (x *SetHerCommandConnectorResponse) Reset() {
 	*x = SetHerCommandConnectorResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[173]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10492,7 +10599,7 @@ func (x *SetHerCommandConnectorResponse) String() string {
 func (*SetHerCommandConnectorResponse) ProtoMessage() {}
 
 func (x *SetHerCommandConnectorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[173]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10505,7 +10612,7 @@ func (x *SetHerCommandConnectorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetHerCommandConnectorResponse.ProtoReflect.Descriptor instead.
 func (*SetHerCommandConnectorResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{173}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{175}
 }
 
 type HerOpenRequest struct {
@@ -10518,7 +10625,7 @@ type HerOpenRequest struct {
 
 func (x *HerOpenRequest) Reset() {
 	*x = HerOpenRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[174]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10530,7 +10637,7 @@ func (x *HerOpenRequest) String() string {
 func (*HerOpenRequest) ProtoMessage() {}
 
 func (x *HerOpenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[174]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10543,7 +10650,7 @@ func (x *HerOpenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerOpenRequest.ProtoReflect.Descriptor instead.
 func (*HerOpenRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{174}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *HerOpenRequest) GetMachineId() string {
@@ -10570,7 +10677,7 @@ type HerCallRequest struct {
 
 func (x *HerCallRequest) Reset() {
 	*x = HerCallRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[175]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10582,7 +10689,7 @@ func (x *HerCallRequest) String() string {
 func (*HerCallRequest) ProtoMessage() {}
 
 func (x *HerCallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[175]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10595,7 +10702,7 @@ func (x *HerCallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerCallRequest.ProtoReflect.Descriptor instead.
 func (*HerCallRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{175}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *HerCallRequest) GetMachineId() string {
@@ -10652,7 +10759,7 @@ type HerSendRequest struct {
 
 func (x *HerSendRequest) Reset() {
 	*x = HerSendRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[176]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10664,7 +10771,7 @@ func (x *HerSendRequest) String() string {
 func (*HerSendRequest) ProtoMessage() {}
 
 func (x *HerSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[176]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10677,7 +10784,7 @@ func (x *HerSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerSendRequest.ProtoReflect.Descriptor instead.
 func (*HerSendRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{176}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *HerSendRequest) GetMachineId() string {
@@ -10789,7 +10896,7 @@ type HerReply struct {
 
 func (x *HerReply) Reset() {
 	*x = HerReply{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[177]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10801,7 +10908,7 @@ func (x *HerReply) String() string {
 func (*HerReply) ProtoMessage() {}
 
 func (x *HerReply) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[177]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10814,7 +10921,7 @@ func (x *HerReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerReply.ProtoReflect.Descriptor instead.
 func (*HerReply) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{177}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *HerReply) GetRef() string {
@@ -10870,7 +10977,7 @@ type HerPicture struct {
 
 func (x *HerPicture) Reset() {
 	*x = HerPicture{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[178]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10882,7 +10989,7 @@ func (x *HerPicture) String() string {
 func (*HerPicture) ProtoMessage() {}
 
 func (x *HerPicture) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[178]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10895,7 +11002,7 @@ func (x *HerPicture) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerPicture.ProtoReflect.Descriptor instead.
 func (*HerPicture) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{178}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *HerPicture) GetName() string {
@@ -10924,7 +11031,7 @@ type HerSendResponse struct {
 
 func (x *HerSendResponse) Reset() {
 	*x = HerSendResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[179]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10936,7 +11043,7 @@ func (x *HerSendResponse) String() string {
 func (*HerSendResponse) ProtoMessage() {}
 
 func (x *HerSendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[179]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10949,7 +11056,7 @@ func (x *HerSendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerSendResponse.ProtoReflect.Descriptor instead.
 func (*HerSendResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{179}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *HerSendResponse) GetDelivered() bool {
@@ -10977,7 +11084,7 @@ type ListHerWaitingRequest struct {
 
 func (x *ListHerWaitingRequest) Reset() {
 	*x = ListHerWaitingRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[180]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10989,7 +11096,7 @@ func (x *ListHerWaitingRequest) String() string {
 func (*ListHerWaitingRequest) ProtoMessage() {}
 
 func (x *ListHerWaitingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[180]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11002,7 +11109,7 @@ func (x *ListHerWaitingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListHerWaitingRequest.ProtoReflect.Descriptor instead.
 func (*ListHerWaitingRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{180}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *ListHerWaitingRequest) GetMachineId() string {
@@ -11028,7 +11135,7 @@ type ListHerWaitingResponse struct {
 
 func (x *ListHerWaitingResponse) Reset() {
 	*x = ListHerWaitingResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[181]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11040,7 +11147,7 @@ func (x *ListHerWaitingResponse) String() string {
 func (*ListHerWaitingResponse) ProtoMessage() {}
 
 func (x *ListHerWaitingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[181]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11053,7 +11160,7 @@ func (x *ListHerWaitingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListHerWaitingResponse.ProtoReflect.Descriptor instead.
 func (*ListHerWaitingResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{181}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *ListHerWaitingResponse) GetWaiting() []*HerWaiting {
@@ -11074,7 +11181,7 @@ type DeleteHerWaitingRequest struct {
 
 func (x *DeleteHerWaitingRequest) Reset() {
 	*x = DeleteHerWaitingRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[182]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11086,7 +11193,7 @@ func (x *DeleteHerWaitingRequest) String() string {
 func (*DeleteHerWaitingRequest) ProtoMessage() {}
 
 func (x *DeleteHerWaitingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[182]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11099,7 +11206,7 @@ func (x *DeleteHerWaitingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteHerWaitingRequest.ProtoReflect.Descriptor instead.
 func (*DeleteHerWaitingRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{182}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *DeleteHerWaitingRequest) GetMachineId() string {
@@ -11124,7 +11231,7 @@ type DeleteHerWaitingResponse struct {
 
 func (x *DeleteHerWaitingResponse) Reset() {
 	*x = DeleteHerWaitingResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[183]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11136,7 +11243,7 @@ func (x *DeleteHerWaitingResponse) String() string {
 func (*DeleteHerWaitingResponse) ProtoMessage() {}
 
 func (x *DeleteHerWaitingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[183]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11149,7 +11256,7 @@ func (x *DeleteHerWaitingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteHerWaitingResponse.ProtoReflect.Descriptor instead.
 func (*DeleteHerWaitingResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{183}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{185}
 }
 
 // HerWaiting is a message this device keeps until its machine is back.
@@ -11175,7 +11282,7 @@ type HerWaiting struct {
 
 func (x *HerWaiting) Reset() {
 	*x = HerWaiting{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[184]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11187,7 +11294,7 @@ func (x *HerWaiting) String() string {
 func (*HerWaiting) ProtoMessage() {}
 
 func (x *HerWaiting) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[184]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11200,7 +11307,7 @@ func (x *HerWaiting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerWaiting.ProtoReflect.Descriptor instead.
 func (*HerWaiting) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{184}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *HerWaiting) GetId() string {
@@ -11289,7 +11396,7 @@ type GetHerConversationRequest struct {
 
 func (x *GetHerConversationRequest) Reset() {
 	*x = GetHerConversationRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[185]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11301,7 +11408,7 @@ func (x *GetHerConversationRequest) String() string {
 func (*GetHerConversationRequest) ProtoMessage() {}
 
 func (x *GetHerConversationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[185]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11314,7 +11421,7 @@ func (x *GetHerConversationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHerConversationRequest.ProtoReflect.Descriptor instead.
 func (*GetHerConversationRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{185}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *GetHerConversationRequest) GetMachineId() string {
@@ -11345,7 +11452,7 @@ type GetHerConversationResponse struct {
 
 func (x *GetHerConversationResponse) Reset() {
 	*x = GetHerConversationResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[186]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11357,7 +11464,7 @@ func (x *GetHerConversationResponse) String() string {
 func (*GetHerConversationResponse) ProtoMessage() {}
 
 func (x *GetHerConversationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[186]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11370,7 +11477,7 @@ func (x *GetHerConversationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHerConversationResponse.ProtoReflect.Descriptor instead.
 func (*GetHerConversationResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{186}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *GetHerConversationResponse) GetBot() []byte {
@@ -11406,7 +11513,7 @@ type HerUploadRequest struct {
 
 func (x *HerUploadRequest) Reset() {
 	*x = HerUploadRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[187]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11418,7 +11525,7 @@ func (x *HerUploadRequest) String() string {
 func (*HerUploadRequest) ProtoMessage() {}
 
 func (x *HerUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[187]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11431,7 +11538,7 @@ func (x *HerUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerUploadRequest.ProtoReflect.Descriptor instead.
 func (*HerUploadRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{187}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *HerUploadRequest) GetMachineId() string {
@@ -11465,7 +11572,7 @@ type HerUploadResponse struct {
 
 func (x *HerUploadResponse) Reset() {
 	*x = HerUploadResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[188]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11477,7 +11584,7 @@ func (x *HerUploadResponse) String() string {
 func (*HerUploadResponse) ProtoMessage() {}
 
 func (x *HerUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[188]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11490,7 +11597,7 @@ func (x *HerUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerUploadResponse.ProtoReflect.Descriptor instead.
 func (*HerUploadResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{188}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *HerUploadResponse) GetPath() string {
@@ -11515,7 +11622,7 @@ type HerDownloadRequest struct {
 
 func (x *HerDownloadRequest) Reset() {
 	*x = HerDownloadRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[189]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11527,7 +11634,7 @@ func (x *HerDownloadRequest) String() string {
 func (*HerDownloadRequest) ProtoMessage() {}
 
 func (x *HerDownloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[189]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11540,7 +11647,7 @@ func (x *HerDownloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerDownloadRequest.ProtoReflect.Descriptor instead.
 func (*HerDownloadRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{189}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *HerDownloadRequest) GetMachineId() string {
@@ -11580,7 +11687,7 @@ type HerDownloadResponse struct {
 
 func (x *HerDownloadResponse) Reset() {
 	*x = HerDownloadResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[190]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11592,7 +11699,7 @@ func (x *HerDownloadResponse) String() string {
 func (*HerDownloadResponse) ProtoMessage() {}
 
 func (x *HerDownloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[190]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11605,7 +11712,7 @@ func (x *HerDownloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HerDownloadResponse.ProtoReflect.Descriptor instead.
 func (*HerDownloadResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{190}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *HerDownloadResponse) GetLocalPath() string {
@@ -11623,7 +11730,7 @@ type StopScreenRequest struct {
 
 func (x *StopScreenRequest) Reset() {
 	*x = StopScreenRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[191]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11635,7 +11742,7 @@ func (x *StopScreenRequest) String() string {
 func (*StopScreenRequest) ProtoMessage() {}
 
 func (x *StopScreenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[191]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11648,7 +11755,7 @@ func (x *StopScreenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopScreenRequest.ProtoReflect.Descriptor instead.
 func (*StopScreenRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{191}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{193}
 }
 
 type StopScreenResponse struct {
@@ -11659,7 +11766,7 @@ type StopScreenResponse struct {
 
 func (x *StopScreenResponse) Reset() {
 	*x = StopScreenResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[192]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11671,7 +11778,7 @@ func (x *StopScreenResponse) String() string {
 func (*StopScreenResponse) ProtoMessage() {}
 
 func (x *StopScreenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[192]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11684,7 +11791,7 @@ func (x *StopScreenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopScreenResponse.ProtoReflect.Descriptor instead.
 func (*StopScreenResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{192}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{194}
 }
 
 type GetHerConsoleRequest struct {
@@ -11696,7 +11803,7 @@ type GetHerConsoleRequest struct {
 
 func (x *GetHerConsoleRequest) Reset() {
 	*x = GetHerConsoleRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[193]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11708,7 +11815,7 @@ func (x *GetHerConsoleRequest) String() string {
 func (*GetHerConsoleRequest) ProtoMessage() {}
 
 func (x *GetHerConsoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[193]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11721,7 +11828,7 @@ func (x *GetHerConsoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHerConsoleRequest.ProtoReflect.Descriptor instead.
 func (*GetHerConsoleRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{193}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *GetHerConsoleRequest) GetMachineId() string {
@@ -11742,7 +11849,7 @@ type GetHerConsoleResponse struct {
 
 func (x *GetHerConsoleResponse) Reset() {
 	*x = GetHerConsoleResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[194]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11754,7 +11861,7 @@ func (x *GetHerConsoleResponse) String() string {
 func (*GetHerConsoleResponse) ProtoMessage() {}
 
 func (x *GetHerConsoleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[194]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11767,7 +11874,7 @@ func (x *GetHerConsoleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHerConsoleResponse.ProtoReflect.Descriptor instead.
 func (*GetHerConsoleResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{194}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *GetHerConsoleResponse) GetUrl() string {
@@ -11787,7 +11894,7 @@ type ListWorkspacesRequest struct {
 
 func (x *ListWorkspacesRequest) Reset() {
 	*x = ListWorkspacesRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[195]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11799,7 +11906,7 @@ func (x *ListWorkspacesRequest) String() string {
 func (*ListWorkspacesRequest) ProtoMessage() {}
 
 func (x *ListWorkspacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[195]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11812,7 +11919,7 @@ func (x *ListWorkspacesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkspacesRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkspacesRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{195}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *ListWorkspacesRequest) GetMachineId() string {
@@ -11844,7 +11951,7 @@ type ReleaseWorkspacesRequest struct {
 
 func (x *ReleaseWorkspacesRequest) Reset() {
 	*x = ReleaseWorkspacesRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[196]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11856,7 +11963,7 @@ func (x *ReleaseWorkspacesRequest) String() string {
 func (*ReleaseWorkspacesRequest) ProtoMessage() {}
 
 func (x *ReleaseWorkspacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[196]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11869,7 +11976,7 @@ func (x *ReleaseWorkspacesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseWorkspacesRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseWorkspacesRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{196}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *ReleaseWorkspacesRequest) GetMachineId() string {
@@ -11931,7 +12038,7 @@ type SetWorkspacePolicyRequest struct {
 
 func (x *SetWorkspacePolicyRequest) Reset() {
 	*x = SetWorkspacePolicyRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[197]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11943,7 +12050,7 @@ func (x *SetWorkspacePolicyRequest) String() string {
 func (*SetWorkspacePolicyRequest) ProtoMessage() {}
 
 func (x *SetWorkspacePolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[197]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11956,7 +12063,7 @@ func (x *SetWorkspacePolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWorkspacePolicyRequest.ProtoReflect.Descriptor instead.
 func (*SetWorkspacePolicyRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{197}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *SetWorkspacePolicyRequest) GetMachineId() string {
@@ -11981,7 +12088,7 @@ type SetWorkspacePolicyResponse struct {
 
 func (x *SetWorkspacePolicyResponse) Reset() {
 	*x = SetWorkspacePolicyResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[198]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11993,7 +12100,7 @@ func (x *SetWorkspacePolicyResponse) String() string {
 func (*SetWorkspacePolicyResponse) ProtoMessage() {}
 
 func (x *SetWorkspacePolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[198]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12006,7 +12113,7 @@ func (x *SetWorkspacePolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetWorkspacePolicyResponse.ProtoReflect.Descriptor instead.
 func (*SetWorkspacePolicyResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{198}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{200}
 }
 
 type SetScreenPolicyRequest struct {
@@ -12019,7 +12126,7 @@ type SetScreenPolicyRequest struct {
 
 func (x *SetScreenPolicyRequest) Reset() {
 	*x = SetScreenPolicyRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[199]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12031,7 +12138,7 @@ func (x *SetScreenPolicyRequest) String() string {
 func (*SetScreenPolicyRequest) ProtoMessage() {}
 
 func (x *SetScreenPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[199]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12044,7 +12151,7 @@ func (x *SetScreenPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetScreenPolicyRequest.ProtoReflect.Descriptor instead.
 func (*SetScreenPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{199}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *SetScreenPolicyRequest) GetMachineId() string {
@@ -12069,7 +12176,7 @@ type SetScreenPolicyResponse struct {
 
 func (x *SetScreenPolicyResponse) Reset() {
 	*x = SetScreenPolicyResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[200]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12081,7 +12188,7 @@ func (x *SetScreenPolicyResponse) String() string {
 func (*SetScreenPolicyResponse) ProtoMessage() {}
 
 func (x *SetScreenPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[200]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12094,7 +12201,7 @@ func (x *SetScreenPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetScreenPolicyResponse.ProtoReflect.Descriptor instead.
 func (*SetScreenPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{200}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{202}
 }
 
 type PromptScreenPermissionRequest struct {
@@ -12106,7 +12213,7 @@ type PromptScreenPermissionRequest struct {
 
 func (x *PromptScreenPermissionRequest) Reset() {
 	*x = PromptScreenPermissionRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[201]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12118,7 +12225,7 @@ func (x *PromptScreenPermissionRequest) String() string {
 func (*PromptScreenPermissionRequest) ProtoMessage() {}
 
 func (x *PromptScreenPermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[201]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12131,7 +12238,7 @@ func (x *PromptScreenPermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptScreenPermissionRequest.ProtoReflect.Descriptor instead.
 func (*PromptScreenPermissionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{201}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *PromptScreenPermissionRequest) GetKind() string {
@@ -12149,7 +12256,7 @@ type PromptScreenPermissionResponse struct {
 
 func (x *PromptScreenPermissionResponse) Reset() {
 	*x = PromptScreenPermissionResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[202]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12161,7 +12268,7 @@ func (x *PromptScreenPermissionResponse) String() string {
 func (*PromptScreenPermissionResponse) ProtoMessage() {}
 
 func (x *PromptScreenPermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[202]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12174,7 +12281,7 @@ func (x *PromptScreenPermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromptScreenPermissionResponse.ProtoReflect.Descriptor instead.
 func (*PromptScreenPermissionResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{202}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{204}
 }
 
 type OpenScreenTicketRequest struct {
@@ -12186,7 +12293,7 @@ type OpenScreenTicketRequest struct {
 
 func (x *OpenScreenTicketRequest) Reset() {
 	*x = OpenScreenTicketRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[203]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12198,7 +12305,7 @@ func (x *OpenScreenTicketRequest) String() string {
 func (*OpenScreenTicketRequest) ProtoMessage() {}
 
 func (x *OpenScreenTicketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[203]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12211,7 +12318,7 @@ func (x *OpenScreenTicketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenScreenTicketRequest.ProtoReflect.Descriptor instead.
 func (*OpenScreenTicketRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{203}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *OpenScreenTicketRequest) GetMachineId() string {
@@ -12231,7 +12338,7 @@ type OpenScreenTicketResponse struct {
 
 func (x *OpenScreenTicketResponse) Reset() {
 	*x = OpenScreenTicketResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[204]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12243,7 +12350,7 @@ func (x *OpenScreenTicketResponse) String() string {
 func (*OpenScreenTicketResponse) ProtoMessage() {}
 
 func (x *OpenScreenTicketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[204]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12256,7 +12363,7 @@ func (x *OpenScreenTicketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenScreenTicketResponse.ProtoReflect.Descriptor instead.
 func (*OpenScreenTicketResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{204}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *OpenScreenTicketResponse) GetPort() uint32 {
@@ -12289,7 +12396,7 @@ type MigrationDecision struct {
 
 func (x *MigrationDecision) Reset() {
 	*x = MigrationDecision{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[205]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12301,7 +12408,7 @@ func (x *MigrationDecision) String() string {
 func (*MigrationDecision) ProtoMessage() {}
 
 func (x *MigrationDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[205]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12314,7 +12421,7 @@ func (x *MigrationDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrationDecision.ProtoReflect.Descriptor instead.
 func (*MigrationDecision) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{205}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *MigrationDecision) GetKind() MigrationDecisionKind {
@@ -12397,7 +12504,7 @@ type MigrateSessionRequest struct {
 
 func (x *MigrateSessionRequest) Reset() {
 	*x = MigrateSessionRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[206]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12409,7 +12516,7 @@ func (x *MigrateSessionRequest) String() string {
 func (*MigrateSessionRequest) ProtoMessage() {}
 
 func (x *MigrateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[206]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12422,7 +12529,7 @@ func (x *MigrateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateSessionRequest.ProtoReflect.Descriptor instead.
 func (*MigrateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{206}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *MigrateSessionRequest) GetMigrationId() string {
@@ -12514,7 +12621,7 @@ type MigrateSessionProgress struct {
 
 func (x *MigrateSessionProgress) Reset() {
 	*x = MigrateSessionProgress{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[207]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12526,7 +12633,7 @@ func (x *MigrateSessionProgress) String() string {
 func (*MigrateSessionProgress) ProtoMessage() {}
 
 func (x *MigrateSessionProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[207]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12539,7 +12646,7 @@ func (x *MigrateSessionProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateSessionProgress.ProtoReflect.Descriptor instead.
 func (*MigrateSessionProgress) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{207}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *MigrateSessionProgress) GetMigrationId() string {
@@ -12621,7 +12728,7 @@ type CancelSessionMigrationRequest struct {
 
 func (x *CancelSessionMigrationRequest) Reset() {
 	*x = CancelSessionMigrationRequest{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[208]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12633,7 +12740,7 @@ func (x *CancelSessionMigrationRequest) String() string {
 func (*CancelSessionMigrationRequest) ProtoMessage() {}
 
 func (x *CancelSessionMigrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[208]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12646,7 +12753,7 @@ func (x *CancelSessionMigrationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionMigrationRequest.ProtoReflect.Descriptor instead.
 func (*CancelSessionMigrationRequest) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{208}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *CancelSessionMigrationRequest) GetMigrationId() string {
@@ -12664,7 +12771,7 @@ type CancelSessionMigrationResponse struct {
 
 func (x *CancelSessionMigrationResponse) Reset() {
 	*x = CancelSessionMigrationResponse{}
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[209]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12676,7 +12783,7 @@ func (x *CancelSessionMigrationResponse) String() string {
 func (*CancelSessionMigrationResponse) ProtoMessage() {}
 
 func (x *CancelSessionMigrationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_local_v1_local_proto_msgTypes[209]
+	mi := &file_hermesh_local_v1_local_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12689,7 +12796,7 @@ func (x *CancelSessionMigrationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionMigrationResponse.ProtoReflect.Descriptor instead.
 func (*CancelSessionMigrationResponse) Descriptor() ([]byte, []int) {
-	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{209}
+	return file_hermesh_local_v1_local_proto_rawDescGZIP(), []int{211}
 }
 
 var File_hermesh_local_v1_local_proto protoreflect.FileDescriptor
@@ -13177,10 +13284,11 @@ const file_hermesh_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x16\n" +
 	"\x06limits\x18\x02 \x01(\bR\x06limits\"\x15\n" +
-	"\x13CheckAgentsResponse\"8\n" +
+	"\x13CheckAgentsResponse\"N\n" +
 	"\x17ListMachineReposRequest\x12\x1d\n" +
 	"\n" +
-	"machine_id\x18\x01 \x01(\tR\tmachineId\"J\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x14\n" +
+	"\x05under\x18\x02 \x01(\tR\x05under\"J\n" +
 	"\x18ListMachineReposResponse\x12.\n" +
 	"\x05repos\x18\x01 \x03(\v2\x18.hermesh.machine.v1.RepoR\x05repos\"f\n" +
 	"\x19ListMachineFoldersRequest\x12\x1d\n" +
@@ -13211,7 +13319,7 @@ const file_hermesh_local_v1_local_proto_rawDesc = "" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1b\n" +
 	"\terase_her\x18\x02 \x01(\bR\beraseHer\"\x17\n" +
-	"\x15RemoveMachineResponse\"\xd8\x02\n" +
+	"\x15RemoveMachineResponse\"\x9b\x03\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1d\n" +
@@ -13223,7 +13331,9 @@ const file_hermesh_local_v1_local_proto_rawDesc = "" +
 	"\x06agents\x18\x06 \x03(\tR\x06agents\x12\x12\n" +
 	"\x04path\x18\a \x01(\tR\x04path\x12\x12\n" +
 	"\x04repo\x18\b \x01(\bR\x04repo\x12E\n" +
-	"\rrepo_identity\x18\t \x01(\v2 .hermesh.machine.v1.RepoIdentityR\frepoIdentity\"4\n" +
+	"\rrepo_identity\x18\t \x01(\v2 .hermesh.machine.v1.RepoIdentityR\frepoIdentity\x12A\n" +
+	"\amembers\x18\n" +
+	" \x03(\v2'.hermesh.identity.v1.ProjectGroupMemberR\amembers\"4\n" +
 	"\x13ListProjectsRequest\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\"\x8e\x01\n" +
@@ -13246,7 +13356,12 @@ const file_hermesh_local_v1_local_proto_rawDesc = "" +
 	"machine_id\x18\x01 \x01(\tR\tmachineId\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\"\x17\n" +
-	"\x15RemoveProjectResponse\"\xe2\x03\n" +
+	"\x15RemoveProjectResponse\"s\n" +
+	"\x16SetProjectGroupRequest\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x01 \x01(\tR\tmachineId\x12:\n" +
+	"\x05group\x18\x02 \x01(\v2$.hermesh.identity.v1.SetProjectGroupR\x05group\"\x19\n" +
+	"\x17SetProjectGroupResponse\"\xe2\x03\n" +
 	"\x06Client\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x19\n" +
 	"\bgrant_id\x18\x02 \x01(\tR\agrantId\x12\x14\n" +
@@ -13635,7 +13750,7 @@ const file_hermesh_local_v1_local_proto_rawDesc = "" +
 	"#MIGRATION_DECISION_KIND_UNSPECIFIED\x10\x00\x12*\n" +
 	"&MIGRATION_DECISION_KIND_OVERSIZE_FILES\x10\x01\x12*\n" +
 	"&MIGRATION_DECISION_KIND_LARGE_TRANSFER\x10\x02\x12%\n" +
-	"!MIGRATION_DECISION_KIND_DISK_FULL\x10\x032\xe0F\n" +
+	"!MIGRATION_DECISION_KIND_DISK_FULL\x10\x032\xc8G\n" +
 	"\fLocalService\x12T\n" +
 	"\tGetStatus\x12\".hermesh.local.v1.GetStatusRequest\x1a#.hermesh.local.v1.GetStatusResponse\x12J\n" +
 	"\x05Watch\x12\x1e.hermesh.local.v1.WatchRequest\x1a\x1f.hermesh.local.v1.WatchResponse0\x01\x12]\n" +
@@ -13708,7 +13823,8 @@ const file_hermesh_local_v1_local_proto_rawDesc = "" +
 	"\fListProjects\x12%.hermesh.local.v1.ListProjectsRequest\x1a&.hermesh.local.v1.ListProjectsResponse\x12W\n" +
 	"\n" +
 	"AddProject\x12#.hermesh.local.v1.AddProjectRequest\x1a$.hermesh.local.v1.AddProjectResponse\x12`\n" +
-	"\rRemoveProject\x12&.hermesh.local.v1.RemoveProjectRequest\x1a'.hermesh.local.v1.RemoveProjectResponse\x12Z\n" +
+	"\rRemoveProject\x12&.hermesh.local.v1.RemoveProjectRequest\x1a'.hermesh.local.v1.RemoveProjectResponse\x12f\n" +
+	"\x0fSetProjectGroup\x12(.hermesh.local.v1.SetProjectGroupRequest\x1a).hermesh.local.v1.SetProjectGroupResponse\x12Z\n" +
 	"\vListClients\x12$.hermesh.local.v1.ListClientsRequest\x1a%.hermesh.local.v1.ListClientsResponse\x12]\n" +
 	"\fUpdateClient\x12%.hermesh.local.v1.UpdateClientRequest\x1a&.hermesh.local.v1.UpdateClientResponse\x12]\n" +
 	"\fRenameClient\x12%.hermesh.local.v1.RenameClientRequest\x1a&.hermesh.local.v1.RenameClientResponse\x12]\n" +
@@ -13748,7 +13864,7 @@ func file_hermesh_local_v1_local_proto_rawDescGZIP() []byte {
 }
 
 var file_hermesh_local_v1_local_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_hermesh_local_v1_local_proto_msgTypes = make([]protoimpl.MessageInfo, 211)
+var file_hermesh_local_v1_local_proto_msgTypes = make([]protoimpl.MessageInfo, 213)
 var file_hermesh_local_v1_local_proto_goTypes = []any{
 	(WorkBucket)(0),                          // 0: hermesh.local.v1.WorkBucket
 	(WorkDimension)(0),                       // 1: hermesh.local.v1.WorkDimension
@@ -13887,123 +14003,127 @@ var file_hermesh_local_v1_local_proto_goTypes = []any{
 	(*AddProjectResponse)(nil),               // 134: hermesh.local.v1.AddProjectResponse
 	(*RemoveProjectRequest)(nil),             // 135: hermesh.local.v1.RemoveProjectRequest
 	(*RemoveProjectResponse)(nil),            // 136: hermesh.local.v1.RemoveProjectResponse
-	(*Client)(nil),                           // 137: hermesh.local.v1.Client
-	(*ListClientsRequest)(nil),               // 138: hermesh.local.v1.ListClientsRequest
-	(*ListClientsResponse)(nil),              // 139: hermesh.local.v1.ListClientsResponse
-	(*UpdateClientRequest)(nil),              // 140: hermesh.local.v1.UpdateClientRequest
-	(*UpdateClientResponse)(nil),             // 141: hermesh.local.v1.UpdateClientResponse
-	(*RenameClientRequest)(nil),              // 142: hermesh.local.v1.RenameClientRequest
-	(*RenameClientResponse)(nil),             // 143: hermesh.local.v1.RenameClientResponse
-	(*RevokeClientRequest)(nil),              // 144: hermesh.local.v1.RevokeClientRequest
-	(*RevokeClientResponse)(nil),             // 145: hermesh.local.v1.RevokeClientResponse
-	(*SetMCPAllowedRequest)(nil),             // 146: hermesh.local.v1.SetMCPAllowedRequest
-	(*SetMCPAllowedResponse)(nil),            // 147: hermesh.local.v1.SetMCPAllowedResponse
-	(*Wake)(nil),                             // 148: hermesh.local.v1.Wake
-	(*WakeRing)(nil),                         // 149: hermesh.local.v1.WakeRing
-	(*WakeCheck)(nil),                        // 150: hermesh.local.v1.WakeCheck
-	(*ListWakesRequest)(nil),                 // 151: hermesh.local.v1.ListWakesRequest
-	(*ListWakesResponse)(nil),                // 152: hermesh.local.v1.ListWakesResponse
-	(*SetWakeRequest)(nil),                   // 153: hermesh.local.v1.SetWakeRequest
-	(*SetWakeResponse)(nil),                  // 154: hermesh.local.v1.SetWakeResponse
-	(*CheckWakeRequest)(nil),                 // 155: hermesh.local.v1.CheckWakeRequest
-	(*CheckWakeResponse)(nil),                // 156: hermesh.local.v1.CheckWakeResponse
-	(*ClearWakeRequest)(nil),                 // 157: hermesh.local.v1.ClearWakeRequest
-	(*ClearWakeResponse)(nil),                // 158: hermesh.local.v1.ClearWakeResponse
-	(*OpenWakeLinkRequest)(nil),              // 159: hermesh.local.v1.OpenWakeLinkRequest
-	(*OpenWakeLinkResponse)(nil),             // 160: hermesh.local.v1.OpenWakeLinkResponse
-	(*MachineAck)(nil),                       // 161: hermesh.local.v1.MachineAck
-	(*Unreachable)(nil),                      // 162: hermesh.local.v1.Unreachable
-	(*ListSessionsRequest)(nil),              // 163: hermesh.local.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),             // 164: hermesh.local.v1.ListSessionsResponse
-	(*WatchSessionsRequest)(nil),             // 165: hermesh.local.v1.WatchSessionsRequest
-	(*WatchSessionsResponse)(nil),            // 166: hermesh.local.v1.WatchSessionsResponse
-	(*QueryWorkRequest)(nil),                 // 167: hermesh.local.v1.QueryWorkRequest
-	(*WorkGroup)(nil),                        // 168: hermesh.local.v1.WorkGroup
-	(*SessionCount)(nil),                     // 169: hermesh.local.v1.SessionCount
-	(*TurnCount)(nil),                        // 170: hermesh.local.v1.TurnCount
-	(*WorkSource)(nil),                       // 171: hermesh.local.v1.WorkSource
-	(*QueryWorkResponse)(nil),                // 172: hermesh.local.v1.QueryWorkResponse
-	(*SetHerRequest)(nil),                    // 173: hermesh.local.v1.SetHerRequest
-	(*SetHerResponse)(nil),                   // 174: hermesh.local.v1.SetHerResponse
-	(*SetHerAssistantModeRequest)(nil),       // 175: hermesh.local.v1.SetHerAssistantModeRequest
-	(*SetHerAssistantModeResponse)(nil),      // 176: hermesh.local.v1.SetHerAssistantModeResponse
-	(*SetHerCommandConnectorRequest)(nil),    // 177: hermesh.local.v1.SetHerCommandConnectorRequest
-	(*SetHerCommandConnectorResponse)(nil),   // 178: hermesh.local.v1.SetHerCommandConnectorResponse
-	(*HerOpenRequest)(nil),                   // 179: hermesh.local.v1.HerOpenRequest
-	(*HerCallRequest)(nil),                   // 180: hermesh.local.v1.HerCallRequest
-	(*HerSendRequest)(nil),                   // 181: hermesh.local.v1.HerSendRequest
-	(*HerReply)(nil),                         // 182: hermesh.local.v1.HerReply
-	(*HerPicture)(nil),                       // 183: hermesh.local.v1.HerPicture
-	(*HerSendResponse)(nil),                  // 184: hermesh.local.v1.HerSendResponse
-	(*ListHerWaitingRequest)(nil),            // 185: hermesh.local.v1.ListHerWaitingRequest
-	(*ListHerWaitingResponse)(nil),           // 186: hermesh.local.v1.ListHerWaitingResponse
-	(*DeleteHerWaitingRequest)(nil),          // 187: hermesh.local.v1.DeleteHerWaitingRequest
-	(*DeleteHerWaitingResponse)(nil),         // 188: hermesh.local.v1.DeleteHerWaitingResponse
-	(*HerWaiting)(nil),                       // 189: hermesh.local.v1.HerWaiting
-	(*GetHerConversationRequest)(nil),        // 190: hermesh.local.v1.GetHerConversationRequest
-	(*GetHerConversationResponse)(nil),       // 191: hermesh.local.v1.GetHerConversationResponse
-	(*HerUploadRequest)(nil),                 // 192: hermesh.local.v1.HerUploadRequest
-	(*HerUploadResponse)(nil),                // 193: hermesh.local.v1.HerUploadResponse
-	(*HerDownloadRequest)(nil),               // 194: hermesh.local.v1.HerDownloadRequest
-	(*HerDownloadResponse)(nil),              // 195: hermesh.local.v1.HerDownloadResponse
-	(*StopScreenRequest)(nil),                // 196: hermesh.local.v1.StopScreenRequest
-	(*StopScreenResponse)(nil),               // 197: hermesh.local.v1.StopScreenResponse
-	(*GetHerConsoleRequest)(nil),             // 198: hermesh.local.v1.GetHerConsoleRequest
-	(*GetHerConsoleResponse)(nil),            // 199: hermesh.local.v1.GetHerConsoleResponse
-	(*ListWorkspacesRequest)(nil),            // 200: hermesh.local.v1.ListWorkspacesRequest
-	(*ReleaseWorkspacesRequest)(nil),         // 201: hermesh.local.v1.ReleaseWorkspacesRequest
-	(*SetWorkspacePolicyRequest)(nil),        // 202: hermesh.local.v1.SetWorkspacePolicyRequest
-	(*SetWorkspacePolicyResponse)(nil),       // 203: hermesh.local.v1.SetWorkspacePolicyResponse
-	(*SetScreenPolicyRequest)(nil),           // 204: hermesh.local.v1.SetScreenPolicyRequest
-	(*SetScreenPolicyResponse)(nil),          // 205: hermesh.local.v1.SetScreenPolicyResponse
-	(*PromptScreenPermissionRequest)(nil),    // 206: hermesh.local.v1.PromptScreenPermissionRequest
-	(*PromptScreenPermissionResponse)(nil),   // 207: hermesh.local.v1.PromptScreenPermissionResponse
-	(*OpenScreenTicketRequest)(nil),          // 208: hermesh.local.v1.OpenScreenTicketRequest
-	(*OpenScreenTicketResponse)(nil),         // 209: hermesh.local.v1.OpenScreenTicketResponse
-	(*MigrationDecision)(nil),                // 210: hermesh.local.v1.MigrationDecision
-	(*MigrateSessionRequest)(nil),            // 211: hermesh.local.v1.MigrateSessionRequest
-	(*MigrateSessionProgress)(nil),           // 212: hermesh.local.v1.MigrateSessionProgress
-	(*CancelSessionMigrationRequest)(nil),    // 213: hermesh.local.v1.CancelSessionMigrationRequest
-	(*CancelSessionMigrationResponse)(nil),   // 214: hermesh.local.v1.CancelSessionMigrationResponse
-	nil,                                      // 215: hermesh.local.v1.ResolveTerminalProxyEnvResponse.SetEnvEntry
-	(*v1.Session)(nil),                       // 216: hermesh.session.v1.Session
-	(*v1.SessionCursor)(nil),                 // 217: hermesh.session.v1.SessionCursor
-	(*timestamppb.Timestamp)(nil),            // 218: google.protobuf.Timestamp
-	(v11.PairingKind)(0),                     // 219: hermesh.identity.v1.PairingKind
-	(v11.TaskVisibility)(0),                  // 220: hermesh.identity.v1.TaskVisibility
-	(v11.RuntimeMode)(0),                     // 221: hermesh.identity.v1.RuntimeMode
-	(*v12.MachineStatus)(nil),                // 222: hermesh.machine.v1.MachineStatus
-	(*v12.HerStatus)(nil),                    // 223: hermesh.machine.v1.HerStatus
-	(*v11.MaintainProvider)(nil),             // 224: hermesh.identity.v1.MaintainProvider
-	(*v11.AgentDefaults)(nil),                // 225: hermesh.identity.v1.AgentDefaults
-	(*v11.NetworkProxyConfig)(nil),           // 226: hermesh.identity.v1.NetworkProxyConfig
-	(*v12.Repo)(nil),                         // 227: hermesh.machine.v1.Repo
-	(v11.Workspace)(0),                       // 228: hermesh.identity.v1.Workspace
-	(*v12.RepoIdentity)(nil),                 // 229: hermesh.machine.v1.RepoIdentity
-	(v1.SessionView)(0),                      // 230: hermesh.session.v1.SessionView
-	(*v11.SetHerCommandConnector)(nil),       // 231: hermesh.identity.v1.SetHerCommandConnector
-	(*v13.OpenRequest)(nil),                  // 232: hermesh.her.v1.OpenRequest
-	(*v13.CallRequest)(nil),                  // 233: hermesh.her.v1.CallRequest
-	(*v1.MigrationFileInfo)(nil),             // 234: hermesh.session.v1.MigrationFileInfo
-	(*v1.ModelSelection)(nil),                // 235: hermesh.session.v1.ModelSelection
-	(*v12.TestNetworkProxyResponse)(nil),     // 236: hermesh.machine.v1.TestNetworkProxyResponse
-	(*v12.ListFoldersResponse)(nil),          // 237: hermesh.machine.v1.ListFoldersResponse
-	(*v12.TestAgentResponse)(nil),            // 238: hermesh.machine.v1.TestAgentResponse
-	(*v12.ListWorkspacesResponse)(nil),       // 239: hermesh.machine.v1.ListWorkspacesResponse
-	(*v12.ReleaseWorkspacesResponse)(nil),    // 240: hermesh.machine.v1.ReleaseWorkspacesResponse
-	(*v13.OpenEvent)(nil),                    // 241: hermesh.her.v1.OpenEvent
-	(*v13.CallResponse)(nil),                 // 242: hermesh.her.v1.CallResponse
+	(*SetProjectGroupRequest)(nil),           // 137: hermesh.local.v1.SetProjectGroupRequest
+	(*SetProjectGroupResponse)(nil),          // 138: hermesh.local.v1.SetProjectGroupResponse
+	(*Client)(nil),                           // 139: hermesh.local.v1.Client
+	(*ListClientsRequest)(nil),               // 140: hermesh.local.v1.ListClientsRequest
+	(*ListClientsResponse)(nil),              // 141: hermesh.local.v1.ListClientsResponse
+	(*UpdateClientRequest)(nil),              // 142: hermesh.local.v1.UpdateClientRequest
+	(*UpdateClientResponse)(nil),             // 143: hermesh.local.v1.UpdateClientResponse
+	(*RenameClientRequest)(nil),              // 144: hermesh.local.v1.RenameClientRequest
+	(*RenameClientResponse)(nil),             // 145: hermesh.local.v1.RenameClientResponse
+	(*RevokeClientRequest)(nil),              // 146: hermesh.local.v1.RevokeClientRequest
+	(*RevokeClientResponse)(nil),             // 147: hermesh.local.v1.RevokeClientResponse
+	(*SetMCPAllowedRequest)(nil),             // 148: hermesh.local.v1.SetMCPAllowedRequest
+	(*SetMCPAllowedResponse)(nil),            // 149: hermesh.local.v1.SetMCPAllowedResponse
+	(*Wake)(nil),                             // 150: hermesh.local.v1.Wake
+	(*WakeRing)(nil),                         // 151: hermesh.local.v1.WakeRing
+	(*WakeCheck)(nil),                        // 152: hermesh.local.v1.WakeCheck
+	(*ListWakesRequest)(nil),                 // 153: hermesh.local.v1.ListWakesRequest
+	(*ListWakesResponse)(nil),                // 154: hermesh.local.v1.ListWakesResponse
+	(*SetWakeRequest)(nil),                   // 155: hermesh.local.v1.SetWakeRequest
+	(*SetWakeResponse)(nil),                  // 156: hermesh.local.v1.SetWakeResponse
+	(*CheckWakeRequest)(nil),                 // 157: hermesh.local.v1.CheckWakeRequest
+	(*CheckWakeResponse)(nil),                // 158: hermesh.local.v1.CheckWakeResponse
+	(*ClearWakeRequest)(nil),                 // 159: hermesh.local.v1.ClearWakeRequest
+	(*ClearWakeResponse)(nil),                // 160: hermesh.local.v1.ClearWakeResponse
+	(*OpenWakeLinkRequest)(nil),              // 161: hermesh.local.v1.OpenWakeLinkRequest
+	(*OpenWakeLinkResponse)(nil),             // 162: hermesh.local.v1.OpenWakeLinkResponse
+	(*MachineAck)(nil),                       // 163: hermesh.local.v1.MachineAck
+	(*Unreachable)(nil),                      // 164: hermesh.local.v1.Unreachable
+	(*ListSessionsRequest)(nil),              // 165: hermesh.local.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),             // 166: hermesh.local.v1.ListSessionsResponse
+	(*WatchSessionsRequest)(nil),             // 167: hermesh.local.v1.WatchSessionsRequest
+	(*WatchSessionsResponse)(nil),            // 168: hermesh.local.v1.WatchSessionsResponse
+	(*QueryWorkRequest)(nil),                 // 169: hermesh.local.v1.QueryWorkRequest
+	(*WorkGroup)(nil),                        // 170: hermesh.local.v1.WorkGroup
+	(*SessionCount)(nil),                     // 171: hermesh.local.v1.SessionCount
+	(*TurnCount)(nil),                        // 172: hermesh.local.v1.TurnCount
+	(*WorkSource)(nil),                       // 173: hermesh.local.v1.WorkSource
+	(*QueryWorkResponse)(nil),                // 174: hermesh.local.v1.QueryWorkResponse
+	(*SetHerRequest)(nil),                    // 175: hermesh.local.v1.SetHerRequest
+	(*SetHerResponse)(nil),                   // 176: hermesh.local.v1.SetHerResponse
+	(*SetHerAssistantModeRequest)(nil),       // 177: hermesh.local.v1.SetHerAssistantModeRequest
+	(*SetHerAssistantModeResponse)(nil),      // 178: hermesh.local.v1.SetHerAssistantModeResponse
+	(*SetHerCommandConnectorRequest)(nil),    // 179: hermesh.local.v1.SetHerCommandConnectorRequest
+	(*SetHerCommandConnectorResponse)(nil),   // 180: hermesh.local.v1.SetHerCommandConnectorResponse
+	(*HerOpenRequest)(nil),                   // 181: hermesh.local.v1.HerOpenRequest
+	(*HerCallRequest)(nil),                   // 182: hermesh.local.v1.HerCallRequest
+	(*HerSendRequest)(nil),                   // 183: hermesh.local.v1.HerSendRequest
+	(*HerReply)(nil),                         // 184: hermesh.local.v1.HerReply
+	(*HerPicture)(nil),                       // 185: hermesh.local.v1.HerPicture
+	(*HerSendResponse)(nil),                  // 186: hermesh.local.v1.HerSendResponse
+	(*ListHerWaitingRequest)(nil),            // 187: hermesh.local.v1.ListHerWaitingRequest
+	(*ListHerWaitingResponse)(nil),           // 188: hermesh.local.v1.ListHerWaitingResponse
+	(*DeleteHerWaitingRequest)(nil),          // 189: hermesh.local.v1.DeleteHerWaitingRequest
+	(*DeleteHerWaitingResponse)(nil),         // 190: hermesh.local.v1.DeleteHerWaitingResponse
+	(*HerWaiting)(nil),                       // 191: hermesh.local.v1.HerWaiting
+	(*GetHerConversationRequest)(nil),        // 192: hermesh.local.v1.GetHerConversationRequest
+	(*GetHerConversationResponse)(nil),       // 193: hermesh.local.v1.GetHerConversationResponse
+	(*HerUploadRequest)(nil),                 // 194: hermesh.local.v1.HerUploadRequest
+	(*HerUploadResponse)(nil),                // 195: hermesh.local.v1.HerUploadResponse
+	(*HerDownloadRequest)(nil),               // 196: hermesh.local.v1.HerDownloadRequest
+	(*HerDownloadResponse)(nil),              // 197: hermesh.local.v1.HerDownloadResponse
+	(*StopScreenRequest)(nil),                // 198: hermesh.local.v1.StopScreenRequest
+	(*StopScreenResponse)(nil),               // 199: hermesh.local.v1.StopScreenResponse
+	(*GetHerConsoleRequest)(nil),             // 200: hermesh.local.v1.GetHerConsoleRequest
+	(*GetHerConsoleResponse)(nil),            // 201: hermesh.local.v1.GetHerConsoleResponse
+	(*ListWorkspacesRequest)(nil),            // 202: hermesh.local.v1.ListWorkspacesRequest
+	(*ReleaseWorkspacesRequest)(nil),         // 203: hermesh.local.v1.ReleaseWorkspacesRequest
+	(*SetWorkspacePolicyRequest)(nil),        // 204: hermesh.local.v1.SetWorkspacePolicyRequest
+	(*SetWorkspacePolicyResponse)(nil),       // 205: hermesh.local.v1.SetWorkspacePolicyResponse
+	(*SetScreenPolicyRequest)(nil),           // 206: hermesh.local.v1.SetScreenPolicyRequest
+	(*SetScreenPolicyResponse)(nil),          // 207: hermesh.local.v1.SetScreenPolicyResponse
+	(*PromptScreenPermissionRequest)(nil),    // 208: hermesh.local.v1.PromptScreenPermissionRequest
+	(*PromptScreenPermissionResponse)(nil),   // 209: hermesh.local.v1.PromptScreenPermissionResponse
+	(*OpenScreenTicketRequest)(nil),          // 210: hermesh.local.v1.OpenScreenTicketRequest
+	(*OpenScreenTicketResponse)(nil),         // 211: hermesh.local.v1.OpenScreenTicketResponse
+	(*MigrationDecision)(nil),                // 212: hermesh.local.v1.MigrationDecision
+	(*MigrateSessionRequest)(nil),            // 213: hermesh.local.v1.MigrateSessionRequest
+	(*MigrateSessionProgress)(nil),           // 214: hermesh.local.v1.MigrateSessionProgress
+	(*CancelSessionMigrationRequest)(nil),    // 215: hermesh.local.v1.CancelSessionMigrationRequest
+	(*CancelSessionMigrationResponse)(nil),   // 216: hermesh.local.v1.CancelSessionMigrationResponse
+	nil,                                      // 217: hermesh.local.v1.ResolveTerminalProxyEnvResponse.SetEnvEntry
+	(*v1.Session)(nil),                       // 218: hermesh.session.v1.Session
+	(*v1.SessionCursor)(nil),                 // 219: hermesh.session.v1.SessionCursor
+	(*timestamppb.Timestamp)(nil),            // 220: google.protobuf.Timestamp
+	(v11.PairingKind)(0),                     // 221: hermesh.identity.v1.PairingKind
+	(v11.TaskVisibility)(0),                  // 222: hermesh.identity.v1.TaskVisibility
+	(v11.RuntimeMode)(0),                     // 223: hermesh.identity.v1.RuntimeMode
+	(*v12.MachineStatus)(nil),                // 224: hermesh.machine.v1.MachineStatus
+	(*v12.HerStatus)(nil),                    // 225: hermesh.machine.v1.HerStatus
+	(*v11.MaintainProvider)(nil),             // 226: hermesh.identity.v1.MaintainProvider
+	(*v11.AgentDefaults)(nil),                // 227: hermesh.identity.v1.AgentDefaults
+	(*v11.NetworkProxyConfig)(nil),           // 228: hermesh.identity.v1.NetworkProxyConfig
+	(*v12.Repo)(nil),                         // 229: hermesh.machine.v1.Repo
+	(v11.Workspace)(0),                       // 230: hermesh.identity.v1.Workspace
+	(*v12.RepoIdentity)(nil),                 // 231: hermesh.machine.v1.RepoIdentity
+	(*v11.ProjectGroupMember)(nil),           // 232: hermesh.identity.v1.ProjectGroupMember
+	(*v11.SetProjectGroup)(nil),              // 233: hermesh.identity.v1.SetProjectGroup
+	(v1.SessionView)(0),                      // 234: hermesh.session.v1.SessionView
+	(*v11.SetHerCommandConnector)(nil),       // 235: hermesh.identity.v1.SetHerCommandConnector
+	(*v13.OpenRequest)(nil),                  // 236: hermesh.her.v1.OpenRequest
+	(*v13.CallRequest)(nil),                  // 237: hermesh.her.v1.CallRequest
+	(*v1.MigrationFileInfo)(nil),             // 238: hermesh.session.v1.MigrationFileInfo
+	(*v1.ModelSelection)(nil),                // 239: hermesh.session.v1.ModelSelection
+	(*v12.TestNetworkProxyResponse)(nil),     // 240: hermesh.machine.v1.TestNetworkProxyResponse
+	(*v12.ListFoldersResponse)(nil),          // 241: hermesh.machine.v1.ListFoldersResponse
+	(*v12.TestAgentResponse)(nil),            // 242: hermesh.machine.v1.TestAgentResponse
+	(*v12.ListWorkspacesResponse)(nil),       // 243: hermesh.machine.v1.ListWorkspacesResponse
+	(*v12.ReleaseWorkspacesResponse)(nil),    // 244: hermesh.machine.v1.ReleaseWorkspacesResponse
+	(*v13.OpenEvent)(nil),                    // 245: hermesh.her.v1.OpenEvent
+	(*v13.CallResponse)(nil),                 // 246: hermesh.her.v1.CallResponse
 }
 var file_hermesh_local_v1_local_proto_depIdxs = []int32{
 	33,  // 0: hermesh.local.v1.WatchResponse.status:type_name -> hermesh.local.v1.GetStatusResponse
 	93,  // 1: hermesh.local.v1.WatchResponse.machines:type_name -> hermesh.local.v1.Machine
-	137, // 2: hermesh.local.v1.WatchResponse.clients:type_name -> hermesh.local.v1.Client
+	139, // 2: hermesh.local.v1.WatchResponse.clients:type_name -> hermesh.local.v1.Client
 	54,  // 3: hermesh.local.v1.WatchResponse.devices:type_name -> hermesh.local.v1.Device
 	130, // 4: hermesh.local.v1.WatchResponse.projects:type_name -> hermesh.local.v1.Project
 	29,  // 5: hermesh.local.v1.WatchResponse.removed_projects:type_name -> hermesh.local.v1.ProjectRef
 	81,  // 6: hermesh.local.v1.WatchResponse.pairings:type_name -> hermesh.local.v1.PairingDetails
-	216, // 7: hermesh.local.v1.WatchResponse.sessions:type_name -> hermesh.session.v1.Session
-	217, // 8: hermesh.local.v1.WatchResponse.next:type_name -> hermesh.session.v1.SessionCursor
+	218, // 7: hermesh.local.v1.WatchResponse.sessions:type_name -> hermesh.session.v1.Session
+	219, // 8: hermesh.local.v1.WatchResponse.next:type_name -> hermesh.session.v1.SessionCursor
 	7,   // 9: hermesh.local.v1.WatchResponse.sharing:type_name -> hermesh.local.v1.Sharing
 	9,   // 10: hermesh.local.v1.Sharing.shares:type_name -> hermesh.local.v1.Share
 	10,  // 11: hermesh.local.v1.Sharing.requests:type_name -> hermesh.local.v1.ShareRequest
@@ -14011,294 +14131,298 @@ var file_hermesh_local_v1_local_proto_depIdxs = []int32{
 	12,  // 13: hermesh.local.v1.Sharing.pending:type_name -> hermesh.local.v1.PendingShare
 	13,  // 14: hermesh.local.v1.Sharing.presence:type_name -> hermesh.local.v1.SessionPresence
 	8,   // 15: hermesh.local.v1.Share.person:type_name -> hermesh.local.v1.SharePerson
-	218, // 16: hermesh.local.v1.Share.created_at:type_name -> google.protobuf.Timestamp
+	220, // 16: hermesh.local.v1.Share.created_at:type_name -> google.protobuf.Timestamp
 	8,   // 17: hermesh.local.v1.ShareRequest.requester:type_name -> hermesh.local.v1.SharePerson
-	218, // 18: hermesh.local.v1.ShareRequest.expires_at:type_name -> google.protobuf.Timestamp
+	220, // 18: hermesh.local.v1.ShareRequest.expires_at:type_name -> google.protobuf.Timestamp
 	8,   // 19: hermesh.local.v1.SharedSession.sharer:type_name -> hermesh.local.v1.SharePerson
-	216, // 20: hermesh.local.v1.SharedSession.session:type_name -> hermesh.session.v1.Session
+	218, // 20: hermesh.local.v1.SharedSession.session:type_name -> hermesh.session.v1.Session
 	8,   // 21: hermesh.local.v1.PendingShare.sharer:type_name -> hermesh.local.v1.SharePerson
-	218, // 22: hermesh.local.v1.PendingShare.created_at:type_name -> google.protobuf.Timestamp
-	218, // 23: hermesh.local.v1.PendingShare.expires_at:type_name -> google.protobuf.Timestamp
+	220, // 22: hermesh.local.v1.PendingShare.created_at:type_name -> google.protobuf.Timestamp
+	220, // 23: hermesh.local.v1.PendingShare.expires_at:type_name -> google.protobuf.Timestamp
 	14,  // 24: hermesh.local.v1.SessionPresence.viewers:type_name -> hermesh.local.v1.SessionViewer
 	8,   // 25: hermesh.local.v1.SessionViewer.person:type_name -> hermesh.local.v1.SharePerson
-	218, // 26: hermesh.local.v1.SessionViewer.last_seen:type_name -> google.protobuf.Timestamp
-	218, // 27: hermesh.local.v1.CreateShareInviteResponse.expires_at:type_name -> google.protobuf.Timestamp
+	220, // 26: hermesh.local.v1.SessionViewer.last_seen:type_name -> google.protobuf.Timestamp
+	220, // 27: hermesh.local.v1.CreateShareInviteResponse.expires_at:type_name -> google.protobuf.Timestamp
 	70,  // 28: hermesh.local.v1.GetStatusResponse.erased:type_name -> hermesh.local.v1.Erased
 	74,  // 29: hermesh.local.v1.GetStatusResponse.signer:type_name -> hermesh.local.v1.SignerState
 	34,  // 30: hermesh.local.v1.GetStatusResponse.relay_health:type_name -> hermesh.local.v1.RelayHealth
 	37,  // 31: hermesh.local.v1.ListProfilesResponse.profiles:type_name -> hermesh.local.v1.Profile
-	218, // 32: hermesh.local.v1.RequestJoinResponse.expires_at:type_name -> google.protobuf.Timestamp
+	220, // 32: hermesh.local.v1.RequestJoinResponse.expires_at:type_name -> google.protobuf.Timestamp
 	54,  // 33: hermesh.local.v1.WaitJoinResponse.devices:type_name -> hermesh.local.v1.Device
 	54,  // 34: hermesh.local.v1.ListDevicesResponse.devices:type_name -> hermesh.local.v1.Device
 	67,  // 35: hermesh.local.v1.EraseStatusResponse.items:type_name -> hermesh.local.v1.EraseItem
-	218, // 36: hermesh.local.v1.Erased.at:type_name -> google.protobuf.Timestamp
+	220, // 36: hermesh.local.v1.Erased.at:type_name -> google.protobuf.Timestamp
 	76,  // 37: hermesh.local.v1.SigningRequest.caller:type_name -> hermesh.local.v1.Caller
-	219, // 38: hermesh.local.v1.PairingDetails.kind:type_name -> hermesh.identity.v1.PairingKind
-	218, // 39: hermesh.local.v1.PairingDetails.expires_at:type_name -> google.protobuf.Timestamp
-	218, // 40: hermesh.local.v1.CreateJoinInviteResponse.expires_at:type_name -> google.protobuf.Timestamp
+	221, // 38: hermesh.local.v1.PairingDetails.kind:type_name -> hermesh.identity.v1.PairingKind
+	220, // 39: hermesh.local.v1.PairingDetails.expires_at:type_name -> google.protobuf.Timestamp
+	220, // 40: hermesh.local.v1.CreateJoinInviteResponse.expires_at:type_name -> google.protobuf.Timestamp
 	81,  // 41: hermesh.local.v1.ListPairingRequestsResponse.pairings:type_name -> hermesh.local.v1.PairingDetails
 	81,  // 42: hermesh.local.v1.LookupPairingResponse.details:type_name -> hermesh.local.v1.PairingDetails
-	220, // 43: hermesh.local.v1.GrantSpec.task_visibility:type_name -> hermesh.identity.v1.TaskVisibility
-	221, // 44: hermesh.local.v1.GrantSpec.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
+	222, // 43: hermesh.local.v1.GrantSpec.task_visibility:type_name -> hermesh.identity.v1.TaskVisibility
+	223, // 44: hermesh.local.v1.GrantSpec.max_runtime_mode:type_name -> hermesh.identity.v1.RuntimeMode
 	90,  // 45: hermesh.local.v1.ApproveClientPairingRequest.spec:type_name -> hermesh.local.v1.GrantSpec
-	218, // 46: hermesh.local.v1.Machine.last_seen:type_name -> google.protobuf.Timestamp
-	222, // 47: hermesh.local.v1.Machine.status:type_name -> hermesh.machine.v1.MachineStatus
-	223, // 48: hermesh.local.v1.Machine.her:type_name -> hermesh.machine.v1.HerStatus
+	220, // 46: hermesh.local.v1.Machine.last_seen:type_name -> google.protobuf.Timestamp
+	224, // 47: hermesh.local.v1.Machine.status:type_name -> hermesh.machine.v1.MachineStatus
+	225, // 48: hermesh.local.v1.Machine.her:type_name -> hermesh.machine.v1.HerStatus
 	94,  // 49: hermesh.local.v1.Machine.tunnel:type_name -> hermesh.local.v1.TunnelHealth
 	93,  // 50: hermesh.local.v1.ListMachinesResponse.machines:type_name -> hermesh.local.v1.Machine
-	224, // 51: hermesh.local.v1.MaintainProviderRequest.operation:type_name -> hermesh.identity.v1.MaintainProvider
-	225, // 52: hermesh.local.v1.SetAgentDefaultsRequest.defaults:type_name -> hermesh.identity.v1.AgentDefaults
-	226, // 53: hermesh.local.v1.SetNetworkProxyRequest.config:type_name -> hermesh.identity.v1.NetworkProxyConfig
-	226, // 54: hermesh.local.v1.TestNetworkProxyRequest.config:type_name -> hermesh.identity.v1.NetworkProxyConfig
-	215, // 55: hermesh.local.v1.ResolveTerminalProxyEnvResponse.set_env:type_name -> hermesh.local.v1.ResolveTerminalProxyEnvResponse.SetEnvEntry
-	227, // 56: hermesh.local.v1.ListMachineReposResponse.repos:type_name -> hermesh.machine.v1.Repo
-	221, // 57: hermesh.local.v1.SetMachineMaxRuntimeModeRequest.mode:type_name -> hermesh.identity.v1.RuntimeMode
-	228, // 58: hermesh.local.v1.Project.workspace:type_name -> hermesh.identity.v1.Workspace
-	229, // 59: hermesh.local.v1.Project.repo_identity:type_name -> hermesh.machine.v1.RepoIdentity
-	130, // 60: hermesh.local.v1.ListProjectsResponse.projects:type_name -> hermesh.local.v1.Project
-	162, // 61: hermesh.local.v1.ListProjectsResponse.unreachable:type_name -> hermesh.local.v1.Unreachable
-	228, // 62: hermesh.local.v1.AddProjectRequest.workspace:type_name -> hermesh.identity.v1.Workspace
-	90,  // 63: hermesh.local.v1.Client.spec:type_name -> hermesh.local.v1.GrantSpec
-	218, // 64: hermesh.local.v1.Client.expires_at:type_name -> google.protobuf.Timestamp
-	218, // 65: hermesh.local.v1.Client.last_seen:type_name -> google.protobuf.Timestamp
-	137, // 66: hermesh.local.v1.ListClientsResponse.clients:type_name -> hermesh.local.v1.Client
-	90,  // 67: hermesh.local.v1.UpdateClientRequest.spec:type_name -> hermesh.local.v1.GrantSpec
-	161, // 68: hermesh.local.v1.UpdateClientResponse.acks:type_name -> hermesh.local.v1.MachineAck
-	161, // 69: hermesh.local.v1.RevokeClientResponse.acks:type_name -> hermesh.local.v1.MachineAck
-	161, // 70: hermesh.local.v1.SetMCPAllowedResponse.acks:type_name -> hermesh.local.v1.MachineAck
-	218, // 71: hermesh.local.v1.Wake.last_ring_at:type_name -> google.protobuf.Timestamp
-	149, // 72: hermesh.local.v1.Wake.recent:type_name -> hermesh.local.v1.WakeRing
-	218, // 73: hermesh.local.v1.WakeRing.at:type_name -> google.protobuf.Timestamp
-	148, // 74: hermesh.local.v1.ListWakesResponse.wakes:type_name -> hermesh.local.v1.Wake
-	148, // 75: hermesh.local.v1.SetWakeResponse.wake:type_name -> hermesh.local.v1.Wake
-	150, // 76: hermesh.local.v1.SetWakeResponse.check:type_name -> hermesh.local.v1.WakeCheck
-	148, // 77: hermesh.local.v1.CheckWakeResponse.wake:type_name -> hermesh.local.v1.Wake
-	150, // 78: hermesh.local.v1.CheckWakeResponse.check:type_name -> hermesh.local.v1.WakeCheck
-	218, // 79: hermesh.local.v1.OpenWakeLinkResponse.expires_at:type_name -> google.protobuf.Timestamp
-	217, // 80: hermesh.local.v1.ListSessionsRequest.before:type_name -> hermesh.session.v1.SessionCursor
-	230, // 81: hermesh.local.v1.ListSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
-	216, // 82: hermesh.local.v1.ListSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
-	162, // 83: hermesh.local.v1.ListSessionsResponse.unreachable:type_name -> hermesh.local.v1.Unreachable
-	217, // 84: hermesh.local.v1.ListSessionsResponse.next:type_name -> hermesh.session.v1.SessionCursor
-	216, // 85: hermesh.local.v1.WatchSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
-	162, // 86: hermesh.local.v1.WatchSessionsResponse.unreachable:type_name -> hermesh.local.v1.Unreachable
-	0,   // 87: hermesh.local.v1.QueryWorkRequest.bucket:type_name -> hermesh.local.v1.WorkBucket
-	1,   // 88: hermesh.local.v1.QueryWorkRequest.group_by:type_name -> hermesh.local.v1.WorkDimension
-	168, // 89: hermesh.local.v1.QueryWorkRequest.filter:type_name -> hermesh.local.v1.WorkGroup
-	168, // 90: hermesh.local.v1.SessionCount.group:type_name -> hermesh.local.v1.WorkGroup
-	168, // 91: hermesh.local.v1.TurnCount.group:type_name -> hermesh.local.v1.WorkGroup
-	218, // 92: hermesh.local.v1.WorkSource.synced_at:type_name -> google.protobuf.Timestamp
-	169, // 93: hermesh.local.v1.QueryWorkResponse.sessions:type_name -> hermesh.local.v1.SessionCount
-	169, // 94: hermesh.local.v1.QueryWorkResponse.range_sessions:type_name -> hermesh.local.v1.SessionCount
-	170, // 95: hermesh.local.v1.QueryWorkResponse.turns:type_name -> hermesh.local.v1.TurnCount
-	170, // 96: hermesh.local.v1.QueryWorkResponse.range_turns:type_name -> hermesh.local.v1.TurnCount
-	171, // 97: hermesh.local.v1.QueryWorkResponse.sources:type_name -> hermesh.local.v1.WorkSource
-	169, // 98: hermesh.local.v1.QueryWorkResponse.previous_sessions:type_name -> hermesh.local.v1.SessionCount
-	170, // 99: hermesh.local.v1.QueryWorkResponse.previous_turns:type_name -> hermesh.local.v1.TurnCount
-	231, // 100: hermesh.local.v1.SetHerCommandConnectorRequest.connector:type_name -> hermesh.identity.v1.SetHerCommandConnector
-	232, // 101: hermesh.local.v1.HerOpenRequest.open:type_name -> hermesh.her.v1.OpenRequest
-	233, // 102: hermesh.local.v1.HerCallRequest.call:type_name -> hermesh.her.v1.CallRequest
-	183, // 103: hermesh.local.v1.HerSendRequest.pictures:type_name -> hermesh.local.v1.HerPicture
-	182, // 104: hermesh.local.v1.HerSendRequest.reply:type_name -> hermesh.local.v1.HerReply
-	182, // 105: hermesh.local.v1.HerSendRequest.quotes:type_name -> hermesh.local.v1.HerReply
-	189, // 106: hermesh.local.v1.HerSendResponse.waiting:type_name -> hermesh.local.v1.HerWaiting
-	189, // 107: hermesh.local.v1.ListHerWaitingResponse.waiting:type_name -> hermesh.local.v1.HerWaiting
-	218, // 108: hermesh.local.v1.HerWaiting.created_at:type_name -> google.protobuf.Timestamp
-	182, // 109: hermesh.local.v1.HerWaiting.reply:type_name -> hermesh.local.v1.HerReply
-	182, // 110: hermesh.local.v1.HerWaiting.quotes:type_name -> hermesh.local.v1.HerReply
-	4,   // 111: hermesh.local.v1.MigrationDecision.kind:type_name -> hermesh.local.v1.MigrationDecisionKind
-	234, // 112: hermesh.local.v1.MigrationDecision.oversize_files:type_name -> hermesh.session.v1.MigrationFileInfo
-	235, // 113: hermesh.local.v1.MigrateSessionRequest.target_model:type_name -> hermesh.session.v1.ModelSelection
-	2,   // 114: hermesh.local.v1.MigrateSessionRequest.running_policy:type_name -> hermesh.local.v1.MigrationRunningPolicy
-	3,   // 115: hermesh.local.v1.MigrateSessionProgress.phase:type_name -> hermesh.local.v1.MigrationPhase
-	210, // 116: hermesh.local.v1.MigrateSessionProgress.decision:type_name -> hermesh.local.v1.MigrationDecision
-	32,  // 117: hermesh.local.v1.LocalService.GetStatus:input_type -> hermesh.local.v1.GetStatusRequest
-	5,   // 118: hermesh.local.v1.LocalService.Watch:input_type -> hermesh.local.v1.WatchRequest
-	35,  // 119: hermesh.local.v1.LocalService.ListProfiles:input_type -> hermesh.local.v1.ListProfilesRequest
-	38,  // 120: hermesh.local.v1.LocalService.SwitchProfile:input_type -> hermesh.local.v1.SwitchProfileRequest
-	40,  // 121: hermesh.local.v1.LocalService.AddProfile:input_type -> hermesh.local.v1.AddProfileRequest
-	42,  // 122: hermesh.local.v1.LocalService.SignOut:input_type -> hermesh.local.v1.SignOutRequest
-	44,  // 123: hermesh.local.v1.LocalService.SignIn:input_type -> hermesh.local.v1.SignInRequest
-	46,  // 124: hermesh.local.v1.LocalService.Setup:input_type -> hermesh.local.v1.SetupRequest
-	48,  // 125: hermesh.local.v1.LocalService.RequestJoin:input_type -> hermesh.local.v1.RequestJoinRequest
-	50,  // 126: hermesh.local.v1.LocalService.WaitJoin:input_type -> hermesh.local.v1.WaitJoinRequest
-	52,  // 127: hermesh.local.v1.LocalService.ConfirmJoin:input_type -> hermesh.local.v1.ConfirmJoinRequest
-	55,  // 128: hermesh.local.v1.LocalService.ListDevices:input_type -> hermesh.local.v1.ListDevicesRequest
-	57,  // 129: hermesh.local.v1.LocalService.ApproveDevicePairing:input_type -> hermesh.local.v1.ApproveDevicePairingRequest
-	59,  // 130: hermesh.local.v1.LocalService.RemoveDevice:input_type -> hermesh.local.v1.RemoveDeviceRequest
-	61,  // 131: hermesh.local.v1.LocalService.Leave:input_type -> hermesh.local.v1.LeaveRequest
-	63,  // 132: hermesh.local.v1.LocalService.EraseEverything:input_type -> hermesh.local.v1.EraseEverythingRequest
-	65,  // 133: hermesh.local.v1.LocalService.EraseStatus:input_type -> hermesh.local.v1.EraseStatusRequest
-	68,  // 134: hermesh.local.v1.LocalService.FinishErase:input_type -> hermesh.local.v1.FinishEraseRequest
-	71,  // 135: hermesh.local.v1.LocalService.WatchSigningRequests:input_type -> hermesh.local.v1.WatchSigningRequestsRequest
-	77,  // 136: hermesh.local.v1.LocalService.CompleteSigningRequest:input_type -> hermesh.local.v1.CompleteSigningRequestRequest
-	72,  // 137: hermesh.local.v1.LocalService.ShowSigner:input_type -> hermesh.local.v1.ShowSignerRequest
-	79,  // 138: hermesh.local.v1.LocalService.SetLocalMachine:input_type -> hermesh.local.v1.SetLocalMachineRequest
-	86,  // 139: hermesh.local.v1.LocalService.LookupPairing:input_type -> hermesh.local.v1.LookupPairingRequest
-	84,  // 140: hermesh.local.v1.LocalService.ListPairingRequests:input_type -> hermesh.local.v1.ListPairingRequestsRequest
-	82,  // 141: hermesh.local.v1.LocalService.CreateJoinInvite:input_type -> hermesh.local.v1.CreateJoinInviteRequest
-	88,  // 142: hermesh.local.v1.LocalService.ApproveMachinePairing:input_type -> hermesh.local.v1.ApproveMachinePairingRequest
-	91,  // 143: hermesh.local.v1.LocalService.ApproveClientPairing:input_type -> hermesh.local.v1.ApproveClientPairingRequest
-	95,  // 144: hermesh.local.v1.LocalService.ListMachines:input_type -> hermesh.local.v1.ListMachinesRequest
-	97,  // 145: hermesh.local.v1.LocalService.RenameMachine:input_type -> hermesh.local.v1.RenameMachineRequest
-	99,  // 146: hermesh.local.v1.LocalService.SetMachinePaused:input_type -> hermesh.local.v1.SetMachinePausedRequest
-	101, // 147: hermesh.local.v1.LocalService.UpdateMachine:input_type -> hermesh.local.v1.UpdateMachineRequest
-	103, // 148: hermesh.local.v1.LocalService.ReportLocalUpdate:input_type -> hermesh.local.v1.ReportLocalUpdateRequest
-	105, // 149: hermesh.local.v1.LocalService.MaintainProvider:input_type -> hermesh.local.v1.MaintainProviderRequest
-	107, // 150: hermesh.local.v1.LocalService.SetAgentDefaults:input_type -> hermesh.local.v1.SetAgentDefaultsRequest
-	109, // 151: hermesh.local.v1.LocalService.SetAgentEnabled:input_type -> hermesh.local.v1.SetAgentEnabledRequest
-	111, // 152: hermesh.local.v1.LocalService.SetNetworkProxy:input_type -> hermesh.local.v1.SetNetworkProxyRequest
-	113, // 153: hermesh.local.v1.LocalService.TestNetworkProxy:input_type -> hermesh.local.v1.TestNetworkProxyRequest
-	114, // 154: hermesh.local.v1.LocalService.ResolveTerminalProxyEnv:input_type -> hermesh.local.v1.ResolveTerminalProxyEnvRequest
-	128, // 155: hermesh.local.v1.LocalService.RemoveMachine:input_type -> hermesh.local.v1.RemoveMachineRequest
-	116, // 156: hermesh.local.v1.LocalService.CheckAgents:input_type -> hermesh.local.v1.CheckAgentsRequest
-	118, // 157: hermesh.local.v1.LocalService.ListMachineRepos:input_type -> hermesh.local.v1.ListMachineReposRequest
-	120, // 158: hermesh.local.v1.LocalService.ListMachineFolders:input_type -> hermesh.local.v1.ListMachineFoldersRequest
-	121, // 159: hermesh.local.v1.LocalService.CreateMachineFolder:input_type -> hermesh.local.v1.CreateMachineFolderRequest
-	123, // 160: hermesh.local.v1.LocalService.SetMachineMaxRuntimeMode:input_type -> hermesh.local.v1.SetMachineMaxRuntimeModeRequest
-	125, // 161: hermesh.local.v1.LocalService.TestMachineAgent:input_type -> hermesh.local.v1.TestMachineAgentRequest
-	126, // 162: hermesh.local.v1.LocalService.GetDiagnostics:input_type -> hermesh.local.v1.GetDiagnosticsRequest
-	200, // 163: hermesh.local.v1.LocalService.ListWorkspaces:input_type -> hermesh.local.v1.ListWorkspacesRequest
-	201, // 164: hermesh.local.v1.LocalService.ReleaseWorkspaces:input_type -> hermesh.local.v1.ReleaseWorkspacesRequest
-	202, // 165: hermesh.local.v1.LocalService.SetWorkspacePolicy:input_type -> hermesh.local.v1.SetWorkspacePolicyRequest
-	173, // 166: hermesh.local.v1.LocalService.SetHer:input_type -> hermesh.local.v1.SetHerRequest
-	175, // 167: hermesh.local.v1.LocalService.SetHerAssistantMode:input_type -> hermesh.local.v1.SetHerAssistantModeRequest
-	177, // 168: hermesh.local.v1.LocalService.SetHerCommandConnector:input_type -> hermesh.local.v1.SetHerCommandConnectorRequest
-	179, // 169: hermesh.local.v1.LocalService.HerOpen:input_type -> hermesh.local.v1.HerOpenRequest
-	180, // 170: hermesh.local.v1.LocalService.HerCall:input_type -> hermesh.local.v1.HerCallRequest
-	181, // 171: hermesh.local.v1.LocalService.HerSend:input_type -> hermesh.local.v1.HerSendRequest
-	185, // 172: hermesh.local.v1.LocalService.ListHerWaiting:input_type -> hermesh.local.v1.ListHerWaitingRequest
-	187, // 173: hermesh.local.v1.LocalService.DeleteHerWaiting:input_type -> hermesh.local.v1.DeleteHerWaitingRequest
-	190, // 174: hermesh.local.v1.LocalService.GetHerConversation:input_type -> hermesh.local.v1.GetHerConversationRequest
-	192, // 175: hermesh.local.v1.LocalService.HerUpload:input_type -> hermesh.local.v1.HerUploadRequest
-	194, // 176: hermesh.local.v1.LocalService.HerDownload:input_type -> hermesh.local.v1.HerDownloadRequest
-	198, // 177: hermesh.local.v1.LocalService.GetHerConsole:input_type -> hermesh.local.v1.GetHerConsoleRequest
-	196, // 178: hermesh.local.v1.LocalService.StopScreen:input_type -> hermesh.local.v1.StopScreenRequest
-	204, // 179: hermesh.local.v1.LocalService.SetScreenPolicy:input_type -> hermesh.local.v1.SetScreenPolicyRequest
-	206, // 180: hermesh.local.v1.LocalService.PromptScreenPermission:input_type -> hermesh.local.v1.PromptScreenPermissionRequest
-	208, // 181: hermesh.local.v1.LocalService.OpenScreenTicket:input_type -> hermesh.local.v1.OpenScreenTicketRequest
-	131, // 182: hermesh.local.v1.LocalService.ListProjects:input_type -> hermesh.local.v1.ListProjectsRequest
-	133, // 183: hermesh.local.v1.LocalService.AddProject:input_type -> hermesh.local.v1.AddProjectRequest
-	135, // 184: hermesh.local.v1.LocalService.RemoveProject:input_type -> hermesh.local.v1.RemoveProjectRequest
-	138, // 185: hermesh.local.v1.LocalService.ListClients:input_type -> hermesh.local.v1.ListClientsRequest
-	140, // 186: hermesh.local.v1.LocalService.UpdateClient:input_type -> hermesh.local.v1.UpdateClientRequest
-	142, // 187: hermesh.local.v1.LocalService.RenameClient:input_type -> hermesh.local.v1.RenameClientRequest
-	144, // 188: hermesh.local.v1.LocalService.RevokeClient:input_type -> hermesh.local.v1.RevokeClientRequest
-	146, // 189: hermesh.local.v1.LocalService.SetMCPAllowed:input_type -> hermesh.local.v1.SetMCPAllowedRequest
-	151, // 190: hermesh.local.v1.LocalService.ListWakes:input_type -> hermesh.local.v1.ListWakesRequest
-	153, // 191: hermesh.local.v1.LocalService.SetWake:input_type -> hermesh.local.v1.SetWakeRequest
-	155, // 192: hermesh.local.v1.LocalService.CheckWake:input_type -> hermesh.local.v1.CheckWakeRequest
-	157, // 193: hermesh.local.v1.LocalService.ClearWake:input_type -> hermesh.local.v1.ClearWakeRequest
-	159, // 194: hermesh.local.v1.LocalService.OpenWakeLink:input_type -> hermesh.local.v1.OpenWakeLinkRequest
-	163, // 195: hermesh.local.v1.LocalService.ListSessions:input_type -> hermesh.local.v1.ListSessionsRequest
-	165, // 196: hermesh.local.v1.LocalService.WatchSessions:input_type -> hermesh.local.v1.WatchSessionsRequest
-	167, // 197: hermesh.local.v1.LocalService.QueryWork:input_type -> hermesh.local.v1.QueryWorkRequest
-	30,  // 198: hermesh.local.v1.LocalService.RegisterPush:input_type -> hermesh.local.v1.RegisterPushRequest
-	211, // 199: hermesh.local.v1.LocalService.MigrateSession:input_type -> hermesh.local.v1.MigrateSessionRequest
-	213, // 200: hermesh.local.v1.LocalService.CancelSessionMigration:input_type -> hermesh.local.v1.CancelSessionMigrationRequest
-	15,  // 201: hermesh.local.v1.LocalService.CreateShareInvite:input_type -> hermesh.local.v1.CreateShareInviteRequest
-	17,  // 202: hermesh.local.v1.LocalService.ApproveShareRequest:input_type -> hermesh.local.v1.ApproveShareRequestRequest
-	19,  // 203: hermesh.local.v1.LocalService.DeclineShareRequest:input_type -> hermesh.local.v1.DeclineShareRequestRequest
-	21,  // 204: hermesh.local.v1.LocalService.RevokeShare:input_type -> hermesh.local.v1.RevokeShareRequest
-	23,  // 205: hermesh.local.v1.LocalService.AcceptShareInvite:input_type -> hermesh.local.v1.AcceptShareInviteRequest
-	25,  // 206: hermesh.local.v1.LocalService.DropShare:input_type -> hermesh.local.v1.DropShareRequest
-	27,  // 207: hermesh.local.v1.LocalService.SetAccountName:input_type -> hermesh.local.v1.SetAccountNameRequest
-	33,  // 208: hermesh.local.v1.LocalService.GetStatus:output_type -> hermesh.local.v1.GetStatusResponse
-	6,   // 209: hermesh.local.v1.LocalService.Watch:output_type -> hermesh.local.v1.WatchResponse
-	36,  // 210: hermesh.local.v1.LocalService.ListProfiles:output_type -> hermesh.local.v1.ListProfilesResponse
-	39,  // 211: hermesh.local.v1.LocalService.SwitchProfile:output_type -> hermesh.local.v1.SwitchProfileResponse
-	41,  // 212: hermesh.local.v1.LocalService.AddProfile:output_type -> hermesh.local.v1.AddProfileResponse
-	43,  // 213: hermesh.local.v1.LocalService.SignOut:output_type -> hermesh.local.v1.SignOutResponse
-	45,  // 214: hermesh.local.v1.LocalService.SignIn:output_type -> hermesh.local.v1.SignInResponse
-	47,  // 215: hermesh.local.v1.LocalService.Setup:output_type -> hermesh.local.v1.SetupResponse
-	49,  // 216: hermesh.local.v1.LocalService.RequestJoin:output_type -> hermesh.local.v1.RequestJoinResponse
-	51,  // 217: hermesh.local.v1.LocalService.WaitJoin:output_type -> hermesh.local.v1.WaitJoinResponse
-	53,  // 218: hermesh.local.v1.LocalService.ConfirmJoin:output_type -> hermesh.local.v1.ConfirmJoinResponse
-	56,  // 219: hermesh.local.v1.LocalService.ListDevices:output_type -> hermesh.local.v1.ListDevicesResponse
-	58,  // 220: hermesh.local.v1.LocalService.ApproveDevicePairing:output_type -> hermesh.local.v1.ApproveDevicePairingResponse
-	60,  // 221: hermesh.local.v1.LocalService.RemoveDevice:output_type -> hermesh.local.v1.RemoveDeviceResponse
-	62,  // 222: hermesh.local.v1.LocalService.Leave:output_type -> hermesh.local.v1.LeaveResponse
-	64,  // 223: hermesh.local.v1.LocalService.EraseEverything:output_type -> hermesh.local.v1.EraseEverythingResponse
-	66,  // 224: hermesh.local.v1.LocalService.EraseStatus:output_type -> hermesh.local.v1.EraseStatusResponse
-	69,  // 225: hermesh.local.v1.LocalService.FinishErase:output_type -> hermesh.local.v1.FinishEraseResponse
-	75,  // 226: hermesh.local.v1.LocalService.WatchSigningRequests:output_type -> hermesh.local.v1.SigningRequest
-	78,  // 227: hermesh.local.v1.LocalService.CompleteSigningRequest:output_type -> hermesh.local.v1.CompleteSigningRequestResponse
-	73,  // 228: hermesh.local.v1.LocalService.ShowSigner:output_type -> hermesh.local.v1.ShowSignerResponse
-	80,  // 229: hermesh.local.v1.LocalService.SetLocalMachine:output_type -> hermesh.local.v1.SetLocalMachineResponse
-	87,  // 230: hermesh.local.v1.LocalService.LookupPairing:output_type -> hermesh.local.v1.LookupPairingResponse
-	85,  // 231: hermesh.local.v1.LocalService.ListPairingRequests:output_type -> hermesh.local.v1.ListPairingRequestsResponse
-	83,  // 232: hermesh.local.v1.LocalService.CreateJoinInvite:output_type -> hermesh.local.v1.CreateJoinInviteResponse
-	89,  // 233: hermesh.local.v1.LocalService.ApproveMachinePairing:output_type -> hermesh.local.v1.ApproveMachinePairingResponse
-	92,  // 234: hermesh.local.v1.LocalService.ApproveClientPairing:output_type -> hermesh.local.v1.ApproveClientPairingResponse
-	96,  // 235: hermesh.local.v1.LocalService.ListMachines:output_type -> hermesh.local.v1.ListMachinesResponse
-	98,  // 236: hermesh.local.v1.LocalService.RenameMachine:output_type -> hermesh.local.v1.RenameMachineResponse
-	100, // 237: hermesh.local.v1.LocalService.SetMachinePaused:output_type -> hermesh.local.v1.SetMachinePausedResponse
-	102, // 238: hermesh.local.v1.LocalService.UpdateMachine:output_type -> hermesh.local.v1.UpdateMachineResponse
-	104, // 239: hermesh.local.v1.LocalService.ReportLocalUpdate:output_type -> hermesh.local.v1.ReportLocalUpdateResponse
-	106, // 240: hermesh.local.v1.LocalService.MaintainProvider:output_type -> hermesh.local.v1.MaintainProviderResponse
-	108, // 241: hermesh.local.v1.LocalService.SetAgentDefaults:output_type -> hermesh.local.v1.SetAgentDefaultsResponse
-	110, // 242: hermesh.local.v1.LocalService.SetAgentEnabled:output_type -> hermesh.local.v1.SetAgentEnabledResponse
-	112, // 243: hermesh.local.v1.LocalService.SetNetworkProxy:output_type -> hermesh.local.v1.SetNetworkProxyResponse
-	236, // 244: hermesh.local.v1.LocalService.TestNetworkProxy:output_type -> hermesh.machine.v1.TestNetworkProxyResponse
-	115, // 245: hermesh.local.v1.LocalService.ResolveTerminalProxyEnv:output_type -> hermesh.local.v1.ResolveTerminalProxyEnvResponse
-	129, // 246: hermesh.local.v1.LocalService.RemoveMachine:output_type -> hermesh.local.v1.RemoveMachineResponse
-	117, // 247: hermesh.local.v1.LocalService.CheckAgents:output_type -> hermesh.local.v1.CheckAgentsResponse
-	119, // 248: hermesh.local.v1.LocalService.ListMachineRepos:output_type -> hermesh.local.v1.ListMachineReposResponse
-	237, // 249: hermesh.local.v1.LocalService.ListMachineFolders:output_type -> hermesh.machine.v1.ListFoldersResponse
-	122, // 250: hermesh.local.v1.LocalService.CreateMachineFolder:output_type -> hermesh.local.v1.CreateMachineFolderResponse
-	124, // 251: hermesh.local.v1.LocalService.SetMachineMaxRuntimeMode:output_type -> hermesh.local.v1.SetMachineMaxRuntimeModeResponse
-	238, // 252: hermesh.local.v1.LocalService.TestMachineAgent:output_type -> hermesh.machine.v1.TestAgentResponse
-	127, // 253: hermesh.local.v1.LocalService.GetDiagnostics:output_type -> hermesh.local.v1.GetDiagnosticsResponse
-	239, // 254: hermesh.local.v1.LocalService.ListWorkspaces:output_type -> hermesh.machine.v1.ListWorkspacesResponse
-	240, // 255: hermesh.local.v1.LocalService.ReleaseWorkspaces:output_type -> hermesh.machine.v1.ReleaseWorkspacesResponse
-	203, // 256: hermesh.local.v1.LocalService.SetWorkspacePolicy:output_type -> hermesh.local.v1.SetWorkspacePolicyResponse
-	174, // 257: hermesh.local.v1.LocalService.SetHer:output_type -> hermesh.local.v1.SetHerResponse
-	176, // 258: hermesh.local.v1.LocalService.SetHerAssistantMode:output_type -> hermesh.local.v1.SetHerAssistantModeResponse
-	178, // 259: hermesh.local.v1.LocalService.SetHerCommandConnector:output_type -> hermesh.local.v1.SetHerCommandConnectorResponse
-	241, // 260: hermesh.local.v1.LocalService.HerOpen:output_type -> hermesh.her.v1.OpenEvent
-	242, // 261: hermesh.local.v1.LocalService.HerCall:output_type -> hermesh.her.v1.CallResponse
-	184, // 262: hermesh.local.v1.LocalService.HerSend:output_type -> hermesh.local.v1.HerSendResponse
-	186, // 263: hermesh.local.v1.LocalService.ListHerWaiting:output_type -> hermesh.local.v1.ListHerWaitingResponse
-	188, // 264: hermesh.local.v1.LocalService.DeleteHerWaiting:output_type -> hermesh.local.v1.DeleteHerWaitingResponse
-	191, // 265: hermesh.local.v1.LocalService.GetHerConversation:output_type -> hermesh.local.v1.GetHerConversationResponse
-	193, // 266: hermesh.local.v1.LocalService.HerUpload:output_type -> hermesh.local.v1.HerUploadResponse
-	195, // 267: hermesh.local.v1.LocalService.HerDownload:output_type -> hermesh.local.v1.HerDownloadResponse
-	199, // 268: hermesh.local.v1.LocalService.GetHerConsole:output_type -> hermesh.local.v1.GetHerConsoleResponse
-	197, // 269: hermesh.local.v1.LocalService.StopScreen:output_type -> hermesh.local.v1.StopScreenResponse
-	205, // 270: hermesh.local.v1.LocalService.SetScreenPolicy:output_type -> hermesh.local.v1.SetScreenPolicyResponse
-	207, // 271: hermesh.local.v1.LocalService.PromptScreenPermission:output_type -> hermesh.local.v1.PromptScreenPermissionResponse
-	209, // 272: hermesh.local.v1.LocalService.OpenScreenTicket:output_type -> hermesh.local.v1.OpenScreenTicketResponse
-	132, // 273: hermesh.local.v1.LocalService.ListProjects:output_type -> hermesh.local.v1.ListProjectsResponse
-	134, // 274: hermesh.local.v1.LocalService.AddProject:output_type -> hermesh.local.v1.AddProjectResponse
-	136, // 275: hermesh.local.v1.LocalService.RemoveProject:output_type -> hermesh.local.v1.RemoveProjectResponse
-	139, // 276: hermesh.local.v1.LocalService.ListClients:output_type -> hermesh.local.v1.ListClientsResponse
-	141, // 277: hermesh.local.v1.LocalService.UpdateClient:output_type -> hermesh.local.v1.UpdateClientResponse
-	143, // 278: hermesh.local.v1.LocalService.RenameClient:output_type -> hermesh.local.v1.RenameClientResponse
-	145, // 279: hermesh.local.v1.LocalService.RevokeClient:output_type -> hermesh.local.v1.RevokeClientResponse
-	147, // 280: hermesh.local.v1.LocalService.SetMCPAllowed:output_type -> hermesh.local.v1.SetMCPAllowedResponse
-	152, // 281: hermesh.local.v1.LocalService.ListWakes:output_type -> hermesh.local.v1.ListWakesResponse
-	154, // 282: hermesh.local.v1.LocalService.SetWake:output_type -> hermesh.local.v1.SetWakeResponse
-	156, // 283: hermesh.local.v1.LocalService.CheckWake:output_type -> hermesh.local.v1.CheckWakeResponse
-	158, // 284: hermesh.local.v1.LocalService.ClearWake:output_type -> hermesh.local.v1.ClearWakeResponse
-	160, // 285: hermesh.local.v1.LocalService.OpenWakeLink:output_type -> hermesh.local.v1.OpenWakeLinkResponse
-	164, // 286: hermesh.local.v1.LocalService.ListSessions:output_type -> hermesh.local.v1.ListSessionsResponse
-	166, // 287: hermesh.local.v1.LocalService.WatchSessions:output_type -> hermesh.local.v1.WatchSessionsResponse
-	172, // 288: hermesh.local.v1.LocalService.QueryWork:output_type -> hermesh.local.v1.QueryWorkResponse
-	31,  // 289: hermesh.local.v1.LocalService.RegisterPush:output_type -> hermesh.local.v1.RegisterPushResponse
-	212, // 290: hermesh.local.v1.LocalService.MigrateSession:output_type -> hermesh.local.v1.MigrateSessionProgress
-	214, // 291: hermesh.local.v1.LocalService.CancelSessionMigration:output_type -> hermesh.local.v1.CancelSessionMigrationResponse
-	16,  // 292: hermesh.local.v1.LocalService.CreateShareInvite:output_type -> hermesh.local.v1.CreateShareInviteResponse
-	18,  // 293: hermesh.local.v1.LocalService.ApproveShareRequest:output_type -> hermesh.local.v1.ApproveShareRequestResponse
-	20,  // 294: hermesh.local.v1.LocalService.DeclineShareRequest:output_type -> hermesh.local.v1.DeclineShareRequestResponse
-	22,  // 295: hermesh.local.v1.LocalService.RevokeShare:output_type -> hermesh.local.v1.RevokeShareResponse
-	24,  // 296: hermesh.local.v1.LocalService.AcceptShareInvite:output_type -> hermesh.local.v1.AcceptShareInviteResponse
-	26,  // 297: hermesh.local.v1.LocalService.DropShare:output_type -> hermesh.local.v1.DropShareResponse
-	28,  // 298: hermesh.local.v1.LocalService.SetAccountName:output_type -> hermesh.local.v1.SetAccountNameResponse
-	208, // [208:299] is the sub-list for method output_type
-	117, // [117:208] is the sub-list for method input_type
-	117, // [117:117] is the sub-list for extension type_name
-	117, // [117:117] is the sub-list for extension extendee
-	0,   // [0:117] is the sub-list for field type_name
+	226, // 51: hermesh.local.v1.MaintainProviderRequest.operation:type_name -> hermesh.identity.v1.MaintainProvider
+	227, // 52: hermesh.local.v1.SetAgentDefaultsRequest.defaults:type_name -> hermesh.identity.v1.AgentDefaults
+	228, // 53: hermesh.local.v1.SetNetworkProxyRequest.config:type_name -> hermesh.identity.v1.NetworkProxyConfig
+	228, // 54: hermesh.local.v1.TestNetworkProxyRequest.config:type_name -> hermesh.identity.v1.NetworkProxyConfig
+	217, // 55: hermesh.local.v1.ResolveTerminalProxyEnvResponse.set_env:type_name -> hermesh.local.v1.ResolveTerminalProxyEnvResponse.SetEnvEntry
+	229, // 56: hermesh.local.v1.ListMachineReposResponse.repos:type_name -> hermesh.machine.v1.Repo
+	223, // 57: hermesh.local.v1.SetMachineMaxRuntimeModeRequest.mode:type_name -> hermesh.identity.v1.RuntimeMode
+	230, // 58: hermesh.local.v1.Project.workspace:type_name -> hermesh.identity.v1.Workspace
+	231, // 59: hermesh.local.v1.Project.repo_identity:type_name -> hermesh.machine.v1.RepoIdentity
+	232, // 60: hermesh.local.v1.Project.members:type_name -> hermesh.identity.v1.ProjectGroupMember
+	130, // 61: hermesh.local.v1.ListProjectsResponse.projects:type_name -> hermesh.local.v1.Project
+	164, // 62: hermesh.local.v1.ListProjectsResponse.unreachable:type_name -> hermesh.local.v1.Unreachable
+	230, // 63: hermesh.local.v1.AddProjectRequest.workspace:type_name -> hermesh.identity.v1.Workspace
+	233, // 64: hermesh.local.v1.SetProjectGroupRequest.group:type_name -> hermesh.identity.v1.SetProjectGroup
+	90,  // 65: hermesh.local.v1.Client.spec:type_name -> hermesh.local.v1.GrantSpec
+	220, // 66: hermesh.local.v1.Client.expires_at:type_name -> google.protobuf.Timestamp
+	220, // 67: hermesh.local.v1.Client.last_seen:type_name -> google.protobuf.Timestamp
+	139, // 68: hermesh.local.v1.ListClientsResponse.clients:type_name -> hermesh.local.v1.Client
+	90,  // 69: hermesh.local.v1.UpdateClientRequest.spec:type_name -> hermesh.local.v1.GrantSpec
+	163, // 70: hermesh.local.v1.UpdateClientResponse.acks:type_name -> hermesh.local.v1.MachineAck
+	163, // 71: hermesh.local.v1.RevokeClientResponse.acks:type_name -> hermesh.local.v1.MachineAck
+	163, // 72: hermesh.local.v1.SetMCPAllowedResponse.acks:type_name -> hermesh.local.v1.MachineAck
+	220, // 73: hermesh.local.v1.Wake.last_ring_at:type_name -> google.protobuf.Timestamp
+	151, // 74: hermesh.local.v1.Wake.recent:type_name -> hermesh.local.v1.WakeRing
+	220, // 75: hermesh.local.v1.WakeRing.at:type_name -> google.protobuf.Timestamp
+	150, // 76: hermesh.local.v1.ListWakesResponse.wakes:type_name -> hermesh.local.v1.Wake
+	150, // 77: hermesh.local.v1.SetWakeResponse.wake:type_name -> hermesh.local.v1.Wake
+	152, // 78: hermesh.local.v1.SetWakeResponse.check:type_name -> hermesh.local.v1.WakeCheck
+	150, // 79: hermesh.local.v1.CheckWakeResponse.wake:type_name -> hermesh.local.v1.Wake
+	152, // 80: hermesh.local.v1.CheckWakeResponse.check:type_name -> hermesh.local.v1.WakeCheck
+	220, // 81: hermesh.local.v1.OpenWakeLinkResponse.expires_at:type_name -> google.protobuf.Timestamp
+	219, // 82: hermesh.local.v1.ListSessionsRequest.before:type_name -> hermesh.session.v1.SessionCursor
+	234, // 83: hermesh.local.v1.ListSessionsRequest.view:type_name -> hermesh.session.v1.SessionView
+	218, // 84: hermesh.local.v1.ListSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
+	164, // 85: hermesh.local.v1.ListSessionsResponse.unreachable:type_name -> hermesh.local.v1.Unreachable
+	219, // 86: hermesh.local.v1.ListSessionsResponse.next:type_name -> hermesh.session.v1.SessionCursor
+	218, // 87: hermesh.local.v1.WatchSessionsResponse.sessions:type_name -> hermesh.session.v1.Session
+	164, // 88: hermesh.local.v1.WatchSessionsResponse.unreachable:type_name -> hermesh.local.v1.Unreachable
+	0,   // 89: hermesh.local.v1.QueryWorkRequest.bucket:type_name -> hermesh.local.v1.WorkBucket
+	1,   // 90: hermesh.local.v1.QueryWorkRequest.group_by:type_name -> hermesh.local.v1.WorkDimension
+	170, // 91: hermesh.local.v1.QueryWorkRequest.filter:type_name -> hermesh.local.v1.WorkGroup
+	170, // 92: hermesh.local.v1.SessionCount.group:type_name -> hermesh.local.v1.WorkGroup
+	170, // 93: hermesh.local.v1.TurnCount.group:type_name -> hermesh.local.v1.WorkGroup
+	220, // 94: hermesh.local.v1.WorkSource.synced_at:type_name -> google.protobuf.Timestamp
+	171, // 95: hermesh.local.v1.QueryWorkResponse.sessions:type_name -> hermesh.local.v1.SessionCount
+	171, // 96: hermesh.local.v1.QueryWorkResponse.range_sessions:type_name -> hermesh.local.v1.SessionCount
+	172, // 97: hermesh.local.v1.QueryWorkResponse.turns:type_name -> hermesh.local.v1.TurnCount
+	172, // 98: hermesh.local.v1.QueryWorkResponse.range_turns:type_name -> hermesh.local.v1.TurnCount
+	173, // 99: hermesh.local.v1.QueryWorkResponse.sources:type_name -> hermesh.local.v1.WorkSource
+	171, // 100: hermesh.local.v1.QueryWorkResponse.previous_sessions:type_name -> hermesh.local.v1.SessionCount
+	172, // 101: hermesh.local.v1.QueryWorkResponse.previous_turns:type_name -> hermesh.local.v1.TurnCount
+	235, // 102: hermesh.local.v1.SetHerCommandConnectorRequest.connector:type_name -> hermesh.identity.v1.SetHerCommandConnector
+	236, // 103: hermesh.local.v1.HerOpenRequest.open:type_name -> hermesh.her.v1.OpenRequest
+	237, // 104: hermesh.local.v1.HerCallRequest.call:type_name -> hermesh.her.v1.CallRequest
+	185, // 105: hermesh.local.v1.HerSendRequest.pictures:type_name -> hermesh.local.v1.HerPicture
+	184, // 106: hermesh.local.v1.HerSendRequest.reply:type_name -> hermesh.local.v1.HerReply
+	184, // 107: hermesh.local.v1.HerSendRequest.quotes:type_name -> hermesh.local.v1.HerReply
+	191, // 108: hermesh.local.v1.HerSendResponse.waiting:type_name -> hermesh.local.v1.HerWaiting
+	191, // 109: hermesh.local.v1.ListHerWaitingResponse.waiting:type_name -> hermesh.local.v1.HerWaiting
+	220, // 110: hermesh.local.v1.HerWaiting.created_at:type_name -> google.protobuf.Timestamp
+	184, // 111: hermesh.local.v1.HerWaiting.reply:type_name -> hermesh.local.v1.HerReply
+	184, // 112: hermesh.local.v1.HerWaiting.quotes:type_name -> hermesh.local.v1.HerReply
+	4,   // 113: hermesh.local.v1.MigrationDecision.kind:type_name -> hermesh.local.v1.MigrationDecisionKind
+	238, // 114: hermesh.local.v1.MigrationDecision.oversize_files:type_name -> hermesh.session.v1.MigrationFileInfo
+	239, // 115: hermesh.local.v1.MigrateSessionRequest.target_model:type_name -> hermesh.session.v1.ModelSelection
+	2,   // 116: hermesh.local.v1.MigrateSessionRequest.running_policy:type_name -> hermesh.local.v1.MigrationRunningPolicy
+	3,   // 117: hermesh.local.v1.MigrateSessionProgress.phase:type_name -> hermesh.local.v1.MigrationPhase
+	212, // 118: hermesh.local.v1.MigrateSessionProgress.decision:type_name -> hermesh.local.v1.MigrationDecision
+	32,  // 119: hermesh.local.v1.LocalService.GetStatus:input_type -> hermesh.local.v1.GetStatusRequest
+	5,   // 120: hermesh.local.v1.LocalService.Watch:input_type -> hermesh.local.v1.WatchRequest
+	35,  // 121: hermesh.local.v1.LocalService.ListProfiles:input_type -> hermesh.local.v1.ListProfilesRequest
+	38,  // 122: hermesh.local.v1.LocalService.SwitchProfile:input_type -> hermesh.local.v1.SwitchProfileRequest
+	40,  // 123: hermesh.local.v1.LocalService.AddProfile:input_type -> hermesh.local.v1.AddProfileRequest
+	42,  // 124: hermesh.local.v1.LocalService.SignOut:input_type -> hermesh.local.v1.SignOutRequest
+	44,  // 125: hermesh.local.v1.LocalService.SignIn:input_type -> hermesh.local.v1.SignInRequest
+	46,  // 126: hermesh.local.v1.LocalService.Setup:input_type -> hermesh.local.v1.SetupRequest
+	48,  // 127: hermesh.local.v1.LocalService.RequestJoin:input_type -> hermesh.local.v1.RequestJoinRequest
+	50,  // 128: hermesh.local.v1.LocalService.WaitJoin:input_type -> hermesh.local.v1.WaitJoinRequest
+	52,  // 129: hermesh.local.v1.LocalService.ConfirmJoin:input_type -> hermesh.local.v1.ConfirmJoinRequest
+	55,  // 130: hermesh.local.v1.LocalService.ListDevices:input_type -> hermesh.local.v1.ListDevicesRequest
+	57,  // 131: hermesh.local.v1.LocalService.ApproveDevicePairing:input_type -> hermesh.local.v1.ApproveDevicePairingRequest
+	59,  // 132: hermesh.local.v1.LocalService.RemoveDevice:input_type -> hermesh.local.v1.RemoveDeviceRequest
+	61,  // 133: hermesh.local.v1.LocalService.Leave:input_type -> hermesh.local.v1.LeaveRequest
+	63,  // 134: hermesh.local.v1.LocalService.EraseEverything:input_type -> hermesh.local.v1.EraseEverythingRequest
+	65,  // 135: hermesh.local.v1.LocalService.EraseStatus:input_type -> hermesh.local.v1.EraseStatusRequest
+	68,  // 136: hermesh.local.v1.LocalService.FinishErase:input_type -> hermesh.local.v1.FinishEraseRequest
+	71,  // 137: hermesh.local.v1.LocalService.WatchSigningRequests:input_type -> hermesh.local.v1.WatchSigningRequestsRequest
+	77,  // 138: hermesh.local.v1.LocalService.CompleteSigningRequest:input_type -> hermesh.local.v1.CompleteSigningRequestRequest
+	72,  // 139: hermesh.local.v1.LocalService.ShowSigner:input_type -> hermesh.local.v1.ShowSignerRequest
+	79,  // 140: hermesh.local.v1.LocalService.SetLocalMachine:input_type -> hermesh.local.v1.SetLocalMachineRequest
+	86,  // 141: hermesh.local.v1.LocalService.LookupPairing:input_type -> hermesh.local.v1.LookupPairingRequest
+	84,  // 142: hermesh.local.v1.LocalService.ListPairingRequests:input_type -> hermesh.local.v1.ListPairingRequestsRequest
+	82,  // 143: hermesh.local.v1.LocalService.CreateJoinInvite:input_type -> hermesh.local.v1.CreateJoinInviteRequest
+	88,  // 144: hermesh.local.v1.LocalService.ApproveMachinePairing:input_type -> hermesh.local.v1.ApproveMachinePairingRequest
+	91,  // 145: hermesh.local.v1.LocalService.ApproveClientPairing:input_type -> hermesh.local.v1.ApproveClientPairingRequest
+	95,  // 146: hermesh.local.v1.LocalService.ListMachines:input_type -> hermesh.local.v1.ListMachinesRequest
+	97,  // 147: hermesh.local.v1.LocalService.RenameMachine:input_type -> hermesh.local.v1.RenameMachineRequest
+	99,  // 148: hermesh.local.v1.LocalService.SetMachinePaused:input_type -> hermesh.local.v1.SetMachinePausedRequest
+	101, // 149: hermesh.local.v1.LocalService.UpdateMachine:input_type -> hermesh.local.v1.UpdateMachineRequest
+	103, // 150: hermesh.local.v1.LocalService.ReportLocalUpdate:input_type -> hermesh.local.v1.ReportLocalUpdateRequest
+	105, // 151: hermesh.local.v1.LocalService.MaintainProvider:input_type -> hermesh.local.v1.MaintainProviderRequest
+	107, // 152: hermesh.local.v1.LocalService.SetAgentDefaults:input_type -> hermesh.local.v1.SetAgentDefaultsRequest
+	109, // 153: hermesh.local.v1.LocalService.SetAgentEnabled:input_type -> hermesh.local.v1.SetAgentEnabledRequest
+	111, // 154: hermesh.local.v1.LocalService.SetNetworkProxy:input_type -> hermesh.local.v1.SetNetworkProxyRequest
+	113, // 155: hermesh.local.v1.LocalService.TestNetworkProxy:input_type -> hermesh.local.v1.TestNetworkProxyRequest
+	114, // 156: hermesh.local.v1.LocalService.ResolveTerminalProxyEnv:input_type -> hermesh.local.v1.ResolveTerminalProxyEnvRequest
+	128, // 157: hermesh.local.v1.LocalService.RemoveMachine:input_type -> hermesh.local.v1.RemoveMachineRequest
+	116, // 158: hermesh.local.v1.LocalService.CheckAgents:input_type -> hermesh.local.v1.CheckAgentsRequest
+	118, // 159: hermesh.local.v1.LocalService.ListMachineRepos:input_type -> hermesh.local.v1.ListMachineReposRequest
+	120, // 160: hermesh.local.v1.LocalService.ListMachineFolders:input_type -> hermesh.local.v1.ListMachineFoldersRequest
+	121, // 161: hermesh.local.v1.LocalService.CreateMachineFolder:input_type -> hermesh.local.v1.CreateMachineFolderRequest
+	123, // 162: hermesh.local.v1.LocalService.SetMachineMaxRuntimeMode:input_type -> hermesh.local.v1.SetMachineMaxRuntimeModeRequest
+	125, // 163: hermesh.local.v1.LocalService.TestMachineAgent:input_type -> hermesh.local.v1.TestMachineAgentRequest
+	126, // 164: hermesh.local.v1.LocalService.GetDiagnostics:input_type -> hermesh.local.v1.GetDiagnosticsRequest
+	202, // 165: hermesh.local.v1.LocalService.ListWorkspaces:input_type -> hermesh.local.v1.ListWorkspacesRequest
+	203, // 166: hermesh.local.v1.LocalService.ReleaseWorkspaces:input_type -> hermesh.local.v1.ReleaseWorkspacesRequest
+	204, // 167: hermesh.local.v1.LocalService.SetWorkspacePolicy:input_type -> hermesh.local.v1.SetWorkspacePolicyRequest
+	175, // 168: hermesh.local.v1.LocalService.SetHer:input_type -> hermesh.local.v1.SetHerRequest
+	177, // 169: hermesh.local.v1.LocalService.SetHerAssistantMode:input_type -> hermesh.local.v1.SetHerAssistantModeRequest
+	179, // 170: hermesh.local.v1.LocalService.SetHerCommandConnector:input_type -> hermesh.local.v1.SetHerCommandConnectorRequest
+	181, // 171: hermesh.local.v1.LocalService.HerOpen:input_type -> hermesh.local.v1.HerOpenRequest
+	182, // 172: hermesh.local.v1.LocalService.HerCall:input_type -> hermesh.local.v1.HerCallRequest
+	183, // 173: hermesh.local.v1.LocalService.HerSend:input_type -> hermesh.local.v1.HerSendRequest
+	187, // 174: hermesh.local.v1.LocalService.ListHerWaiting:input_type -> hermesh.local.v1.ListHerWaitingRequest
+	189, // 175: hermesh.local.v1.LocalService.DeleteHerWaiting:input_type -> hermesh.local.v1.DeleteHerWaitingRequest
+	192, // 176: hermesh.local.v1.LocalService.GetHerConversation:input_type -> hermesh.local.v1.GetHerConversationRequest
+	194, // 177: hermesh.local.v1.LocalService.HerUpload:input_type -> hermesh.local.v1.HerUploadRequest
+	196, // 178: hermesh.local.v1.LocalService.HerDownload:input_type -> hermesh.local.v1.HerDownloadRequest
+	200, // 179: hermesh.local.v1.LocalService.GetHerConsole:input_type -> hermesh.local.v1.GetHerConsoleRequest
+	198, // 180: hermesh.local.v1.LocalService.StopScreen:input_type -> hermesh.local.v1.StopScreenRequest
+	206, // 181: hermesh.local.v1.LocalService.SetScreenPolicy:input_type -> hermesh.local.v1.SetScreenPolicyRequest
+	208, // 182: hermesh.local.v1.LocalService.PromptScreenPermission:input_type -> hermesh.local.v1.PromptScreenPermissionRequest
+	210, // 183: hermesh.local.v1.LocalService.OpenScreenTicket:input_type -> hermesh.local.v1.OpenScreenTicketRequest
+	131, // 184: hermesh.local.v1.LocalService.ListProjects:input_type -> hermesh.local.v1.ListProjectsRequest
+	133, // 185: hermesh.local.v1.LocalService.AddProject:input_type -> hermesh.local.v1.AddProjectRequest
+	135, // 186: hermesh.local.v1.LocalService.RemoveProject:input_type -> hermesh.local.v1.RemoveProjectRequest
+	137, // 187: hermesh.local.v1.LocalService.SetProjectGroup:input_type -> hermesh.local.v1.SetProjectGroupRequest
+	140, // 188: hermesh.local.v1.LocalService.ListClients:input_type -> hermesh.local.v1.ListClientsRequest
+	142, // 189: hermesh.local.v1.LocalService.UpdateClient:input_type -> hermesh.local.v1.UpdateClientRequest
+	144, // 190: hermesh.local.v1.LocalService.RenameClient:input_type -> hermesh.local.v1.RenameClientRequest
+	146, // 191: hermesh.local.v1.LocalService.RevokeClient:input_type -> hermesh.local.v1.RevokeClientRequest
+	148, // 192: hermesh.local.v1.LocalService.SetMCPAllowed:input_type -> hermesh.local.v1.SetMCPAllowedRequest
+	153, // 193: hermesh.local.v1.LocalService.ListWakes:input_type -> hermesh.local.v1.ListWakesRequest
+	155, // 194: hermesh.local.v1.LocalService.SetWake:input_type -> hermesh.local.v1.SetWakeRequest
+	157, // 195: hermesh.local.v1.LocalService.CheckWake:input_type -> hermesh.local.v1.CheckWakeRequest
+	159, // 196: hermesh.local.v1.LocalService.ClearWake:input_type -> hermesh.local.v1.ClearWakeRequest
+	161, // 197: hermesh.local.v1.LocalService.OpenWakeLink:input_type -> hermesh.local.v1.OpenWakeLinkRequest
+	165, // 198: hermesh.local.v1.LocalService.ListSessions:input_type -> hermesh.local.v1.ListSessionsRequest
+	167, // 199: hermesh.local.v1.LocalService.WatchSessions:input_type -> hermesh.local.v1.WatchSessionsRequest
+	169, // 200: hermesh.local.v1.LocalService.QueryWork:input_type -> hermesh.local.v1.QueryWorkRequest
+	30,  // 201: hermesh.local.v1.LocalService.RegisterPush:input_type -> hermesh.local.v1.RegisterPushRequest
+	213, // 202: hermesh.local.v1.LocalService.MigrateSession:input_type -> hermesh.local.v1.MigrateSessionRequest
+	215, // 203: hermesh.local.v1.LocalService.CancelSessionMigration:input_type -> hermesh.local.v1.CancelSessionMigrationRequest
+	15,  // 204: hermesh.local.v1.LocalService.CreateShareInvite:input_type -> hermesh.local.v1.CreateShareInviteRequest
+	17,  // 205: hermesh.local.v1.LocalService.ApproveShareRequest:input_type -> hermesh.local.v1.ApproveShareRequestRequest
+	19,  // 206: hermesh.local.v1.LocalService.DeclineShareRequest:input_type -> hermesh.local.v1.DeclineShareRequestRequest
+	21,  // 207: hermesh.local.v1.LocalService.RevokeShare:input_type -> hermesh.local.v1.RevokeShareRequest
+	23,  // 208: hermesh.local.v1.LocalService.AcceptShareInvite:input_type -> hermesh.local.v1.AcceptShareInviteRequest
+	25,  // 209: hermesh.local.v1.LocalService.DropShare:input_type -> hermesh.local.v1.DropShareRequest
+	27,  // 210: hermesh.local.v1.LocalService.SetAccountName:input_type -> hermesh.local.v1.SetAccountNameRequest
+	33,  // 211: hermesh.local.v1.LocalService.GetStatus:output_type -> hermesh.local.v1.GetStatusResponse
+	6,   // 212: hermesh.local.v1.LocalService.Watch:output_type -> hermesh.local.v1.WatchResponse
+	36,  // 213: hermesh.local.v1.LocalService.ListProfiles:output_type -> hermesh.local.v1.ListProfilesResponse
+	39,  // 214: hermesh.local.v1.LocalService.SwitchProfile:output_type -> hermesh.local.v1.SwitchProfileResponse
+	41,  // 215: hermesh.local.v1.LocalService.AddProfile:output_type -> hermesh.local.v1.AddProfileResponse
+	43,  // 216: hermesh.local.v1.LocalService.SignOut:output_type -> hermesh.local.v1.SignOutResponse
+	45,  // 217: hermesh.local.v1.LocalService.SignIn:output_type -> hermesh.local.v1.SignInResponse
+	47,  // 218: hermesh.local.v1.LocalService.Setup:output_type -> hermesh.local.v1.SetupResponse
+	49,  // 219: hermesh.local.v1.LocalService.RequestJoin:output_type -> hermesh.local.v1.RequestJoinResponse
+	51,  // 220: hermesh.local.v1.LocalService.WaitJoin:output_type -> hermesh.local.v1.WaitJoinResponse
+	53,  // 221: hermesh.local.v1.LocalService.ConfirmJoin:output_type -> hermesh.local.v1.ConfirmJoinResponse
+	56,  // 222: hermesh.local.v1.LocalService.ListDevices:output_type -> hermesh.local.v1.ListDevicesResponse
+	58,  // 223: hermesh.local.v1.LocalService.ApproveDevicePairing:output_type -> hermesh.local.v1.ApproveDevicePairingResponse
+	60,  // 224: hermesh.local.v1.LocalService.RemoveDevice:output_type -> hermesh.local.v1.RemoveDeviceResponse
+	62,  // 225: hermesh.local.v1.LocalService.Leave:output_type -> hermesh.local.v1.LeaveResponse
+	64,  // 226: hermesh.local.v1.LocalService.EraseEverything:output_type -> hermesh.local.v1.EraseEverythingResponse
+	66,  // 227: hermesh.local.v1.LocalService.EraseStatus:output_type -> hermesh.local.v1.EraseStatusResponse
+	69,  // 228: hermesh.local.v1.LocalService.FinishErase:output_type -> hermesh.local.v1.FinishEraseResponse
+	75,  // 229: hermesh.local.v1.LocalService.WatchSigningRequests:output_type -> hermesh.local.v1.SigningRequest
+	78,  // 230: hermesh.local.v1.LocalService.CompleteSigningRequest:output_type -> hermesh.local.v1.CompleteSigningRequestResponse
+	73,  // 231: hermesh.local.v1.LocalService.ShowSigner:output_type -> hermesh.local.v1.ShowSignerResponse
+	80,  // 232: hermesh.local.v1.LocalService.SetLocalMachine:output_type -> hermesh.local.v1.SetLocalMachineResponse
+	87,  // 233: hermesh.local.v1.LocalService.LookupPairing:output_type -> hermesh.local.v1.LookupPairingResponse
+	85,  // 234: hermesh.local.v1.LocalService.ListPairingRequests:output_type -> hermesh.local.v1.ListPairingRequestsResponse
+	83,  // 235: hermesh.local.v1.LocalService.CreateJoinInvite:output_type -> hermesh.local.v1.CreateJoinInviteResponse
+	89,  // 236: hermesh.local.v1.LocalService.ApproveMachinePairing:output_type -> hermesh.local.v1.ApproveMachinePairingResponse
+	92,  // 237: hermesh.local.v1.LocalService.ApproveClientPairing:output_type -> hermesh.local.v1.ApproveClientPairingResponse
+	96,  // 238: hermesh.local.v1.LocalService.ListMachines:output_type -> hermesh.local.v1.ListMachinesResponse
+	98,  // 239: hermesh.local.v1.LocalService.RenameMachine:output_type -> hermesh.local.v1.RenameMachineResponse
+	100, // 240: hermesh.local.v1.LocalService.SetMachinePaused:output_type -> hermesh.local.v1.SetMachinePausedResponse
+	102, // 241: hermesh.local.v1.LocalService.UpdateMachine:output_type -> hermesh.local.v1.UpdateMachineResponse
+	104, // 242: hermesh.local.v1.LocalService.ReportLocalUpdate:output_type -> hermesh.local.v1.ReportLocalUpdateResponse
+	106, // 243: hermesh.local.v1.LocalService.MaintainProvider:output_type -> hermesh.local.v1.MaintainProviderResponse
+	108, // 244: hermesh.local.v1.LocalService.SetAgentDefaults:output_type -> hermesh.local.v1.SetAgentDefaultsResponse
+	110, // 245: hermesh.local.v1.LocalService.SetAgentEnabled:output_type -> hermesh.local.v1.SetAgentEnabledResponse
+	112, // 246: hermesh.local.v1.LocalService.SetNetworkProxy:output_type -> hermesh.local.v1.SetNetworkProxyResponse
+	240, // 247: hermesh.local.v1.LocalService.TestNetworkProxy:output_type -> hermesh.machine.v1.TestNetworkProxyResponse
+	115, // 248: hermesh.local.v1.LocalService.ResolveTerminalProxyEnv:output_type -> hermesh.local.v1.ResolveTerminalProxyEnvResponse
+	129, // 249: hermesh.local.v1.LocalService.RemoveMachine:output_type -> hermesh.local.v1.RemoveMachineResponse
+	117, // 250: hermesh.local.v1.LocalService.CheckAgents:output_type -> hermesh.local.v1.CheckAgentsResponse
+	119, // 251: hermesh.local.v1.LocalService.ListMachineRepos:output_type -> hermesh.local.v1.ListMachineReposResponse
+	241, // 252: hermesh.local.v1.LocalService.ListMachineFolders:output_type -> hermesh.machine.v1.ListFoldersResponse
+	122, // 253: hermesh.local.v1.LocalService.CreateMachineFolder:output_type -> hermesh.local.v1.CreateMachineFolderResponse
+	124, // 254: hermesh.local.v1.LocalService.SetMachineMaxRuntimeMode:output_type -> hermesh.local.v1.SetMachineMaxRuntimeModeResponse
+	242, // 255: hermesh.local.v1.LocalService.TestMachineAgent:output_type -> hermesh.machine.v1.TestAgentResponse
+	127, // 256: hermesh.local.v1.LocalService.GetDiagnostics:output_type -> hermesh.local.v1.GetDiagnosticsResponse
+	243, // 257: hermesh.local.v1.LocalService.ListWorkspaces:output_type -> hermesh.machine.v1.ListWorkspacesResponse
+	244, // 258: hermesh.local.v1.LocalService.ReleaseWorkspaces:output_type -> hermesh.machine.v1.ReleaseWorkspacesResponse
+	205, // 259: hermesh.local.v1.LocalService.SetWorkspacePolicy:output_type -> hermesh.local.v1.SetWorkspacePolicyResponse
+	176, // 260: hermesh.local.v1.LocalService.SetHer:output_type -> hermesh.local.v1.SetHerResponse
+	178, // 261: hermesh.local.v1.LocalService.SetHerAssistantMode:output_type -> hermesh.local.v1.SetHerAssistantModeResponse
+	180, // 262: hermesh.local.v1.LocalService.SetHerCommandConnector:output_type -> hermesh.local.v1.SetHerCommandConnectorResponse
+	245, // 263: hermesh.local.v1.LocalService.HerOpen:output_type -> hermesh.her.v1.OpenEvent
+	246, // 264: hermesh.local.v1.LocalService.HerCall:output_type -> hermesh.her.v1.CallResponse
+	186, // 265: hermesh.local.v1.LocalService.HerSend:output_type -> hermesh.local.v1.HerSendResponse
+	188, // 266: hermesh.local.v1.LocalService.ListHerWaiting:output_type -> hermesh.local.v1.ListHerWaitingResponse
+	190, // 267: hermesh.local.v1.LocalService.DeleteHerWaiting:output_type -> hermesh.local.v1.DeleteHerWaitingResponse
+	193, // 268: hermesh.local.v1.LocalService.GetHerConversation:output_type -> hermesh.local.v1.GetHerConversationResponse
+	195, // 269: hermesh.local.v1.LocalService.HerUpload:output_type -> hermesh.local.v1.HerUploadResponse
+	197, // 270: hermesh.local.v1.LocalService.HerDownload:output_type -> hermesh.local.v1.HerDownloadResponse
+	201, // 271: hermesh.local.v1.LocalService.GetHerConsole:output_type -> hermesh.local.v1.GetHerConsoleResponse
+	199, // 272: hermesh.local.v1.LocalService.StopScreen:output_type -> hermesh.local.v1.StopScreenResponse
+	207, // 273: hermesh.local.v1.LocalService.SetScreenPolicy:output_type -> hermesh.local.v1.SetScreenPolicyResponse
+	209, // 274: hermesh.local.v1.LocalService.PromptScreenPermission:output_type -> hermesh.local.v1.PromptScreenPermissionResponse
+	211, // 275: hermesh.local.v1.LocalService.OpenScreenTicket:output_type -> hermesh.local.v1.OpenScreenTicketResponse
+	132, // 276: hermesh.local.v1.LocalService.ListProjects:output_type -> hermesh.local.v1.ListProjectsResponse
+	134, // 277: hermesh.local.v1.LocalService.AddProject:output_type -> hermesh.local.v1.AddProjectResponse
+	136, // 278: hermesh.local.v1.LocalService.RemoveProject:output_type -> hermesh.local.v1.RemoveProjectResponse
+	138, // 279: hermesh.local.v1.LocalService.SetProjectGroup:output_type -> hermesh.local.v1.SetProjectGroupResponse
+	141, // 280: hermesh.local.v1.LocalService.ListClients:output_type -> hermesh.local.v1.ListClientsResponse
+	143, // 281: hermesh.local.v1.LocalService.UpdateClient:output_type -> hermesh.local.v1.UpdateClientResponse
+	145, // 282: hermesh.local.v1.LocalService.RenameClient:output_type -> hermesh.local.v1.RenameClientResponse
+	147, // 283: hermesh.local.v1.LocalService.RevokeClient:output_type -> hermesh.local.v1.RevokeClientResponse
+	149, // 284: hermesh.local.v1.LocalService.SetMCPAllowed:output_type -> hermesh.local.v1.SetMCPAllowedResponse
+	154, // 285: hermesh.local.v1.LocalService.ListWakes:output_type -> hermesh.local.v1.ListWakesResponse
+	156, // 286: hermesh.local.v1.LocalService.SetWake:output_type -> hermesh.local.v1.SetWakeResponse
+	158, // 287: hermesh.local.v1.LocalService.CheckWake:output_type -> hermesh.local.v1.CheckWakeResponse
+	160, // 288: hermesh.local.v1.LocalService.ClearWake:output_type -> hermesh.local.v1.ClearWakeResponse
+	162, // 289: hermesh.local.v1.LocalService.OpenWakeLink:output_type -> hermesh.local.v1.OpenWakeLinkResponse
+	166, // 290: hermesh.local.v1.LocalService.ListSessions:output_type -> hermesh.local.v1.ListSessionsResponse
+	168, // 291: hermesh.local.v1.LocalService.WatchSessions:output_type -> hermesh.local.v1.WatchSessionsResponse
+	174, // 292: hermesh.local.v1.LocalService.QueryWork:output_type -> hermesh.local.v1.QueryWorkResponse
+	31,  // 293: hermesh.local.v1.LocalService.RegisterPush:output_type -> hermesh.local.v1.RegisterPushResponse
+	214, // 294: hermesh.local.v1.LocalService.MigrateSession:output_type -> hermesh.local.v1.MigrateSessionProgress
+	216, // 295: hermesh.local.v1.LocalService.CancelSessionMigration:output_type -> hermesh.local.v1.CancelSessionMigrationResponse
+	16,  // 296: hermesh.local.v1.LocalService.CreateShareInvite:output_type -> hermesh.local.v1.CreateShareInviteResponse
+	18,  // 297: hermesh.local.v1.LocalService.ApproveShareRequest:output_type -> hermesh.local.v1.ApproveShareRequestResponse
+	20,  // 298: hermesh.local.v1.LocalService.DeclineShareRequest:output_type -> hermesh.local.v1.DeclineShareRequestResponse
+	22,  // 299: hermesh.local.v1.LocalService.RevokeShare:output_type -> hermesh.local.v1.RevokeShareResponse
+	24,  // 300: hermesh.local.v1.LocalService.AcceptShareInvite:output_type -> hermesh.local.v1.AcceptShareInviteResponse
+	26,  // 301: hermesh.local.v1.LocalService.DropShare:output_type -> hermesh.local.v1.DropShareResponse
+	28,  // 302: hermesh.local.v1.LocalService.SetAccountName:output_type -> hermesh.local.v1.SetAccountNameResponse
+	211, // [211:303] is the sub-list for method output_type
+	119, // [119:211] is the sub-list for method input_type
+	119, // [119:119] is the sub-list for extension type_name
+	119, // [119:119] is the sub-list for extension extendee
+	0,   // [0:119] is the sub-list for field type_name
 }
 
 func init() { file_hermesh_local_v1_local_proto_init() }
@@ -14306,14 +14430,14 @@ func file_hermesh_local_v1_local_proto_init() {
 	if File_hermesh_local_v1_local_proto != nil {
 		return
 	}
-	file_hermesh_local_v1_local_proto_msgTypes[137].OneofWrappers = []any{}
+	file_hermesh_local_v1_local_proto_msgTypes[139].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hermesh_local_v1_local_proto_rawDesc), len(file_hermesh_local_v1_local_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   211,
+			NumMessages:   213,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -223,6 +223,9 @@ const (
 	// LocalServiceRemoveProjectProcedure is the fully-qualified name of the LocalService's
 	// RemoveProject RPC.
 	LocalServiceRemoveProjectProcedure = "/hermesh.local.v1.LocalService/RemoveProject"
+	// LocalServiceSetProjectGroupProcedure is the fully-qualified name of the LocalService's
+	// SetProjectGroup RPC.
+	LocalServiceSetProjectGroupProcedure = "/hermesh.local.v1.LocalService/SetProjectGroup"
 	// LocalServiceListClientsProcedure is the fully-qualified name of the LocalService's ListClients
 	// RPC.
 	LocalServiceListClientsProcedure = "/hermesh.local.v1.LocalService/ListClients"
@@ -456,6 +459,8 @@ type LocalServiceClient interface {
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	AddProject(context.Context, *v1.AddProjectRequest) (*v1.AddProjectResponse, error)
 	RemoveProject(context.Context, *v1.RemoveProjectRequest) (*v1.RemoveProjectResponse, error)
+	// Makes or changes a project group (docs/project-groups.md §3.2, §3.3).
+	SetProjectGroup(context.Context, *v1.SetProjectGroupRequest) (*v1.SetProjectGroupResponse, error)
 	// Agents.
 	ListClients(context.Context, *v1.ListClientsRequest) (*v1.ListClientsResponse, error)
 	UpdateClient(context.Context, *v1.UpdateClientRequest) (*v1.UpdateClientResponse, error)
@@ -927,6 +932,12 @@ func NewLocalServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(localServiceMethods.ByName("RemoveProject")),
 			connect.WithClientOptions(opts...),
 		),
+		setProjectGroup: connect.NewClient[v1.SetProjectGroupRequest, v1.SetProjectGroupResponse](
+			httpClient,
+			baseURL+LocalServiceSetProjectGroupProcedure,
+			connect.WithSchema(localServiceMethods.ByName("SetProjectGroup")),
+			connect.WithClientOptions(opts...),
+		),
 		listClients: connect.NewClient[v1.ListClientsRequest, v1.ListClientsResponse](
 			httpClient,
 			baseURL+LocalServiceListClientsProcedure,
@@ -1138,6 +1149,7 @@ type localServiceClient struct {
 	listProjects             *connect.Client[v1.ListProjectsRequest, v1.ListProjectsResponse]
 	addProject               *connect.Client[v1.AddProjectRequest, v1.AddProjectResponse]
 	removeProject            *connect.Client[v1.RemoveProjectRequest, v1.RemoveProjectResponse]
+	setProjectGroup          *connect.Client[v1.SetProjectGroupRequest, v1.SetProjectGroupResponse]
 	listClients              *connect.Client[v1.ListClientsRequest, v1.ListClientsResponse]
 	updateClient             *connect.Client[v1.UpdateClientRequest, v1.UpdateClientResponse]
 	renameClient             *connect.Client[v1.RenameClientRequest, v1.RenameClientResponse]
@@ -1763,6 +1775,15 @@ func (c *localServiceClient) RemoveProject(ctx context.Context, req *v1.RemovePr
 	return nil, err
 }
 
+// SetProjectGroup calls hermesh.local.v1.LocalService.SetProjectGroup.
+func (c *localServiceClient) SetProjectGroup(ctx context.Context, req *v1.SetProjectGroupRequest) (*v1.SetProjectGroupResponse, error) {
+	response, err := c.setProjectGroup.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ListClients calls hermesh.local.v1.LocalService.ListClients.
 func (c *localServiceClient) ListClients(ctx context.Context, req *v1.ListClientsRequest) (*v1.ListClientsResponse, error) {
 	response, err := c.listClients.CallUnary(ctx, connect.NewRequest(req))
@@ -2130,6 +2151,8 @@ type LocalServiceHandler interface {
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	AddProject(context.Context, *v1.AddProjectRequest) (*v1.AddProjectResponse, error)
 	RemoveProject(context.Context, *v1.RemoveProjectRequest) (*v1.RemoveProjectResponse, error)
+	// Makes or changes a project group (docs/project-groups.md §3.2, §3.3).
+	SetProjectGroup(context.Context, *v1.SetProjectGroupRequest) (*v1.SetProjectGroupResponse, error)
 	// Agents.
 	ListClients(context.Context, *v1.ListClientsRequest) (*v1.ListClientsResponse, error)
 	UpdateClient(context.Context, *v1.UpdateClientRequest) (*v1.UpdateClientResponse, error)
@@ -2597,6 +2620,12 @@ func NewLocalServiceHandler(svc LocalServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(localServiceMethods.ByName("RemoveProject")),
 		connect.WithHandlerOptions(opts...),
 	)
+	localServiceSetProjectGroupHandler := connect.NewUnaryHandlerSimple(
+		LocalServiceSetProjectGroupProcedure,
+		svc.SetProjectGroup,
+		connect.WithSchema(localServiceMethods.ByName("SetProjectGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
 	localServiceListClientsHandler := connect.NewUnaryHandlerSimple(
 		LocalServiceListClientsProcedure,
 		svc.ListClients,
@@ -2873,6 +2902,8 @@ func NewLocalServiceHandler(svc LocalServiceHandler, opts ...connect.HandlerOpti
 			localServiceAddProjectHandler.ServeHTTP(w, r)
 		case LocalServiceRemoveProjectProcedure:
 			localServiceRemoveProjectHandler.ServeHTTP(w, r)
+		case LocalServiceSetProjectGroupProcedure:
+			localServiceSetProjectGroupHandler.ServeHTTP(w, r)
 		case LocalServiceListClientsProcedure:
 			localServiceListClientsHandler.ServeHTTP(w, r)
 		case LocalServiceUpdateClientProcedure:
@@ -3198,6 +3229,10 @@ func (UnimplementedLocalServiceHandler) AddProject(context.Context, *v1.AddProje
 
 func (UnimplementedLocalServiceHandler) RemoveProject(context.Context, *v1.RemoveProjectRequest) (*v1.RemoveProjectResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hermesh.local.v1.LocalService.RemoveProject is not implemented"))
+}
+
+func (UnimplementedLocalServiceHandler) SetProjectGroup(context.Context, *v1.SetProjectGroupRequest) (*v1.SetProjectGroupResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hermesh.local.v1.LocalService.SetProjectGroup is not implemented"))
 }
 
 func (UnimplementedLocalServiceHandler) ListClients(context.Context, *v1.ListClientsRequest) (*v1.ListClientsResponse, error) {
