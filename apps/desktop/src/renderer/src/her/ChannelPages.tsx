@@ -481,8 +481,14 @@ function Token() {
     >
       <Steps items={[t("ch.tg1"), t("ch.tg2")]} />
       <section>
-        <h3 className="fhead">{t("ch.token")}</h3>
-        <SecretInput label={t("ch.token")} placeholder={t("ch.tokenHint")} value={token} disabled={busy} autoFocus onChange={setToken} />
+        <div className="fgroup">
+          <div className="frow">
+            <span className="fl">{t("ch.token")}</span>
+            <span className="ch-in">
+              <SecretInput label={t("ch.token")} placeholder={t("ch.tokenHint")} value={token} disabled={busy} autoFocus onChange={setToken} />
+            </span>
+          </div>
+        </div>
         {error ? <p className="set-note warn ch-err">{error}</p> : <p className="set-note">{t("ch.tokenNote", { machine: her.machine.machineName })}</p>}
       </section>
       <div className="ch-btns">

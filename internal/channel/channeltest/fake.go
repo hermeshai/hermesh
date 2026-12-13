@@ -221,7 +221,6 @@ type Her struct {
 	Starts  []hub.NewPlace
 	Prompts []Got
 	Answers []string
-	Stops   []string
 	Cleared []string
 	offline bool
 }
@@ -386,14 +385,6 @@ func callKey(agent, call string) string {
 		return call
 	}
 	return agent + "/" + call
-}
-
-func (h *Her) Interrupt(_ context.Context, id string) error {
-	h.mu.Lock()
-	h.Stops = append(h.Stops, id)
-	h.mu.Unlock()
-	h.Emit(id, map[string]any{"type": "task_interrupted", "task_id": "t"})
-	return nil
 }
 
 func (h *Her) Clear(_ context.Context, id string) error {

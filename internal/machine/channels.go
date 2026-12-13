@@ -308,14 +308,6 @@ func (c channelHer) Answer(ctx context.Context, conv, agent, call string, allow 
 	return h.ConversationOp(ctx, conv, op)
 }
 
-func (c channelHer) Interrupt(ctx context.Context, conv string) error {
-	h, err := c.n.herHost()
-	if err != nil {
-		return err
-	}
-	return h.ConversationOp(ctx, conv, map[string]any{"type": "interrupt"})
-}
-
 func (c channelHer) Clear(ctx context.Context, conv string) error {
 	h, err := c.n.herHost()
 	if err != nil {
