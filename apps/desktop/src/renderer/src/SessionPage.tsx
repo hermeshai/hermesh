@@ -118,6 +118,7 @@ import {
   subscribeDrafts,
 } from "./session/draftMemory";
 import { ComposerPlace, GroupPlace, LaunchAsk, MachinePicker, ModelButtons, ThreadComposer, type Branches, type Place } from "./session/Composer";
+import { SessionGitCapsule } from "./session/GitCapsule";
 import { Inspector } from "./session/Inspector";
 import { SessionRequest } from "./session/Request";
 import {
@@ -356,6 +357,7 @@ export function SessionPage() {
   const [interactionMode, setInteractionMode] = useState<InteractionMode>(InteractionMode.CODE);
   const [slashOpenKey, setSlashOpenKey] = useState<string | null>(null);
   const [busySend, setBusySend] = useState<boolean>(false);
+  const [dispatching, setDispatching] = useState<number>(0);
   const [starting, setStarting] = useState<Starting | null>(null);
   const [stopRequestedRun, setStopRequestedRun] = useState<string>("");
   const [spoken, setSpoken] = useState<number>(0);
@@ -1186,6 +1188,7 @@ export function SessionPage() {
       };
       const job = sends.current.then(() => sessionApi.dispatchMessage(req));
       sends.current = job.catch(() => {});
+      setDispatching((n) => n + 1);
       try {
         const res = await job;
         if (res.queuedOffline) {
@@ -1201,6 +1204,8 @@ export function SessionPage() {
         st.show(errorText(e));
         restoreDraft(targetKey, { text, attachments: sent });
         setQuotesBy((m) => ({ ...m, [targetSessionId]: (m[targetSessionId] ?? []).reduce(addQuote, sentQuotes) }));
+      } finally {
+        setDispatching((n) => Math.max(0, n - 1));
       }
       return;
     }
@@ -1673,6 +1678,14 @@ export function SessionPage() {
     const id = setTimeout(preloadCodeView, 120);
     return () => clearTimeout(id);
   }, [activeSessionId]);
+  const wasRunningRef = useRef(false);
+  useEffect(() => {
+    const prev = wasRunningRef.current;
+    wasRunningRef.current = running;
+    if (prev && !running && activeSessionId && !isHerSession) {
+      st.inspectSessionsGit(activeSessionId, { force: true });
+    }
+  }, [running, activeSessionId, isHerSession, st]);
   const info = card !== "hidden" && !background && !splitOpen;
   const dock = info && card === "docked";
 
@@ -2764,6 +2777,13 @@ export function SessionPage() {
                       ) : (
                         <>
                           {slashRow}
+                          {session && !isHerSession && !running && !busySend && dispatching === 0 && (
+                            <SessionGitCapsule
+                              s={session}
+                              projectPath={project?.path ?? ""}
+                              machineLocal={Boolean(targetMachine?.local)}
+                            />
+                          )}
                           <ThreadComposer
                             {...composerProps}
                             value={prompt}

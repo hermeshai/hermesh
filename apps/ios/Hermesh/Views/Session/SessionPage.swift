@@ -423,6 +423,7 @@ struct SessionPage: View {
                         guard [.queued, .preparing, .running, .waitingInput].contains(was), now == .idle || now == .crashed,
                               let cur = currentSession else { return }
                         model.sessionFiles.model(s.sessionID, api: model.api).refreshLive()
+                        model.inspectSessionsGit([s.sessionID], force: true)
                         if cur.isFailed { Haptic.error.play() } else if !cur.progress.hasLastFailure { Haptic.success.play() }
                     }
             } else {
@@ -1377,6 +1378,8 @@ struct SessionPage: View {
                     waitingPlan: hasInlinePlan,
                     todoSummary: todoEndSummary, queuedCount: queued.count, atEnd: $atEnd, position: $position, scrollBox: scrollBox) {
             if s.status != .archived {
+                let showGitCapsule = !s.isHerConversation && !turnRunning && !sending && pendingReq == nil && fallbackQuestion == nil && !inlineTyping
+                let sessionProjectPath = projects(on: s.machineID).list.first { $0.projectID == s.projectID }?.path ?? ""
                 VStack(spacing: 6) {
                     if let req = pendingReq, req.kind != .userInput, req.kind != .planReview {
                         SessionRequestPanel(
@@ -1393,9 +1396,14 @@ struct SessionPage: View {
                         .id(req.requestID)
                     }
                     if !inlineTyping {
+                        if showGitCapsule {
+                            SessionGitCapsule(session: s, projectPath: sessionProjectPath, files: files)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
                         box
                     }
                 }
+                .animation(composerAnimation, value: showGitCapsule)
                 .padding(.bottom, 4)
             }
         }

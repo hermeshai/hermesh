@@ -110,8 +110,10 @@ test("a project group: made from a folder of repositories, one left out by defau
     await expect(ws).toContainText("api · 基于 main");
     await expect(ws).not.toContainText("shop-infra");
 
-    // Its changes, under each repository.
-    await page.getByTestId("turn-changes-btn").last().click();
+    // Its changes, under each repository, from the workspace capsule over the box: its count is the group's.
+    const capsule = page.getByTestId("session-git-capsule-changes");
+    await expect(capsule).toContainText("+2");
+    await capsule.click();
     const panel = page.getByTestId("side-panel");
     await expect(panel.locator(".sfp-tab.on")).toHaveText("改动");
     await expect(panel.getByTestId("changes-repo")).toHaveText([/shop-api/, /shop-web/], { timeout: 20_000 });

@@ -442,7 +442,8 @@ func TestAndroid(t *testing.T) {
 		d.tap(t, byID("thread-composer"))
 		d.adb("shell", "input", "text", "write%smono/order.txt%snote")
 		d.tap(t, byID("thread-send"))
-		d.allowing(t, 60*time.Second, "the turn's changes", func() bool { _, ok := d.find(byID("turn-changes-btn")); return ok })
+		// Its line, counted in the workspace capsule over the box once written.
+		d.allowing(t, 60*time.Second, "the turn's line counted", func() bool { _, ok := d.find(byText("+1")); return ok })
 		if b, err := os.ReadFile(filepath.Join(root, "mono", "order.txt")); err == nil {
 			t.Fatalf("the agent wrote in mono's own checkout, not its worktree: %q", b)
 		}
@@ -454,21 +455,11 @@ func TestAndroid(t *testing.T) {
 		d.tap(t, byID("thread-composer"))
 		d.adb("shell", "input", "text", "write%srecent-app/form.txt%snote")
 		d.tap(t, byID("thread-send"))
-		var last uiNode
-		d.allowing(t, 60*time.Second, "the second turn's changes", func() bool {
-			n := 0
-			last = uiNode{}
-			for _, e := range d.screen() {
-				// The second turn's is the lower one.
-				if e.ID == "turn-changes-btn" {
-					if n++; e.Y > last.Y {
-						last = e
-					}
-				}
-			}
-			return n >= 2
-		})
-		d.adb("shell", "input", "tap", strconv.Itoa(last.X), strconv.Itoa(last.Y))
+		// Both turns' changes from the workspace capsule over the box, under their repositories; this turn's, the second's.
+		d.allowing(t, 60*time.Second, "the second turn's line counted", func() bool { _, ok := d.find(byText("+2")); return ok })
+		d.tap(t, byID("session-git-capsule-changes"))
+		d.wait(t, 30*time.Second, "mono's changes, under its name", byID("changes-repo-code-mono"))
+		d.tap(t, byText("This turn"))
 		d.wait(t, 30*time.Second, "recent-app's changes, under its name", byID("changes-repo-code-recent-app"))
 		if _, ok := d.find(byID("changes-repo-code-mono")); ok {
 			t.Error("the second turn's changes list mono, which it did not change")
