@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	identityv1 "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
+	optionsv1 "github.com/hermeshai/hermesh/gen/go/hermesh/options/v1"
 	sessionv1 "github.com/hermeshai/hermesh/gen/go/hermesh/session/v1"
 	"github.com/hermeshai/hermesh/internal/kernel/catalog"
 	"github.com/hermeshai/hermesh/internal/kernel/policy"
@@ -56,6 +57,34 @@ type Principal struct {
 	TaskVisibility    identityv1.TaskVisibility
 	CanApproveRequest bool
 	CanManageProvider bool
+	// A person the owner shared sessions with (VisitorPrincipal): the
+	// sessions it may see, and nothing else of the machine.
+	AllowedSessions []string
+	// ReadOnly callers reach no RPC marked ACCESS_WRITE (ReadOnlyDenied).
+	ReadOnly bool
+}
+
+// VisitorPrincipal is another person observing the sessions the owner shared
+// with them (docs/collaboration.md): it sees those sessions and changes
+// nothing. ownerID is that person's owner id, label the name their share
+// carries.
+func VisitorPrincipal(ownerID, label string, sessions []string) *Principal {
+	return &Principal{
+		Actor:           &sessionv1.Actor{Kind: sessionv1.ActorKind_ACTOR_KIND_PERSON, Id: ownerID, Label: label},
+		AllowedSessions: sessions,
+		ReadOnly:        true,
+	}
+}
+
+// ReadOnlyDenied is the error for a read-only caller of an RPC whose access
+// is not ACCESS_READ (unmarked ones included), else nil. The doors already
+// keep such a caller to the RPCs marked for it; this is the second check,
+// by a different mark, so that one RPC marked wrongly is not a way to write.
+func ReadOnlyDenied(p *Principal, access optionsv1.Access) error {
+	if p != nil && p.ReadOnly && access != optionsv1.Access_ACCESS_READ {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("read only"))
+	}
+	return nil
 }
 
 func OwnerPrincipal(deviceID, label string) *Principal {
@@ -138,6 +167,10 @@ func (p *Principal) canViewSession(s *sessionv1.Session) bool {
 	}
 	if p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_OWNER || p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_HER {
 		return true
+	}
+	// A person sees the sessions shared with them, whatever their project.
+	if p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_PERSON {
+		return slices.Contains(p.AllowedSessions, s.GetSessionId())
 	}
 	if !p.allowsProject(s.ProjectId) {
 		return false
@@ -357,6 +390,7 @@ type shellSub struct {
 
 type sessionSub struct {
 	actorID string
+	kind    sessionv1.ActorKind
 	ch      chan *sessionv1.SessionEvent
 }
 
@@ -682,6 +716,28 @@ func (e *Engine) sessionWorktreeDir(sess *sessionv1.Session, repoPath string) (s
 }
 
 // ListAllSessions returns every stored session on this machine without actor filtering.
+// ownsWorktree: the worktree at path was made for sess, and is named after it; a fork works in
+// its source's (docs/session-fork.md).
+func ownsWorktree(sess *sessionv1.Session, path string) bool {
+	return path != "" && filepath.Base(filepath.Clean(path)) == sess.GetSessionId()
+}
+
+// WorktreeUsers lists the sessions other than sessionID, not archived, that work in the
+// worktree at path: forks of the session it was made for. It is not taken away from them.
+func (e *Engine) WorktreeUsers(path, sessionID string) []string {
+	rows, err := e.st.ListSessions("", false, 0)
+	if err != nil || path == "" {
+		return nil
+	}
+	var ids []string
+	for _, s := range rows {
+		if wt := s.GetWorkspaceStrategy().GetWorktreePath(); s.SessionId != sessionID && wt != "" && filepath.Clean(wt) == filepath.Clean(path) {
+			ids = append(ids, s.SessionId)
+		}
+	}
+	return ids
+}
+
 func (e *Engine) ListAllSessions(includeArchived bool) ([]*sessionv1.Session, error) {
 	return e.st.ListSessions("", includeArchived, 0)
 }
@@ -2322,6 +2378,25 @@ func (e *Engine) newSessionID() string {
 		return "s_" + p + "_" + strings.ToLower(ulid.Make().String())
 	}
 	return newID("s")
+}
+
+// Viewers reports who has sessionID open now, by their SubscribeSession
+// streams: whether the owner does, on any device, and the owner ids of the
+// people it is shared with who do.
+func (e *Engine) Viewers(sessionID string) (owner bool, people []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for sub := range e.sessionSubs[sessionID] {
+		switch sub.kind {
+		case sessionv1.ActorKind_ACTOR_KIND_OWNER:
+			owner = true
+		case sessionv1.ActorKind_ACTOR_KIND_PERSON:
+			if !slices.Contains(people, sub.actorID) {
+				people = append(people, sub.actorID)
+			}
+		}
+	}
+	return owner, people
 }
 
 // Following reports whether actorID currently has an active SubscribeSession stream on sessionID.
@@ -4139,13 +4214,20 @@ func (e *Engine) prepareWorkspace(ctx context.Context, sess *sessionv1.Session, 
 	}
 	step.Action = sessionv1.WorkspaceAction_WORKSPACE_ACTION_CREATE
 	put("running")
-	wtPath, branch, created, err := e.vcs.PrepareWorktree(ctx, ws.Path, sess.SessionId, base, strat.GetBranch())
+	prepare := func(base string) (string, string, bool, error) {
+		if wt := strat.GetWorktreePath(); wt != "" && !ownsWorktree(sess, wt) {
+			// A fork works in its source's worktree, on its branch (docs/session-fork.md).
+			return e.vcs.PrepareWorktreeAt(ctx, ws.Path, wt, sess.SessionId, base, strat.GetBranch())
+		}
+		return e.vcs.PrepareWorktree(ctx, ws.Path, sess.SessionId, base, strat.GetBranch())
+	}
+	wtPath, branch, created, err := prepare(base)
 	var baseErr *vcs.BaseRefError
 	if errors.As(err, &baseErr) && !strat.GetFromRemote() {
 		fetchStart := time.Now()
 		if localRef, remote, fErr := e.vcs.FetchRef(ctx, ws.Path, base); fErr == nil {
 			e.log.Info("fetched the base ref", "session", sess.SessionId, "ref", base, "remote", remote, "took", time.Since(fetchStart).Round(time.Millisecond))
-			wtPath, branch, created, err = e.vcs.PrepareWorktree(ctx, ws.Path, sess.SessionId, localRef, strat.GetBranch())
+			wtPath, branch, created, err = prepare(localRef)
 		} else {
 			err = fErr
 		}
@@ -10307,6 +10389,12 @@ func (e *Engine) execArchiveSideEffects(ctx context.Context, before, current *se
 		repoPath = ws.Path
 	}
 	if wtPath, ok := e.sessionWorktreeDir(before, repoPath); ok && wtPath != "" {
+		if !ownsWorktree(before, wtPath) {
+			return false // a fork's: its source's worktree, not its to release
+		}
+		if len(e.WorktreeUsers(wtPath, before.GetSessionId())) > 0 {
+			return true // its forks still work in it
+		}
 		if e.cfg.ReleaseOnArchive != nil {
 			kept = e.cfg.ReleaseOnArchive(ctx, current)
 		} else if IsGroupSession(before) {
@@ -11133,40 +11221,12 @@ func (e *Engine) ForkSession(ctx context.Context, p *Principal, req *sessionv1.F
 	}
 
 	newSessionID := e.newSessionID()
-	wsStrategy := proto.Clone(req.Workspace).(*sessionv1.WorkspaceStrategy)
-	if IsGroupSession(srcProj.Session) {
-		gs, err := e.forkGroup(ctx, srcProj.Session, newSessionID, forkCheckpoint(srcProj.Checkpoints, includedRuns, upTo))
-		if err != nil {
-			return nil, err
-		}
-		wsStrategy = gs
-	} else if wsStrategy == nil {
-		wsStrategy = &sessionv1.WorkspaceStrategy{
-			Mode:    srcProj.Session.GetWorkspaceStrategy().GetMode(),
-			BaseRef: srcProj.Session.GetWorkspaceStrategy().GetBranch(),
-		}
-	}
-	ws, err := e.st.Workspace(srcProj.Session.ProjectId)
-	if err != nil {
-		return nil, err
-	}
-	if wsStrategy.Mode == identityv1.Workspace_WORKSPACE_WORKTREE && !IsGroupSession(srcProj.Session) {
-		baseRef := wsStrategy.BaseRef
-		if baseRef == "" {
-			baseRef = ws.DefaultBaseRef
-		}
-		wtPath, branch, _, wtErr := e.vcs.PrepareWorktree(ctx, ws.Path, newSessionID, baseRef, wsStrategy.Branch)
-		if wtErr != nil {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, wtErr)
-		}
-		wsStrategy.WorktreePath = wtPath
-		wsStrategy.Branch = branch
-		if cp := forkCheckpoint(srcProj.Checkpoints, includedRuns, upTo); cp != nil {
-			if err := e.vcs.RestoreTree(ctx, wtPath, cp.GitTreeOid); err != nil {
-				_ = e.vcs.RemoveWorktree(ctx, ws.Path, wtPath)
-				return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("restore fork files: %w", err))
-			}
-		}
+	// A fork copies the conversation only. It works in its source's workspace as it is now: the
+	// same folder, branch and repositories, its files not put back to the turn it forks from
+	// (docs/session-fork.md). req.Workspace is not used.
+	wsStrategy := &sessionv1.WorkspaceStrategy{}
+	if s := srcProj.Session.GetWorkspaceStrategy(); s != nil {
+		wsStrategy = proto.Clone(s).(*sessionv1.WorkspaceStrategy)
 	}
 
 	forkLocale := runtime.ResolveLocale(req.Locale, srcProj.Session.GetTitleLocale())
@@ -11309,19 +11369,6 @@ func (e *Engine) ForkSession(ctx context.Context, p *Principal, req *sessionv1.F
 	return res, nil
 }
 
-func forkCheckpoint(ckpts []*sessionv1.Checkpoint, includedRuns map[string]bool, upTo uint32) *sessionv1.Checkpoint {
-	var best *sessionv1.Checkpoint
-	for _, c := range ckpts {
-		if c.RunOrdinal > upTo || (c.RunOrdinal != 0 && !includedRuns[c.RunId]) {
-			continue
-		}
-		if best == nil || c.RunOrdinal >= best.RunOrdinal {
-			best = c
-		}
-	}
-	return best
-}
-
 func (e *Engine) DeleteSession(ctx context.Context, p *Principal, sessionID string) error {
 	if p == nil {
 		return connect.NewError(connect.CodeUnauthenticated, errors.New("missing principal"))
@@ -11376,6 +11423,11 @@ func (e *Engine) DeleteSession(ctx context.Context, p *Principal, sessionID stri
 	var groupMembers []GroupMember
 	if IsGroupSession(sess) {
 		groupMembers, _ = e.GroupMembers(sess) // members gone from the machine have nothing left to clean
+	}
+	// The worktree stays when it is its source's (a fork's) or its forks still work in it.
+	keepWorktree := worktreePath != "" && (!ownsWorktree(sess, worktreePath) || len(e.WorktreeUsers(worktreePath, sessionID)) > 0)
+	removeGroup := len(groupMembers) > 0 && !keepWorktree
+	if IsGroupSession(sess) || keepWorktree {
 		worktreePath = ""
 	}
 	if e.cfg.DataDir != "" {
@@ -11451,7 +11503,7 @@ func (e *Engine) DeleteSession(ctx context.Context, p *Principal, sessionID stri
 				if worktreePath != "" {
 					_ = e.vcs.RemoveWorktree(cleanupCtx, wsPath, worktreePath)
 				}
-				if len(groupMembers) > 0 {
+				if removeGroup {
 					_ = e.RemoveGroupWorkspace(cleanupCtx, sess)
 				}
 				if sessionDir != "" {
@@ -11484,6 +11536,11 @@ func (e *Engine) GetSession(_ context.Context, p *Principal, sessionID string) (
 	}
 	normalizeLegacyQuotaItems(proj)
 	e.annotatePendingMigration(proj.Session)
+	if p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_PERSON {
+		// How the agent's own conversation is resumed is not part of what is shared.
+		proj.ProviderSessions = nil
+		return proj, nil
+	}
 	for _, ps := range proj.ProviderSessions {
 		ps.ProcessAlive = e.sup.Get(ps.ProviderSessionId) != nil
 	}
@@ -12145,6 +12202,7 @@ func (e *Engine) SubscribeSession(ctx context.Context, p *Principal, sessionID s
 
 	sub := &sessionSub{
 		actorID: p.Actor.GetId(),
+		kind:    p.Actor.GetKind(),
 		ch:      make(chan *sessionv1.SessionEvent, 256),
 	}
 	e.mu.Lock()
