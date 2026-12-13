@@ -127,7 +127,7 @@
     "waiting_other": "Wartet auf Annahme · noch {{count}} Tage gültig",
     "withdraw": "Zurückziehen",
     "withdrawn": "Einladung an {{email}} zurückgezogen",
-    "tooMany": "Zu viele deiner E-Mail-Einladungen wurden noch nicht angenommen. Sende weitere, sobald sie angenommen wurden oder abgelaufen sind.",
+    "tooMany": "Du hast gerade zu viele E-Mail-Einladungen gesendet. Warte, bis sie angenommen werden oder ablaufen, oder versuche es morgen noch einmal.",
     "bad": "Gib eine E-Mail-Adresse ein.",
     "paused": "Einladungen per E-Mail sind gerade nicht verfügbar. Lade stattdessen mit einem Link ein.",
     "stopped": "Einladungen per E-Mail sind für dein Konto abgeschaltet. Lade stattdessen mit einem Link ein."

@@ -127,7 +127,7 @@
     "waiting_other": "Waiting for them to accept · valid {{count}} more days",
     "withdraw": "Withdraw",
     "withdrawn": "Withdrew the invite to {{email}}",
-    "tooMany": "Too many of your email invites haven't been accepted yet. Send more once they're accepted or expire.",
+    "tooMany": "You've sent too many email invites for now. Wait until people accept them or they expire, or try again tomorrow.",
     "bad": "Enter one email address.",
     "paused": "Invites by email are unavailable right now. Invite with a link instead.",
     "stopped": "Invites by email are turned off for your account. Invite with a link instead."
