@@ -507,8 +507,12 @@ export function SessionPage() {
     userPickedWhoRef.current = true;
     pendingAgentRef.current = undefined;
     rememberWho("agent");
-    const pid = projectOnMachine(projectsOn(mid).list, mid, projectId, remembered().byMachine[mid]?.projectId);
-    rememberTarget(mid, pid);
+    const last = remembered().byMachine[mid]?.projectId;
+    const pid = projectOnMachine(projectsOn(mid).list, mid, projectId, last);
+    // The machine is what was picked. The project it lands on is remembered when it was carried over or chosen
+    // before, not when it is only the temporary workspace it falls back to: that would hide the project its
+    // sessions use (sectionNewTarget's fallback) from the next New Session on it.
+    rememberTarget(mid, pid === SCRATCH_PROJECT && last !== SCRATCH_PROJECT ? "" : pid);
     setMachineId(mid);
     const knownProviders = mid === providersMachineId && providers.length > 0 ? providers : (lastProviders(mid)?.providers ?? []);
     applyProject(mid, pid, knownProviders);
