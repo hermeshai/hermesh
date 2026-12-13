@@ -2,9 +2,9 @@
 
 .pav{overflow:hidden}
 .pav img{width:100%;height:100%;object-fit:cover}
-.pav.xs{width:16px;height:16px;font-size:9px}
-.pav.md{width:28px;height:28px;font-size:13px}
-.pav.lg{width:44px;height:44px;font-size:19px}
+.pav.pav-xs{width:16px;height:16px;font-size:9px}
+.pav.pav-md{width:28px;height:28px;font-size:13px}
+.pav.pav-lg{width:44px;height:44px;font-size:19px}
 
 .pres{height:26px;padding:0 4px;border-radius:999px;display:inline-flex;align-items:center;flex:none;margin-right:4px;border:0;background:none;cursor:default;transition:background .12s}
 .pres:hover{background:var(--fill2)}

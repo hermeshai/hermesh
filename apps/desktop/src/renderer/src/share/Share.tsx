@@ -20,7 +20,7 @@ export function PersonAvatar({ person, size = "" }: { person: SharePerson | unde
   const [broken, setBroken] = useState("");
   const src = avatarSrc(person);
   return (
-    <span className={`av pav ${size}`} style={{ background: grantColor(person?.ownerId ?? "") }} aria-hidden="true">
+    <span className={size ? `av pav pav-${size}` : "av pav"} style={{ background: grantColor(person?.ownerId ?? "") }} aria-hidden="true">
       {src && broken !== src ? <img src={src} alt="" onError={() => setBroken(src)} /> : personName(person).slice(0, 1).toUpperCase()}
     </span>
   );
