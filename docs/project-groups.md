@@ -508,7 +508,7 @@ Her 自己的对话没有项目，不受影响。
 | **P3 · 部分成员、移动端与补全** | 默认不带的成员与每次会话选仓库（`off_by_default`、`member_project_ids`、`repos`、能力 `project_group_subset`、桌面端的"仓库"控件）；iOS 与 Android 对齐 P2；会话中途添加成员；原地工作的项目组与原地项目升级 | 机器端同 P1；`apps/desktop/src/renderer`、`packages/HermeshKit`、`apps/ios`、`apps/android` |
 | **P4 · 后续** | 组会话迁移与分叉、根目录为仓库的嵌套布局、只读成员 | 另行设计 |
 
-实现状态（2026-12-13）：P1、P2、P3 已完成，见分支 `claude/festive-pare-0055a2`。端到端覆盖：桌面端 `apps/desktop/e2e/project-groups.spec.ts`，iPhone `testProjectGroups`（`apps/ios/HermeshUITests/ProjectGroupsUITests.swift`），以及用真实编码 agent 和 Her 跑的第 7 节场景。P4 未开始。
+实现状态（2026-12-13）：P1、P2、P3 已完成，见分支 `claude/festive-pare-0055a2`。端到端覆盖：桌面端 `apps/desktop/e2e/project-groups.spec.ts`，iPhone `testProjectGroups`（`apps/ios/HermeshUITests/ProjectGroupsUITests.swift`），Android `TestAndroid` 的项目组步骤（`e2e/android_test.go`），以及用真实编码 agent 和 Her 跑的第 7 节场景。P4 未开始。
 
 ---
 
