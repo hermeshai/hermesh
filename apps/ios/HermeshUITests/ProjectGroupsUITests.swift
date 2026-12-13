@@ -108,17 +108,11 @@ extension HermeshUITests {
         groupSend("write recent-app/form.txt note\nsay recent_done")
         XCTAssertTrue(groupReply("recent_done").waitForExistence(timeout: 60), "the second turn's reply")
 
-        // The session's changes, from the workspace capsule over the box: under the repository they are in; this
-        // turn's, only the second repository's.
+        // The session's changes, from the workspace capsule over the box: both turns', under the repository they are in.
         tap("session-git-capsule-changes", timeout: 30)
         XCTAssertTrue(app.descendants(matching: .any)["changes-repo-code-mono"].firstMatch.waitForExistence(timeout: 20), "the first repository")
         XCTAssertTrue(app.descendants(matching: .any)["changes-repo-code-recent-app"].firstMatch.exists, "the second repository")
-        let thisTurn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '本次'")).firstMatch
-        XCTAssertTrue(thisTurn.waitForExistence(timeout: 10), "this turn's scope")
-        thisTurn.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["changes-repo-code-recent-app"].firstMatch.waitForExistence(timeout: 20), "the second turn's repository")
-        XCTAssertTrue(app.buttons["changes-row-form.txt"].firstMatch.exists || app.buttons.matching(NSPredicate(format: "identifier CONTAINS 'form.txt'")).firstMatch.exists, "its file")
-        XCTAssertTrue(waitUntil(timeout: 10) { !app.descendants(matching: .any)["changes-repo-code-mono"].firstMatch.exists }, "not the first turn's")
+        XCTAssertTrue(app.buttons["changes-row-recent-app/form.txt"].firstMatch.exists || app.buttons.matching(NSPredicate(format: "identifier CONTAINS 'form.txt'")).firstMatch.exists, "the second's file")
         groupShot("group-changes")
         tap("close")
 

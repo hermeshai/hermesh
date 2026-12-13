@@ -511,7 +511,7 @@ struct ProvidersView: View {
                                     let proxyBadge = providerProxyBadge(a)
                                     let proxySuffix = proxyBadge.isEmpty ? "" : " · \(proxyBadge)"
                                     if hasUpdate, let target = cap?.targetVersion {
-                                        Text("\(a.version) · \(String(localized: "Update \(target) available"))\(proxySuffix)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        Text(verbatim: "\(a.version) · \(String(localized: "Update \(target) available"))\(proxySuffix)").font(.caption.monospaced()).foregroundStyle(.secondary)
                                     } else {
                                         Text("\(a.version)\(proxySuffix)").font(.caption.monospaced()).foregroundStyle(.secondary)
                                     }

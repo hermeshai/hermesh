@@ -82,7 +82,7 @@ struct SessionInfoSheet: View {
                                     size: .sm,
                                     tiled: false
                                 )
-                                Text("\(model.machineName(s.machineID)) / \(s.projectID)")
+                                Text(verbatim: "\(model.machineName(s.machineID)) / \(s.projectID)")
                             }
                         }
                         LabeledContent("Coding agent", value: agentTitle(s.agent))
