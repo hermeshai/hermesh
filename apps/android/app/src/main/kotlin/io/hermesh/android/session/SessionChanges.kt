@@ -177,7 +177,7 @@ fun SessionChangesBrowser(
     LaunchedEffect(sessionID, checkpoints.size) {
         val api = model.api ?: return@LaunchedEffect
         try {
-            allFiles = api.diffDetail(sessionID, machineID, statOnly = true).filesList.map { ChangedFileEntry(it.path, it.status, it.additions, it.deletions) }
+            allFiles = api.diffDetail(sessionID, machineID, statOnly = true).filesList.map(::ChangedFileEntry)
             allFailed = false
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -186,7 +186,7 @@ fun SessionChangesBrowser(
         }
         if (effectiveTurn <= 0) return@LaunchedEffect
         try {
-            turnFiles = api.diffDetail(sessionID, machineID, turn = effectiveTurn, statOnly = true).filesList.map { ChangedFileEntry(it.path, it.status, it.additions, it.deletions) }
+            turnFiles = api.diffDetail(sessionID, machineID, turn = effectiveTurn, statOnly = true).filesList.map(::ChangedFileEntry)
             turnFailed = false
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

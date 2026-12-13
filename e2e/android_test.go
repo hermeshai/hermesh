@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -417,10 +418,13 @@ func TestAndroid(t *testing.T) {
 		d.wait(t, 10*time.Second, "the menu", byID("drawer"))
 		d.tap(t, byID("new-session-place"))
 		d.tap(t, byID("thread-project"))
-		d.tap(t, byID("thread-add-project"))
+		// A menu is a popup of its own: its items are found by their words, not their ids.
+		d.tap(t, byExactText("Add Project…"))
 		d.tap(t, byID("browse-folders"))
 		d.tap(t, byID("type-path"))
-		d.adb("shell", "input", "text", root)
+		// The field, tapped so that it has the keyboard: its hint says where it is.
+		d.tap(t, byExactText("/path/to/my-app"))
+		d.typeInto(t, root)
 		d.tap(t, byExactText("Go"))
 		d.wait(t, 30*time.Second, "the folder's repositories", byID("folder-mono"))
 		d.tap(t, byID("choose-folder"))
@@ -428,34 +432,38 @@ func TestAndroid(t *testing.T) {
 		d.wait(t, 30*time.Second, "mono in the group", byID("add-group-repo-code-mono"))
 		d.wait(t, 5*time.Second, "recent-app in the group", byID("add-group-repo-code-recent-app"))
 		d.tap(t, byID("add-group-confirm"))
-		d.wait(t, 30*time.Second, "the group, chosen for the session", func(n uiNode) bool { return n.ID == "thread-project" && strings.Contains(n.Text+n.Desc, "code") })
+		// The group's setup is signed on the phone: the screen lock asks first.
+		d.pastLock(t, 30*time.Second, "the group, chosen for the session", func(n uiNode) bool { return n.ID == "thread-project" && strings.Contains(n.Text+n.Desc, "code") })
 
 		// Only mono this time.
 		d.tap(t, byID("group-repos"))
-		d.tap(t, byID("group-repo-code-recent-app"))
+		d.tap(t, byExactText("code-recent-app"))
 		d.wait(t, 10*time.Second, "one of the two", func(n uiNode) bool { return strings.Contains(n.Text+n.Desc, "1/2") })
-		d.adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
 		d.tap(t, byID("thread-composer"))
 		d.adb("shell", "input", "text", "write%smono/order.txt%snote")
 		d.tap(t, byID("thread-send"))
-		d.wait(t, 60*time.Second, "the turn's changes", byID("turn-changes-btn"))
+		d.allowing(t, 60*time.Second, "the turn's changes", func() bool { _, ok := d.find(byID("turn-changes-btn")); return ok })
 		if b, err := os.ReadFile(filepath.Join(root, "mono", "order.txt")); err == nil {
 			t.Fatalf("the agent wrote in mono's own checkout, not its worktree: %q", b)
 		}
 
 		d.tap(t, byID("session-more"))
-		d.tap(t, byID("session-add-repo"))
+		d.tap(t, byExactText("Add Repository"))
 		d.tap(t, byExactText("code-recent-app"))
 		d.wait(t, 30*time.Second, "it says it was added", byText("the agent hears of it on the next turn"))
 		d.tap(t, byID("thread-composer"))
 		d.adb("shell", "input", "text", "write%srecent-app/form.txt%snote")
 		d.tap(t, byID("thread-send"))
 		var last uiNode
-		eventually(t, 60*time.Second, "the second turn's changes", func() bool {
+		d.allowing(t, 60*time.Second, "the second turn's changes", func() bool {
 			n := 0
+			last = uiNode{}
 			for _, e := range d.screen() {
+				// The second turn's is the lower one.
 				if e.ID == "turn-changes-btn" {
-					n, last = n+1, e
+					if n++; e.Y > last.Y {
+						last = e
+					}
 				}
 			}
 			return n >= 2
@@ -690,6 +698,64 @@ func byText(s string) func(uiNode) bool {
 }
 func byExactText(s string) func(uiNode) bool {
 	return func(n uiNode) bool { return n.Text == s || n.Desc == s }
+}
+
+// allowing waits for done, allowing once each command the agent asks to run on the way (Smart Auto asks).
+func (d androidEmulator) allowing(t *testing.T, timeout time.Duration, what string, done func() bool) {
+	t.Helper()
+	eventually(t, timeout, what, func() bool {
+		if n, ok := d.find(byID("thread-allow-once")); ok {
+			d.adb("shell", "input", "tap", strconv.Itoa(n.X), strconv.Itoa(n.Y))
+			return false
+		}
+		return done()
+	})
+}
+
+// pastLock waits for done, answering the screen lock with HERMESH_ANDROID_PIN if it asks first (a signature does).
+func (d androidEmulator) pastLock(t *testing.T, timeout time.Duration, what string, done func(uiNode) bool) uiNode {
+	t.Helper()
+	lock := byID("com.android.systemui:id/lockPassword")
+	n := d.wait(t, timeout, what+" or the screen lock", func(n uiNode) bool { return lock(n) || done(n) })
+	if !lock(n) {
+		return n
+	}
+	d.adb("shell", "input", "text", os.Getenv("HERMESH_ANDROID_PIN"))
+	d.adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+	return d.wait(t, timeout, what, done)
+}
+
+// typeInto types s into the focused field a few keys at a time, each piece checked: the keyboard drops keys sent
+// while it is still coming up or busy, more often in a long run of them. A piece lost starts the field over.
+func (d androidEmulator) typeInto(t *testing.T, s string) {
+	t.Helper()
+	const piece = 8
+	for try := 1; try <= 3; try++ {
+		typed := ""
+		for typed != s {
+			next := s[len(typed):min(len(typed)+piece, len(s))]
+			d.adb("shell", "input", "text", next)
+			typed += next
+			ok := false
+			for until := time.Now().Add(5 * time.Second); !ok && time.Now().Before(until); time.Sleep(150 * time.Millisecond) {
+				_, ok = d.find(byExactText(typed))
+			}
+			if !ok {
+				break
+			}
+		}
+		if _, ok := d.find(byExactText(s)); ok {
+			return
+		}
+		d.adb(append([]string{"shell", "input", "keyevent", "KEYCODE_MOVE_END"}, slices.Repeat([]string{"KEYCODE_DEL"}, len(s)+8)...)...)
+	}
+	var shown []string
+	for _, n := range d.screen() {
+		if n.Text != "" {
+			shown = append(shown, n.Text)
+		}
+	}
+	t.Fatalf("the field never held %s; the screen shows %q", s, shown)
 }
 
 func (d androidEmulator) find(match func(uiNode) bool) (uiNode, bool) {
