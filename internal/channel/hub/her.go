@@ -69,6 +69,8 @@ func channelName(kind string) string {
 		return "Lark"
 	case "telegram":
 		return "Telegram"
+	case "weixin":
+		return "微信"
 	}
 	return kind
 }
