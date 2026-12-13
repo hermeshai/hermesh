@@ -69,6 +69,13 @@ type Config struct {
 	AccountProvider func(ownerID string) string
 	// SetAccountName changes that name, and returns it as stored.
 	SetAccountName func(ownerID, name string) (string, error)
+	// MailShareInvite emails a share link (hosted mode; nil: invites go by
+	// link only). It reports false, with no error, for one it chose not to
+	// send (the address refuses them): the sharer is not told. Its errors
+	// are the sharer's to see. OwnerByEmail is the owner whose account has
+	// that address, if any, to tell its devices of an invite.
+	MailShareInvite func(ctx context.Context, m ShareInviteMail) (sent bool, err error)
+	OwnerByEmail    func(email string) string
 	// Claim links a new owner in hosted mode (the code is the account's
 	// one-time link code). The root and device certs are already checked
 	// for self-consistency; the hook must call RegisterOwner.
