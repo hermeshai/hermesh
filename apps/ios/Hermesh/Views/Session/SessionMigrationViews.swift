@@ -899,6 +899,7 @@ struct MigrateSessionSheet: View {
                             }
                         }
                     }
+                    .tint(.primary)
                     Button {
                         runningPolicy = .interruptNow
                     } label: {
@@ -918,6 +919,7 @@ struct MigrateSessionSheet: View {
                             }
                         }
                     }
+                    .tint(.primary)
                 }
             }
 
@@ -939,6 +941,7 @@ struct MigrateSessionSheet: View {
                                 }
                             }
                         }
+                        .tint(.primary)
                     }
                 } header: {
                     Text("Agent")
