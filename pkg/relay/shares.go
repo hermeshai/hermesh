@@ -499,7 +499,10 @@ func (o *ownerControl) PublishShare(ctx context.Context, req *relayv1.PublishSha
 	} else if other == nil {
 		return nil, errf(connect.CodeFailedPrecondition, "share: that person is not at this center any more")
 	}
-	// The request it answers is kept with it, for the other person's devices.
+	// Only with the person whose waiting request it answers: naming someone
+	// who never asked would tell the sharer their name and picture
+	// (ListShares), and their devices take no share without their request.
+	// The request is kept with it, for the other person's devices.
 	var asked *identityv1.Signed
 	if req.OfferId != "" {
 		waiting, err := ss.ShareRequests(t.ownerID, time.Now())
@@ -515,13 +518,14 @@ func (o *ownerControl) PublishShare(ctx context.Context, req *relayv1.PublishSha
 			}
 		}
 	}
+	if asked == nil {
+		return nil, errf(connect.CodeFailedPrecondition, "share: answers no request waiting")
+	}
 	if err := ss.PutShare(sh, req.Share, asked); err != nil {
 		return nil, err
 	}
-	if req.OfferId != "" {
-		if err := ss.DeleteShareRequest(t.ownerID, req.OfferId); err != nil {
-			return nil, err
-		}
+	if err := ss.DeleteShareRequest(t.ownerID, req.OfferId); err != nil {
+		return nil, err
 	}
 	s.sharesChangedEverywhere(t)
 	// The person it is with, and those the same session is shared with,

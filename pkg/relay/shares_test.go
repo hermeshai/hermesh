@@ -155,6 +155,16 @@ func (p *person) newMachine() *machine.Machine {
 
 var bg = context.Background()
 
+// publishAsked publishes share in answer to a request p makes for it.
+func (a *person) publishAsked(p *person, share *identityv1.Signed) error {
+	offer := "offer_" + identity.RandomCode(8)
+	if _, err := p.owner.RequestShare(bg, &relayv1.RequestShareRequest{Request: p.request(p.device, a, offer)}); err != nil {
+		return err
+	}
+	_, err := a.owner.PublishShare(bg, &relayv1.PublishShareRequest{Share: share, OfferId: offer})
+	return err
+}
+
 func (w *world) eventually(what string, ok func() bool) {
 	w.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
@@ -344,7 +354,7 @@ func TestShareThroughRelay(t *testing.T) {
 	}
 
 	// A second person on the same session: each learns the other's name, no more.
-	if _, err := a.owner.PublishShare(bg, &relayv1.PublishShareRequest{Share: a.share("sh2", c, m.MachineID(), "s_one", 1)}); err != nil {
+	if err := a.publishAsked(c, a.share("sh2", c, m.MachineID(), "s_one", 1)); err != nil {
 		t.Fatal(err)
 	}
 	bSees("the other person", func(u *relayv1.OwnerUpdate) bool {
@@ -473,7 +483,7 @@ func TestShareVisitorChainReachesMachine(t *testing.T) {
 	a, b := w.newPerson("An"), w.newPerson("Zhou")
 	m := a.newMachine()
 	share := a.share("sh1", b, m.MachineID(), "s_one", 1)
-	if _, err := a.owner.PublishShare(bg, &relayv1.PublishShareRequest{Share: share}); err != nil {
+	if err := a.publishAsked(b, share); err != nil {
 		t.Fatal(err)
 	}
 	// b's second trusted device, with a device key of its own.
@@ -549,7 +559,7 @@ func TestShareOwnerGone(t *testing.T) {
 	a, b := w.newPerson("An"), w.newPerson("Zhou")
 	m := a.newMachine()
 	share := a.share("sh1", b, m.MachineID(), "s_one", 1)
-	if _, err := a.owner.PublishShare(bg, &relayv1.PublishShareRequest{Share: share}); err != nil {
+	if err := a.publishAsked(b, share); err != nil {
 		t.Fatal(err)
 	}
 	shared := func(p *person) []*relayv1.SharedWithMe {
@@ -598,7 +608,7 @@ func TestShareOwnerGone(t *testing.T) {
 
 	// a is forgotten: what it shared with c is gone for c.
 	c := w.newPerson("Gu")
-	if _, err := a.owner.PublishShare(bg, &relayv1.PublishShareRequest{Share: a.share("sh2", c, m.MachineID(), "s_one", 1)}); err != nil {
+	if err := a.publishAsked(c, a.share("sh2", c, m.MachineID(), "s_one", 1)); err != nil {
 		t.Fatal(err)
 	}
 	if len(shared(c)) != 1 {
@@ -611,5 +621,23 @@ func TestShareOwnerGone(t *testing.T) {
 	}
 	if _, err := c.visit(c.device, a, m.MachineID(), share); err == nil {
 		t.Fatal("a tunnel to a forgotten owner's machine")
+	}
+}
+
+// Someone who never asked anything of a is no share of a's to make: a
+// learns nothing of them, not even their name, by naming them in one.
+func TestShareWithSomeoneWhoNeverAsked(t *testing.T) {
+	w := newWorld(t)
+	a, v := w.newPerson("An"), w.newPerson("Vee")
+	m := a.newMachine()
+	_, err := a.owner.PublishShare(bg, &relayv1.PublishShareRequest{Share: a.share("x", v, m.MachineID(), "s", 1)})
+	l, _ := a.owner.ListShares(bg, &relayv1.ListSharesRequest{})
+	for _, e := range l.GetShares() {
+		if e.Person.GetName() != "" || e.Person.GetAvatarUrl() != "" {
+			t.Fatalf("a learned who %s is: %q %q (publish: %v)", v.ownerID, e.Person.GetName(), e.Person.GetAvatarUrl(), err)
+		}
+	}
+	if err == nil {
+		t.Fatal("a share with someone who never asked was taken")
 	}
 }

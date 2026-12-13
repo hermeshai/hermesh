@@ -323,7 +323,7 @@ message ShareRequest {
 | 接口 | 调用方 | 作用 |
 |---|---|---|
 | `RequestShare` | B | 提交共享请求 |
-| `PublishShare` | A | 发布签好的 Share；中继验签后存储、推给机器、通知 B。带 `offer_id` 时，Share 的对象必须是提出那个请求的人 |
+| `PublishShare` | A | 发布签好的 Share；中继验签后存储、推给机器、通知 B。必须带 `offer_id`，回应一个还在等待的请求，Share 的对象必须是提出那个请求的人。否则拒绝：点名一个从没请求过的人，会让共享者从共享清单里拿到对方的昵称和头像 |
 | `DeclineShareRequest` | A | 拒绝并删除一个请求 |
 | `ListShares` | A | 我共享出去的 |
 | `ListSharedWithMe` | B | 共享给我的：Share、共享者的根证书链、昵称和头像、机器证书、机器名、是否在线 |
