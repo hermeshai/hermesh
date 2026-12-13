@@ -601,3 +601,46 @@ func TestShareLink(t *testing.T) {
 		}
 	}
 }
+
+// The other person reaches the shared machine by its direct door, as its
+// owner's devices do on the same network, and loses that when the share ends.
+func TestSharedMachineReachedDirectly(t *testing.T) {
+	l := newShareLab(t)
+	bg := context.Background()
+	an, bo := l.newOwner("An"), l.newOwner("Bo")
+	m, shared, _ := an.newMachine()
+	if st := m.Status(); len(st.DirectAddrs)+len(st.DirectQuicAddrs) == 0 {
+		t.Skip("this computer has no address for a direct door")
+	}
+	a, b := an.newDevice(), bo.newDevice()
+	shareID := l.share(a, b, m.MachineID(), shared)
+	l.eventually("Bo sees the shared session", func() bool {
+		s := b.state().SharedWithMe
+		return len(s) == 1 && s[0].Online
+	})
+	path := func() string {
+		c := b.d.owner().liveClient()
+		if c == nil {
+			return ""
+		}
+		p, _, alive := c.MachineTunnel(m.MachineID())
+		if !alive {
+			return ""
+		}
+		return p
+	}
+	l.eventually("Bo's device reaches An's machine directly", func() bool { return path() != "" && path() != "relay" })
+	if got, err := b.sessions.GetSession(bg, &sessionv1.GetSessionRequest{SessionId: shared}); err != nil || got.Projection.GetItems()[0].Text != "what Shared plan says" {
+		t.Fatalf("Bo reads the session directly: %v %v", got, err)
+	}
+
+	if _, err := a.local.RevokeShare(bg, &localv1.RevokeShareRequest{ShareId: shareID}); err != nil {
+		t.Fatal(err)
+	}
+	l.eventually("the direct tunnel is cut, and where the machine was forgotten", func() bool {
+		return path() == "" && len(b.d.owner().directAddrs(m.MachineID())) == 0
+	})
+	if _, err := b.sessions.GetSession(bg, &sessionv1.GetSessionRequest{SessionId: shared}); err == nil {
+		t.Fatal("Bo reads the session after the share ended")
+	}
+}
