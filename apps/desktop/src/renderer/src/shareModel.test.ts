@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Sharing } from "@hermesh/proto/local";
-import { facesFor, requestsOf, sharedSession, sharesByPerson } from "./share/model.ts";
+import { emailInvitesOf, facesFor, looksLikeEmail, mailLocale, requestsOf, sharedSession, sharesByPerson } from "./share/model.ts";
 
 // The sharing state as Watch sends it: lists empty unless given.
 const sharing = (x: Record<string, unknown>): Sharing =>
-  ({ available: true, accountName: "", shares: [], requests: [], sharedWithMe: [], pending: [], presence: [], ...x }) as unknown as Sharing;
+  ({ available: true, accountName: "", shares: [], requests: [], sharedWithMe: [], pending: [], presence: [], emailInvites: [], invitesForMe: [], ...x }) as unknown as Sharing;
 
 const ana = { ownerId: "o_ana", name: "Ana" };
 const bo = { ownerId: "o_bo", name: "Bo" };
@@ -65,4 +65,25 @@ test("Settings lists shares by person, by name", () => {
     sharesByPerson(sh).map((g) => [g.person.ownerId, g.shares.map((s) => s.shareId)]),
     [["o_ana", ["2"]], ["o_bo", ["1", "3"]]],
   );
+});
+
+test("a session's panel lists the email invites this device sent for it", () => {
+  const sh = sharing({
+    emailInvites: [
+      { offerId: "a", email: "bo@example.com", here: true, sessionId: "x" },
+      { offerId: "b", email: "cy@example.com", here: false, sessionId: "" },
+      { offerId: "c", email: "dee@example.com", here: true, sessionId: "other" },
+    ],
+  });
+  assert.deepEqual(emailInvitesOf(sh, "x").map((e) => e.offerId), ["a"]);
+});
+
+test("an email address is one bare address", () => {
+  for (const ok of ["bo@example.com", " Bo.Li+x@mail.example.co.uk "]) assert.equal(looksLikeEmail(ok), true, ok);
+  for (const bad of ["", "bo", "bo@example", "Bo <bo@example.com>", "bo@example.com, cy@example.com", "bo@ex ample.com"]) assert.equal(looksLikeEmail(bad), false, bad);
+});
+
+test("the email is written in the app's language, as the center names it", () => {
+  assert.equal(mailLocale("zh-CN"), "zh");
+  assert.equal(mailLocale("ja"), "ja");
 });

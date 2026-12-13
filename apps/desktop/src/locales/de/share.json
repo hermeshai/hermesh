@@ -110,6 +110,26 @@
   },
   "attention": {
     "asks": "{{name}} möchte „{{title}}“ beobachten",
-    "open": "Ansehen"
+    "open": "Ansehen",
+    "invited": "{{name}} hat dich eingeladen, eine Sitzung zu beobachten",
+    "invitedDetail": "An deine E-Mail-Adresse gesendet. Nach deiner Annahme bestätigt die Person."
+  },
+  "email": {
+    "head": "Per E-Mail einladen",
+    "placeholder": "E-Mail-Adresse der Person",
+    "send": "Einladung senden",
+    "note": "Die E-Mail zeigt deine Adresse {{email}} und deinen Namen.",
+    "sent": "Einladung an {{email}} gesendet",
+    "already": "{{email}} ist bereits eingeladen und hat noch nicht angenommen",
+    "took": "Hat die Einladung an {{email}} angenommen",
+    "waitingHead": "Per E-Mail eingeladen",
+    "waiting_one": "Wartet auf Annahme · noch {{count}} Tag gültig",
+    "waiting_other": "Wartet auf Annahme · noch {{count}} Tage gültig",
+    "withdraw": "Zurückziehen",
+    "withdrawn": "Einladung an {{email}} zurückgezogen",
+    "tooMany": "Zu viele deiner E-Mail-Einladungen wurden noch nicht angenommen. Sende weitere, sobald sie angenommen wurden oder abgelaufen sind.",
+    "bad": "Gib eine E-Mail-Adresse ein.",
+    "paused": "Einladungen per E-Mail sind gerade nicht verfügbar. Lade stattdessen mit einem Link ein.",
+    "stopped": "Einladungen per E-Mail sind für dein Konto abgeschaltet. Lade stattdessen mit einem Link ein."
   }
 }

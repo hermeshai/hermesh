@@ -1,4 +1,4 @@
-import type { SessionPresence, SessionViewer, Share, SharedSession, SharePerson, ShareRequest, Sharing } from "@hermesh/proto/local";
+import type { EmailInvite, SessionPresence, SessionViewer, Share, SharedSession, SharePerson, ShareRequest, Sharing } from "@hermesh/proto/local";
 
 // What the session page, the sidebar and Settings read from the owner's
 // sharing state (LocalService.Watch's sharing, docs/collaboration.md §4.6).
@@ -16,6 +16,21 @@ export function sharesOf(sh: Sharing | undefined, sessionId: string): Share[] {
 /** Requests to observe a session that this device can answer: only the device that made the link knows its session. */
 export function requestsOf(sh: Sharing | undefined, sessionId: string): ShareRequest[] {
   return sh?.requests.filter((r) => r.here && r.sessionId === sessionId) ?? [];
+}
+
+/** Invites by email this device sent for a session that nobody took yet (§4.10): only it knows their session. */
+export function emailInvitesOf(sh: Sharing | undefined, sessionId: string): EmailInvite[] {
+  return sh?.emailInvites.filter((e) => e.here && e.sessionId === sessionId) ?? [];
+}
+
+/** Whether s is one bare email address, as far as the app checks: the center checks it again. */
+export function looksLikeEmail(s: string): boolean {
+  return /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(s.trim());
+}
+
+/** The language of an invite email for the app's: the center calls Simplified Chinese "zh". */
+export function mailLocale(lang: string): string {
+  return lang === "zh-CN" ? "zh" : lang;
 }
 
 /** The session another owner shares with this one, if it is one. */

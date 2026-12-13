@@ -110,6 +110,26 @@
   },
   "attention": {
     "asks": "{{name}} asks to observe “{{title}}”",
-    "open": "Review"
+    "open": "Review",
+    "invited": "{{name}} invited you to observe a session",
+    "invitedDetail": "Sent to your email address. They confirm after you accept."
+  },
+  "email": {
+    "head": "Invite by email",
+    "placeholder": "Their email address",
+    "send": "Send invite",
+    "note": "The email shows them your address, {{email}}, and your name.",
+    "sent": "Invite sent to {{email}}",
+    "already": "{{email}} was already invited and hasn't accepted yet",
+    "took": "Accepted the invite sent to {{email}}",
+    "waitingHead": "Invited by email",
+    "waiting_one": "Waiting for them to accept · valid {{count}} more day",
+    "waiting_other": "Waiting for them to accept · valid {{count}} more days",
+    "withdraw": "Withdraw",
+    "withdrawn": "Withdrew the invite to {{email}}",
+    "tooMany": "Too many of your email invites haven't been accepted yet. Send more once they're accepted or expire.",
+    "bad": "Enter one email address.",
+    "paused": "Invites by email are unavailable right now. Invite with a link instead.",
+    "stopped": "Invites by email are turned off for your account. Invite with a link instead."
   }
 }

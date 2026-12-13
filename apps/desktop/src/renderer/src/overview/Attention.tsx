@@ -47,7 +47,9 @@ export function Attention({ now }: { now: Date }) {
   }, [owner]);
   // Requests to observe a session, on the device that made the link: only it can confirm them (docs/collaboration.md §3.1).
   const shareAsks = owner ? (st.sharing?.requests ?? []).filter((r) => r.here) : [];
-  const count = sick.length + team.waiting.length + team.failed.length + st.pairings.length + shareAsks.length + expiring.length + (signer ? 1 : 0);
+  // Invites by email to this account's own address (§4.10).
+  const invited = owner ? (st.sharing?.invitesForMe ?? []) : [];
+  const count = sick.length + team.waiting.length + team.failed.length + st.pairings.length + shareAsks.length + invited.length + expiring.length + (signer ? 1 : 0);
   if (count === 0) return null;
   return (
     <section aria-label={t("attention.title")}>
@@ -102,6 +104,11 @@ export function Attention({ now }: { now: Date }) {
             </Row>
           );
         })}
+        {invited.map((v) => (
+          <Row key={v.offerId} icon="mail" tint="a" title={tsh("attention.invited", { name: personName(v.sharer) })} detail={tsh("attention.invitedDetail")}>
+            <button className="btn primary" data-testid="attention-invite" onClick={() => st.set({ sheet: { kind: "shareAccept", url: v.link } })}>{tsh("attention.open")}</button>
+          </Row>
+        ))}
         {team.failed.map((s) => (
           <Row key={s.sessionId} icon="alert" tint="r" title={displayTitle(s)} detail={`${placeLine(st, s)} · ${s.progress?.lastFailure?.message || i18n.t("common:team.lastTurnFailed")}`}>
             <button className="btn" onClick={() => st.select(s.sessionId)}>{t("attention.open")}</button>
