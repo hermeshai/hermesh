@@ -281,6 +281,12 @@ const (
 	// LocalServiceRevokeShareProcedure is the fully-qualified name of the LocalService's RevokeShare
 	// RPC.
 	LocalServiceRevokeShareProcedure = "/hermesh.local.v1.LocalService/RevokeShare"
+	// LocalServiceChangeShareProcedure is the fully-qualified name of the LocalService's ChangeShare
+	// RPC.
+	LocalServiceChangeShareProcedure = "/hermesh.local.v1.LocalService/ChangeShare"
+	// LocalServiceListSessionModelsProcedure is the fully-qualified name of the LocalService's
+	// ListSessionModels RPC.
+	LocalServiceListSessionModelsProcedure = "/hermesh.local.v1.LocalService/ListSessionModels"
 	// LocalServiceInviteShareByEmailProcedure is the fully-qualified name of the LocalService's
 	// InviteShareByEmail RPC.
 	LocalServiceInviteShareByEmailProcedure = "/hermesh.local.v1.LocalService/InviteShareByEmail"
@@ -514,6 +520,13 @@ type LocalServiceClient interface {
 	ApproveShareRequest(context.Context, *v1.ApproveShareRequestRequest) (*v1.ApproveShareRequestResponse, error)
 	DeclineShareRequest(context.Context, *v1.DeclineShareRequestRequest) (*v1.DeclineShareRequestResponse, error)
 	RevokeShare(context.Context, *v1.RevokeShareRequest) (*v1.RevokeShareResponse, error)
+	// ChangeShare gives a share another role: a new version, signed like the
+	// first, sent to the relay and to the machine
+	// (docs/collaboration-collaborator.md §5.2).
+	ChangeShare(context.Context, *v1.ChangeShareRequest) (*v1.ChangeShareResponse, error)
+	// The agents and models a session's message may name: for a
+	// collaborator's model menu on a session shared with this owner.
+	ListSessionModels(context.Context, *v11.ListSessionModelsRequest) (*v11.ListSessionModelsResponse, error)
 	// InviteShareByEmail has the center email a link to an address instead
 	// (Sharing.by_email); DeclineShareRequest withdraws one nobody took.
 	InviteShareByEmail(context.Context, *v1.InviteShareByEmailRequest) (*v1.InviteShareByEmailResponse, error)
@@ -1072,6 +1085,18 @@ func NewLocalServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(localServiceMethods.ByName("RevokeShare")),
 			connect.WithClientOptions(opts...),
 		),
+		changeShare: connect.NewClient[v1.ChangeShareRequest, v1.ChangeShareResponse](
+			httpClient,
+			baseURL+LocalServiceChangeShareProcedure,
+			connect.WithSchema(localServiceMethods.ByName("ChangeShare")),
+			connect.WithClientOptions(opts...),
+		),
+		listSessionModels: connect.NewClient[v11.ListSessionModelsRequest, v11.ListSessionModelsResponse](
+			httpClient,
+			baseURL+LocalServiceListSessionModelsProcedure,
+			connect.WithSchema(localServiceMethods.ByName("ListSessionModels")),
+			connect.WithClientOptions(opts...),
+		),
 		inviteShareByEmail: connect.NewClient[v1.InviteShareByEmailRequest, v1.InviteShareByEmailResponse](
 			httpClient,
 			baseURL+LocalServiceInviteShareByEmailProcedure,
@@ -1196,6 +1221,8 @@ type localServiceClient struct {
 	approveShareRequest      *connect.Client[v1.ApproveShareRequestRequest, v1.ApproveShareRequestResponse]
 	declineShareRequest      *connect.Client[v1.DeclineShareRequestRequest, v1.DeclineShareRequestResponse]
 	revokeShare              *connect.Client[v1.RevokeShareRequest, v1.RevokeShareResponse]
+	changeShare              *connect.Client[v1.ChangeShareRequest, v1.ChangeShareResponse]
+	listSessionModels        *connect.Client[v11.ListSessionModelsRequest, v11.ListSessionModelsResponse]
 	inviteShareByEmail       *connect.Client[v1.InviteShareByEmailRequest, v1.InviteShareByEmailResponse]
 	previewShareInvite       *connect.Client[v1.PreviewShareInviteRequest, v1.PreviewShareInviteResponse]
 	acceptShareInvite        *connect.Client[v1.AcceptShareInviteRequest, v1.AcceptShareInviteResponse]
@@ -1984,6 +2011,24 @@ func (c *localServiceClient) RevokeShare(ctx context.Context, req *v1.RevokeShar
 	return nil, err
 }
 
+// ChangeShare calls hermesh.local.v1.LocalService.ChangeShare.
+func (c *localServiceClient) ChangeShare(ctx context.Context, req *v1.ChangeShareRequest) (*v1.ChangeShareResponse, error) {
+	response, err := c.changeShare.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListSessionModels calls hermesh.local.v1.LocalService.ListSessionModels.
+func (c *localServiceClient) ListSessionModels(ctx context.Context, req *v11.ListSessionModelsRequest) (*v11.ListSessionModelsResponse, error) {
+	response, err := c.listSessionModels.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // InviteShareByEmail calls hermesh.local.v1.LocalService.InviteShareByEmail.
 func (c *localServiceClient) InviteShareByEmail(ctx context.Context, req *v1.InviteShareByEmailRequest) (*v1.InviteShareByEmailResponse, error) {
 	response, err := c.inviteShareByEmail.CallUnary(ctx, connect.NewRequest(req))
@@ -2246,6 +2291,13 @@ type LocalServiceHandler interface {
 	ApproveShareRequest(context.Context, *v1.ApproveShareRequestRequest) (*v1.ApproveShareRequestResponse, error)
 	DeclineShareRequest(context.Context, *v1.DeclineShareRequestRequest) (*v1.DeclineShareRequestResponse, error)
 	RevokeShare(context.Context, *v1.RevokeShareRequest) (*v1.RevokeShareResponse, error)
+	// ChangeShare gives a share another role: a new version, signed like the
+	// first, sent to the relay and to the machine
+	// (docs/collaboration-collaborator.md §5.2).
+	ChangeShare(context.Context, *v1.ChangeShareRequest) (*v1.ChangeShareResponse, error)
+	// The agents and models a session's message may name: for a
+	// collaborator's model menu on a session shared with this owner.
+	ListSessionModels(context.Context, *v11.ListSessionModelsRequest) (*v11.ListSessionModelsResponse, error)
 	// InviteShareByEmail has the center email a link to an address instead
 	// (Sharing.by_email); DeclineShareRequest withdraws one nobody took.
 	InviteShareByEmail(context.Context, *v1.InviteShareByEmailRequest) (*v1.InviteShareByEmailResponse, error)
@@ -2800,6 +2852,18 @@ func NewLocalServiceHandler(svc LocalServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(localServiceMethods.ByName("RevokeShare")),
 		connect.WithHandlerOptions(opts...),
 	)
+	localServiceChangeShareHandler := connect.NewUnaryHandlerSimple(
+		LocalServiceChangeShareProcedure,
+		svc.ChangeShare,
+		connect.WithSchema(localServiceMethods.ByName("ChangeShare")),
+		connect.WithHandlerOptions(opts...),
+	)
+	localServiceListSessionModelsHandler := connect.NewUnaryHandlerSimple(
+		LocalServiceListSessionModelsProcedure,
+		svc.ListSessionModels,
+		connect.WithSchema(localServiceMethods.ByName("ListSessionModels")),
+		connect.WithHandlerOptions(opts...),
+	)
 	localServiceInviteShareByEmailHandler := connect.NewUnaryHandlerSimple(
 		LocalServiceInviteShareByEmailProcedure,
 		svc.InviteShareByEmail,
@@ -3010,6 +3074,10 @@ func NewLocalServiceHandler(svc LocalServiceHandler, opts ...connect.HandlerOpti
 			localServiceDeclineShareRequestHandler.ServeHTTP(w, r)
 		case LocalServiceRevokeShareProcedure:
 			localServiceRevokeShareHandler.ServeHTTP(w, r)
+		case LocalServiceChangeShareProcedure:
+			localServiceChangeShareHandler.ServeHTTP(w, r)
+		case LocalServiceListSessionModelsProcedure:
+			localServiceListSessionModelsHandler.ServeHTTP(w, r)
 		case LocalServiceInviteShareByEmailProcedure:
 			localServiceInviteShareByEmailHandler.ServeHTTP(w, r)
 		case LocalServicePreviewShareInviteProcedure:
@@ -3383,6 +3451,14 @@ func (UnimplementedLocalServiceHandler) DeclineShareRequest(context.Context, *v1
 
 func (UnimplementedLocalServiceHandler) RevokeShare(context.Context, *v1.RevokeShareRequest) (*v1.RevokeShareResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hermesh.local.v1.LocalService.RevokeShare is not implemented"))
+}
+
+func (UnimplementedLocalServiceHandler) ChangeShare(context.Context, *v1.ChangeShareRequest) (*v1.ChangeShareResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hermesh.local.v1.LocalService.ChangeShare is not implemented"))
+}
+
+func (UnimplementedLocalServiceHandler) ListSessionModels(context.Context, *v11.ListSessionModelsRequest) (*v11.ListSessionModelsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hermesh.local.v1.LocalService.ListSessionModels is not implemented"))
 }
 
 func (UnimplementedLocalServiceHandler) InviteShareByEmail(context.Context, *v1.InviteShareByEmailRequest) (*v1.InviteShareByEmailResponse, error) {

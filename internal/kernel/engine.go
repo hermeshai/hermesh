@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,6 +23,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	identityv1 "github.com/hermeshai/hermesh/gen/go/hermesh/identity/v1"
+	machinev1 "github.com/hermeshai/hermesh/gen/go/hermesh/machine/v1"
 	optionsv1 "github.com/hermeshai/hermesh/gen/go/hermesh/options/v1"
 	sessionv1 "github.com/hermeshai/hermesh/gen/go/hermesh/session/v1"
 	"github.com/hermeshai/hermesh/internal/kernel/catalog"
@@ -58,22 +60,94 @@ type Principal struct {
 	CanApproveRequest bool
 	CanManageProvider bool
 	// A person the owner shared sessions with (VisitorPrincipal): the
-	// sessions it may see, and nothing else of the machine.
+	// sessions it may see, and nothing else of the machine, and the role its
+	// share gives it in each.
 	AllowedSessions []string
+	SessionRoles    map[string]identityv1.ShareRole
 	// ReadOnly callers reach no RPC marked ACCESS_WRITE (ReadOnlyDenied).
 	ReadOnly bool
 }
 
-// VisitorPrincipal is another person observing the sessions the owner shared
-// with them (docs/collaboration.md): it sees those sessions and changes
-// nothing. ownerID is that person's owner id, label the name their share
-// carries.
-func VisitorPrincipal(ownerID, label string, sessions []string) *Principal {
+// VisitorPrincipal is another person a session is shared with
+// (docs/collaboration.md): it sees the sessions in roles, and in those where
+// its role lets it, works in the conversation
+// (docs/collaboration-collaborator.md); it changes nothing else. ownerID is
+// that person's owner id, label the name their share carries.
+func VisitorPrincipal(ownerID, label string, roles map[string]identityv1.ShareRole) *Principal {
 	return &Principal{
 		Actor:           &sessionv1.Actor{Kind: sessionv1.ActorKind_ACTOR_KIND_PERSON, Id: ownerID, Label: label},
-		AllowedSessions: sessions,
+		AllowedSessions: slices.Sorted(maps.Keys(roles)),
+		SessionRoles:    roles,
 		ReadOnly:        true,
 	}
+}
+
+// Collaborates reports whether a share's role lets its person work in the
+// session's conversation.
+func Collaborates(r identityv1.ShareRole) bool {
+	return r == identityv1.ShareRole_SHARE_ROLE_COLLABORATOR || r == identityv1.ShareRole_SHARE_ROLE_COLLABORATOR_DIRECT
+}
+
+// collaboratorMaySend refuses a person's message the kernel must not run,
+// whatever the machine's door let through (docs/collaboration-collaborator.md
+// §5.9): from one who only observes the session, and one that sets the
+// permission mode, which is the owner's. review is a message that must wait
+// for the owner to send it (a MessageProposal). Anyone else's passes.
+func collaboratorMaySend(p *Principal, s *sessionv1.Session, req *sessionv1.DispatchMessageRequest) (review bool, err error) {
+	if p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_PERSON {
+		return false, nil
+	}
+	ok, direct := p.collaboratorIn(s)
+	switch {
+	case !ok:
+		return false, connect.NewError(connect.CodePermissionDenied, errors.New("this session is shared with you to observe"))
+	case req.RuntimeMode != identityv1.RuntimeMode_RUNTIME_MODE_UNSPECIFIED:
+		return false, connect.NewError(connect.CodePermissionDenied, errors.New("the session's permission mode is its owner's to choose"))
+	}
+	return !direct, nil
+}
+
+// mayWorkIn reports whether p may act in session s's conversation beyond
+// reading it: anyone but a person who only observes it.
+func (p *Principal) mayWorkIn(s *sessionv1.Session) bool {
+	if p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_PERSON {
+		return true
+	}
+	ok, _ := p.collaboratorIn(s)
+	return ok
+}
+
+// collaboratorMayManageQueue keeps a person to editing and removing their
+// own queued messages: moving one up or steering with it now changes when
+// other people's run, which is the owner's to decide
+// (docs/collaboration-collaborator.md §5.6a).
+func (e *Engine) collaboratorMayManageQueue(p *Principal, s *sessionv1.Session, req *sessionv1.ManageQueueRequest) error {
+	if p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_PERSON {
+		return nil
+	}
+	if !p.mayWorkIn(s) {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("this session is shared with you to observe"))
+	}
+	if req.Operation != sessionv1.QueueOperation_QUEUE_OPERATION_EDIT && req.Operation != sessionv1.QueueOperation_QUEUE_OPERATION_CANCEL {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("only the session's owner changes the order of the queue"))
+	}
+	run, err := e.st.Run(req.RunId)
+	if err != nil || run.GetSessionId() != s.GetSessionId() || run.GetAuthor().GetKind() != sessionv1.ActorKind_ACTOR_KIND_PERSON || run.GetAuthor().GetId() != p.Actor.GetId() {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("you can change only your own queued messages"))
+	}
+	return nil
+}
+
+// collaboratorIn is how p may work in session s: not at all (a person who
+// only observes it, or not a person), or as a collaborator, whose messages
+// run at once (direct) or wait for the owner. The owner, Her and clients are
+// not collaborators: their own rules apply.
+func (p *Principal) collaboratorIn(s *sessionv1.Session) (ok, direct bool) {
+	if p == nil || p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_PERSON || !p.canViewSession(s) {
+		return false, false
+	}
+	r := p.SessionRoles[s.GetSessionId()]
+	return Collaborates(r), r == identityv1.ShareRole_SHARE_ROLE_COLLABORATOR_DIRECT
 }
 
 // ReadOnlyDenied is the error for a read-only caller of an RPC whose access
@@ -144,7 +218,10 @@ func (p *Principal) allowsAgent(instanceID, driverKind, acpFlavor string) bool {
 	if p == nil {
 		return false
 	}
-	if p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_OWNER || p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_HER {
+	// A collaborator picks a model as the owner does
+	// (docs/collaboration-collaborator.md D2); a person reaches no other use of it.
+	if p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_OWNER || p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_HER ||
+		p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_PERSON {
 		return true
 	}
 	return identity.Allows(p.AllowedAgents, instanceID) ||
@@ -232,9 +309,13 @@ type Config struct {
 	ResolveSelection func(instanceID string, sel *sessionv1.ModelSelection) (*sessionv1.ModelSelection, error)
 	ReleaseOnArchive func(ctx context.Context, sess *sessionv1.Session) (kept bool)
 	OnNotice         NoticeHook
-	OnWork           func(sess *sessionv1.Session, run *sessionv1.Run, ev *sessionv1.SessionEvent)
-	OnSessionChanged func(sess *sessionv1.Session)
-	OnSessionDeleted func(sessionID string)
+	// PersonCollaborates reports whether a person may still work in a
+	// session (their share's role, on the machine): the owner cannot send a
+	// message waiting from one who no longer may. Nil: everyone may.
+	PersonCollaborates func(sessionID, personID string) bool
+	OnWork             func(sess *sessionv1.Session, run *sessionv1.Run, ev *sessionv1.SessionEvent)
+	OnSessionChanged   func(sess *sessionv1.Session)
+	OnSessionDeleted   func(sessionID string)
 	// OnLimits is told what a session's coding agent said of its account's
 	// rate limits (runtime.StartSpec.Limits).
 	OnLimits         func(sess *sessionv1.Session, l runtime.Limits)
@@ -392,6 +473,11 @@ type sessionSub struct {
 	actorID string
 	kind    sessionv1.ActorKind
 	ch      chan *sessionv1.SessionEvent
+	// lag is signalled when a stored event did not fit in ch: the
+	// subscriber then reads what it missed from the store. dropped is the
+	// newest such event's seq (written under Engine.mu).
+	lag     chan struct{}
+	dropped atomic.Uint64
 }
 
 type Engine struct {
@@ -417,12 +503,15 @@ type Engine struct {
 	runDoneChs           map[string]<-chan struct{}                                     // run_id -> runCtx.Done()
 	runTimelines         sync.Map                                                       // run_id -> *runtime.Timeline, from StartSession to the run
 	runInterruptedBy     map[string]string                                              // run_id -> "interrupted by <actor>"
-	retryWakes           map[string]chan struct{}                                       // session_id -> early retry wakeup
-	pumps                map[string]*leasePump                                          // provider_session_id -> pump
-	titleSem             chan struct{}                                                  // bounds concurrent title generations
-	titleCancels         map[string]context.CancelFunc                                  // session_id -> cancel
-	titleDoneChs         map[string]chan struct{}                                       // session_id -> closed on completion
-	archiveTimers        map[string]*time.Timer                                         // session_id -> deferred archive cleanup
+	runInterrupter       map[string]*sessionv1.Actor                                    // run_id -> who asked, when someone did
+	uploadsMu            sync.Mutex
+	personUploads        map[string][]personUploadRec  // person id -> their recent uploads
+	retryWakes           map[string]chan struct{}      // session_id -> early retry wakeup
+	pumps                map[string]*leasePump         // provider_session_id -> pump
+	titleSem             chan struct{}                 // bounds concurrent title generations
+	titleCancels         map[string]context.CancelFunc // session_id -> cancel
+	titleDoneChs         map[string]chan struct{}      // session_id -> closed on completion
+	archiveTimers        map[string]*time.Timer        // session_id -> deferred archive cleanup
 	sessionSubs          map[string]map[*sessionSub]struct{}
 	shellSubs            map[*shellSub]struct{}
 	gh                   *vcs.GitHubChecker
@@ -487,6 +576,7 @@ func Open(cfg Config) (*Engine, error) {
 		runCancels:           map[string]context.CancelFunc{},
 		runDoneChs:           map[string]<-chan struct{}{},
 		runInterruptedBy:     map[string]string{},
+		runInterrupter:       map[string]*sessionv1.Actor{},
 		retryWakes:           map[string]chan struct{}{},
 		pumps:                map[string]*leasePump{},
 		titleSem:             make(chan struct{}, maxConcurrentTitleGens),
@@ -2441,6 +2531,38 @@ func (e *Engine) InterruptByClient(ctx context.Context, clientID string) {
 	}
 }
 
+// EndPersonWork stops what a person started in a session they may no longer
+// work in, made an observer or no longer shared with
+// (docs/collaboration-collaborator.md §4.2, D13): their messages waiting for
+// the owner are voided, their queued ones removed, and the turn they
+// started, if one runs, is interrupted. Other people's work goes on.
+func (e *Engine) EndPersonWork(ctx context.Context, sessionID, personID string) {
+	if sessionID == "" || personID == "" {
+		return
+	}
+	byPerson := func(a *sessionv1.Actor) bool {
+		return a.GetKind() == sessionv1.ActorKind_ACTOR_KIND_PERSON && a.GetId() == personID
+	}
+	e.voidProposals(sessionID, func(q *sessionv1.MessageProposal) bool { return byPerson(q.GetAuthor()) })
+	owner := OwnerPrincipal("owner", "Owner")
+	runs, err := e.st.Runs(sessionID)
+	if err != nil {
+		return
+	}
+	for _, r := range runs {
+		if r.Status == sessionv1.RunStatus_RUN_STATUS_QUEUED && byPerson(r.GetAuthor()) {
+			_, _ = e.ManageQueue(ctx, owner, &sessionv1.ManageQueueRequest{SessionId: sessionID, RunId: r.RunId, Operation: sessionv1.QueueOperation_QUEUE_OPERATION_CANCEL})
+		}
+	}
+	sess, err := e.st.Session(sessionID)
+	if err != nil || sess.ActiveRunId == "" {
+		return
+	}
+	if active, err := e.st.Run(sess.ActiveRunId); err == nil && byPerson(active.GetAuthor()) {
+		_, _ = e.InterruptSession(ctx, owner, &sessionv1.InterruptSessionRequest{SessionId: sessionID, RunId: active.RunId})
+	}
+}
+
 func (e *Engine) publish(events []*sessionv1.SessionEvent, deletedSessionIDs []string) {
 	if len(events) == 0 && len(deletedSessionIDs) == 0 {
 		return
@@ -2454,6 +2576,15 @@ func (e *Engine) publish(events []*sessionv1.SessionEvent, deletedSessionIDs []s
 			select {
 			case sub.ch <- ev:
 			default:
+				if ev.Seq != 0 {
+					if ev.Seq > sub.dropped.Load() {
+						sub.dropped.Store(ev.Seq)
+					}
+					select {
+					case sub.lag <- struct{}{}:
+					default:
+					}
+				}
 			}
 		}
 		e.mu.Unlock()
@@ -2730,6 +2861,31 @@ func (e *Engine) principalAllowsInstance(p *Principal, instanceID string) bool {
 // projectAllowsInstance checks that the project is set up for the provider
 // instance (the machine's Project.agents): by instance id, driver or ACP
 // flavour. It holds for the owner too: it is the project's own setting, not a grant's.
+// SessionAgentModels is the agents a message in session sessionID may name,
+// enabled, installed and allowed in its project, and their models, without
+// accounts, paths or settings: what a collaborator picks from
+// (docs/collaboration-collaborator.md §5.4).
+func (e *Engine) SessionAgentModels(ctx context.Context, sessionID string) ([]*machinev1.SessionAgentModels, error) {
+	sess, err := e.st.Session(sessionID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("session not found"))
+	}
+	providers, err := e.ListProviders(ctx, OwnerPrincipal("owner", "Owner"), sess.ProjectId, false)
+	if err != nil {
+		return nil, err
+	}
+	var out []*machinev1.SessionAgentModels
+	for _, pi := range providers.Providers {
+		if !pi.Enabled || !pi.Installed || e.projectAllowsInstance(sess.ProjectId, pi.InstanceId) != nil {
+			continue
+		}
+		out = append(out, &machinev1.SessionAgentModels{
+			InstanceId: pi.InstanceId, Driver: pi.Driver, AcpFlavor: pi.AcpFlavor, DisplayName: pi.DisplayName, Models: pi.Models,
+		})
+	}
+	return out, nil
+}
+
 func (e *Engine) projectAllowsInstance(projectID, instanceID string) error {
 	if projectID == "" {
 		return nil
@@ -3121,6 +3277,16 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 		unlock()
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied for session"))
 	}
+	review, err := collaboratorMaySend(p, sess, req)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	send, err := e.sendingNow(ctx, sess.SessionId)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
 	if sess.Status == sessionv1.SessionStatus_SESSION_STATUS_ARCHIVED {
 		unlock()
 		if sess.GetLineage().GetMigratedToSessionId() != "" {
@@ -3141,13 +3307,18 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 	if intent == sessionv1.DispatchIntent_DISPATCH_INTENT_UNSPECIFIED {
 		intent = sessionv1.DispatchIntent_DISPATCH_INTENT_AUTO
 	}
+	if review {
+		return e.proposeMessage(p, sess, req, quotes, intent, unlock)
+	}
 
 	// A client's message to the question its own turn asks answers it
 	// (docs/agent-messages.md §7.2); the owner's goes past the question, as
-	// the apps' composer does, and so does a message naming another model.
+	// the apps' composer does, and so does a collaborator's and a message
+	// naming another model.
 	if _, shell := ParseShellShortcut(p.Actor, req.Text); !shell && intent == sessionv1.DispatchIntent_DISPATCH_INTENT_AUTO && req.ModelSelection == nil &&
 		sess.Status == sessionv1.SessionStatus_SESSION_STATUS_WAITING_INPUT && sess.PendingRequestId != "" &&
-		p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_OWNER && p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_HER {
+		p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_OWNER && p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_HER &&
+		p.Actor.GetKind() != sessionv1.ActorKind_ACTOR_KIND_PERSON {
 		reqs, _ := e.st.RuntimeRequests(sess.SessionId)
 		for _, r := range reqs {
 			if r.RequestId != sess.PendingRequestId || r.Status != sessionv1.RuntimeRequestStatus_RUNTIME_REQUEST_STATUS_PENDING ||
@@ -3268,8 +3439,12 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 						Text:        req.Text,
 						Attachments: req.Attachments,
 						Quotes:      quotes,
+						ApprovedBy:  send.approver(),
 					}
 					if err := tx.PutTurnItem(item); err != nil {
+						return err
+					}
+					if err := markSentTx(tx, send, activeRun.RunId, item.ItemId); err != nil {
 						return err
 					}
 					if err := putSessionSynced(tx, sNow); err != nil {
@@ -3409,11 +3584,15 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 				RuntimeMode:            effMode,
 				InteractionMode:        imode,
 				QuestionTimeoutSeconds: req.QuestionTimeoutSeconds,
+				ApprovedBy:             send.approver(),
 			}
 			if err := tx.PutRun(qRun); err != nil {
 				return err
 			}
 			if err := tx.SetRunGrantCeiling(qRun.RunId, p.GrantCeiling); err != nil {
+				return err
+			}
+			if err := markSentTx(tx, send, qRun.RunId, ""); err != nil {
 				return err
 			}
 			sNow.QueuedRunCount = uint32(len(queued) + 1)
@@ -3470,6 +3649,7 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 			InteractionMode:        imode,
 			QuestionTimeoutSeconds: req.QuestionTimeoutSeconds,
 			StartedAt:              now,
+			ApprovedBy:             send.approver(),
 		}
 		sNow.ActiveRunId = startedRun.RunId
 		sNow.Status = sessionv1.SessionStatus_SESSION_STATUS_RUNNING
@@ -3493,8 +3673,12 @@ func (e *Engine) DispatchMessage(ctx context.Context, p *Principal, req *session
 			Text:        req.Text,
 			Attachments: req.Attachments,
 			Quotes:      quotes,
+			ApprovedBy:  send.approver(),
 		}
 		if err := tx.PutTurnItem(userItem); err != nil {
+			return err
+		}
+		if err := markSentTx(tx, send, startedRun.RunId, userItem.ItemId); err != nil {
 			return err
 		}
 		if err := putSessionSynced(tx, sNow); err != nil {
@@ -8020,6 +8204,8 @@ func (e *Engine) finishRunInterrupted(sessionID, runID, reason string, cp *sessi
 			reason = recorded
 			delete(e.runInterruptedBy, runID)
 		}
+		r.InterruptedBy = e.runInterrupter[runID]
+		delete(e.runInterrupter, runID)
 		e.mu.Unlock()
 		if strings.TrimSpace(reason) == "" {
 			reason = "interrupted"
@@ -8170,6 +8356,7 @@ func activateQueuedRunItemTx(tx *store.Tx, sessionID string, run *sessionv1.Run,
 		Text:        run.Prompt,
 		Attachments: run.Attachments,
 		Quotes:      run.Quotes,
+		ApprovedBy:  run.ApprovedBy,
 	}
 	_ = tx.PutTurnItem(item)
 	return item
@@ -8203,6 +8390,7 @@ func promoteQueuedRunItemTx(tx *store.Tx, sessionID, activeRunID string, qRun *s
 		Text:        qRun.Prompt,
 		Attachments: qRun.Attachments,
 		Quotes:      qRun.Quotes,
+		ApprovedBy:  qRun.ApprovedBy,
 	}
 	_ = tx.PutTurnItem(item)
 	return item
@@ -8760,6 +8948,12 @@ func (e *Engine) canAnswerQuestion(p *Principal, sess *sessionv1.Session, run *s
 		p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_HER {
 		return true
 	}
+	// A collaborator whose messages run at once answers as the owner would;
+	// one whose messages wait for the owner does not answer directly.
+	if p.Actor.GetKind() == sessionv1.ActorKind_ACTOR_KIND_PERSON {
+		_, direct := p.collaboratorIn(sess)
+		return direct
+	}
 	id := p.Actor.GetId()
 	if id == "" {
 		return false
@@ -8822,13 +9016,27 @@ func (e *Engine) RespondRuntimeRequest(ctx context.Context, p *Principal, req *s
 		unlock()
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("runtime request is already resolved"))
 	}
+	send, err := e.sendingNow(ctx, req.SessionId)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	// The turn this answer resumes is not the proposal's to send again.
+	ctx = withSending(ctx, nil)
+	if ok, direct := p.collaboratorIn(sess); ok && !direct {
+		return e.proposeAnswer(p, target, req, unlock)
+	}
 
 	// Enforce cryptographic security boundary: external Grants CANNOT approve
 	// tool executions, plan mode exits, or supply secrets! Only Owner can.
 	if target.Kind == sessionv1.RuntimeRequestKind_RUNTIME_REQUEST_KIND_TOOL_APPROVAL ||
 		target.Kind == sessionv1.RuntimeRequestKind_RUNTIME_REQUEST_KIND_PLAN_REVIEW ||
 		target.Kind == sessionv1.RuntimeRequestKind_RUNTIME_REQUEST_KIND_SECRET_INPUT {
-		if !p.CanApproveRequest {
+		// A collaborator whose messages run at once may approve a plan, which
+		// only lets the agent go on in the session's permission mode
+		// (docs/collaboration-collaborator.md D8, D11).
+		_, direct := p.collaboratorIn(sess)
+		if !p.CanApproveRequest && !(direct && target.Kind == sessionv1.RuntimeRequestKind_RUNTIME_REQUEST_KIND_PLAN_REVIEW) {
 			unlock()
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only a trusted owner device may approve permissions, plans, or secrets"))
 		}
@@ -8967,6 +9175,9 @@ func (e *Engine) RespondRuntimeRequest(ctx context.Context, p *Principal, req *s
 				lease.InteractionMode = sessionv1.InteractionMode_INTERACTION_MODE_CODE
 			}
 		}
+		if err := markSentTx(tx, send, target.RunId, ""); err != nil {
+			return err
+		}
 		if err := tx.PutRuntimeRequest(target); err != nil {
 			return err
 		}
@@ -9086,7 +9297,7 @@ func (e *Engine) InterruptSession(ctx context.Context, p *Principal, req *sessio
 		unlock()
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("session not found"))
 	}
-	if !p.canStopSession(sess) {
+	if collab, _ := p.collaboratorIn(sess); !p.canStopSession(sess) && !collab {
 		unlock()
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 	}
@@ -9164,6 +9375,7 @@ func (e *Engine) InterruptSession(ctx context.Context, p *Principal, req *sessio
 	if activeRunID != "" {
 		e.mu.Lock()
 		e.runInterruptedBy[activeRunID] = intReason
+		e.runInterrupter[activeRunID] = proto.Clone(p.Actor).(*sessionv1.Actor)
 		var waitCh chan runtime.ToolGateResult
 		if pendingReqID != "" {
 			waitCh = e.waiters[pendingReqID]
@@ -9269,7 +9481,7 @@ func (e *Engine) StopBackgroundTask(ctx context.Context, p *Principal, req *sess
 		unlock()
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("session not found"))
 	}
-	if !p.canViewSession(sess) {
+	if !p.canViewSession(sess) || !p.mayWorkIn(sess) {
 		unlock()
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
 	}
@@ -9400,6 +9612,10 @@ func (e *Engine) ManageQueue(ctx context.Context, p *Principal, req *sessionv1.M
 	if !p.canViewSession(sess) {
 		unlock()
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied"))
+	}
+	if err := e.collaboratorMayManageQueue(p, sess, req); err != nil {
+		unlock()
+		return nil, err
 	}
 	if err := e.migrationFrozen(sess.SessionId); err != nil {
 		unlock()
@@ -12204,6 +12420,7 @@ func (e *Engine) SubscribeSession(ctx context.Context, p *Principal, sessionID s
 		actorID: p.Actor.GetId(),
 		kind:    p.Actor.GetKind(),
 		ch:      make(chan *sessionv1.SessionEvent, 256),
+		lag:     make(chan struct{}, 1),
 	}
 	e.mu.Lock()
 	if e.sessionSubs[sessionID] == nil {
@@ -12302,11 +12519,46 @@ func (e *Engine) SubscribeSession(ctx context.Context, p *Principal, sessionID s
 		}
 	}
 
+	// catchUp sends, in order, the stored events this subscriber missed
+	// while it was behind and its buffer was full.
+	catchUp := func() error {
+		missed, err := e.st.EventsAfter(sessionID, highWater)
+		if err != nil {
+			return err
+		}
+		for _, ev := range missed {
+			if ev.Seq > highWater {
+				highWater = ev.Seq
+				if err := send(ev); err != nil {
+					return err
+				}
+			}
+		}
+		if highWater < sub.dropped.Load() {
+			// Compacted meanwhile: end the stream; resubscribing from
+			// highWater replays the session's current state.
+			return connect.NewError(connect.CodeUnavailable, errors.New("subscriber fell behind; subscribe again"))
+		}
+		return nil
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-sub.lag:
+			if err := catchUp(); err != nil {
+				return err
+			}
 		case ev := <-sub.ch:
+			// A drop is signalled before any later event enters ch, so
+			// checking here first never lets highWater pass a dropped event.
+			select {
+			case <-sub.lag:
+				if err := catchUp(); err != nil {
+					return err
+				}
+			default:
+			}
 			if ev.Seq != 0 {
 				if ev.Seq <= highWater {
 					continue

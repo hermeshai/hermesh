@@ -474,6 +474,8 @@ public nonisolated struct Hermesh_Local_V1_EmailInvite: Sendable {
 
   public var sessionID: String = String()
 
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -570,6 +572,10 @@ public nonisolated struct Hermesh_Local_V1_Share: Sendable {
   /// Clears the value of `createdAt`. Subsequent reads from it will return its default value.
   public mutating func clearCreatedAt() {self._createdAt = nil}
 
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
+
+  public var version: UInt64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -615,6 +621,9 @@ public nonisolated struct Hermesh_Local_V1_ShareRequest: Sendable {
   /// The address the invite was emailed to; "" for a link.
   public var email: String = String()
 
+  /// The role the link gives, known where it was made (here).
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -656,6 +665,8 @@ public nonisolated struct Hermesh_Local_V1_SharedSession: Sendable {
   public var hasSession: Bool {self._session != nil}
   /// Clears the value of `session`. Subsequent reads from it will return its default value.
   public mutating func clearSession() {self._session = nil}
+
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -755,6 +766,8 @@ public nonisolated struct Hermesh_Local_V1_SessionViewer: Sendable {
   /// Clears the value of `lastSeen`. Subsequent reads from it will return its default value.
   public mutating func clearLastSeen() {self._lastSeen = nil}
 
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -771,6 +784,9 @@ public nonisolated struct Hermesh_Local_V1_CreateShareInviteRequest: Sendable {
   public var machineID: String = String()
 
   public var sessionID: String = String()
+
+  /// The role the share will give whoever takes the link; unset: observer.
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -813,6 +829,9 @@ public nonisolated struct Hermesh_Local_V1_InviteShareByEmailRequest: Sendable {
 
   /// The language of the email ("en", "zh", "ja", "ko", "de").
   public var locale: String = String()
+
+  /// As CreateShareInviteRequest.role.
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -905,6 +924,34 @@ public nonisolated struct Hermesh_Local_V1_RevokeShareResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Hermesh_Local_V1_ChangeShareRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var shareID: String = String()
+
+  public var role: Hermesh_Identity_V1_ShareRole = .unspecified
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Hermesh_Local_V1_ChangeShareResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The share's machine took the change now; else it takes it from the
+  /// relay when it next connects.
+  public var applied: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5175,7 +5222,7 @@ nonisolated extension Hermesh_Local_V1_Sharing: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Hermesh_Local_V1_EmailInvite: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EmailInvite"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}offer_id\0\u{1}email\0\u{3}expires_at\0\u{1}here\0\u{3}machine_id\0\u{3}session_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}offer_id\0\u{1}email\0\u{3}expires_at\0\u{1}here\0\u{3}machine_id\0\u{3}session_id\0\u{1}role\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5189,6 +5236,7 @@ nonisolated extension Hermesh_Local_V1_EmailInvite: SwiftProtobuf.Message, Swift
       case 4: try { try decoder.decodeSingularBoolField(value: &self.here) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.machineID) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
+      case 7: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       default: break
       }
     }
@@ -5217,6 +5265,9 @@ nonisolated extension Hermesh_Local_V1_EmailInvite: SwiftProtobuf.Message, Swift
     if !self.sessionID.isEmpty {
       try visitor.visitSingularStringField(value: self.sessionID, fieldNumber: 6)
     }
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5227,6 +5278,7 @@ nonisolated extension Hermesh_Local_V1_EmailInvite: SwiftProtobuf.Message, Swift
     if lhs.here != rhs.here {return false}
     if lhs.machineID != rhs.machineID {return false}
     if lhs.sessionID != rhs.sessionID {return false}
+    if lhs.role != rhs.role {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5333,7 +5385,7 @@ nonisolated extension Hermesh_Local_V1_SharePerson: SwiftProtobuf.Message, Swift
 
 nonisolated extension Hermesh_Local_V1_Share: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Share"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}share_id\0\u{3}machine_id\0\u{3}session_id\0\u{1}person\0\u{3}created_at\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}share_id\0\u{3}machine_id\0\u{3}session_id\0\u{1}person\0\u{3}created_at\0\u{1}role\0\u{1}version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5346,6 +5398,8 @@ nonisolated extension Hermesh_Local_V1_Share: SwiftProtobuf.Message, SwiftProtob
       case 3: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._person) }()
       case 5: try { try decoder.decodeSingularMessageField(value: &self._createdAt) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.role) }()
+      case 7: try { try decoder.decodeSingularUInt64Field(value: &self.version) }()
       default: break
       }
     }
@@ -5371,6 +5425,12 @@ nonisolated extension Hermesh_Local_V1_Share: SwiftProtobuf.Message, SwiftProtob
     try { if let v = self._createdAt {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     } }()
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 6)
+    }
+    if self.version != 0 {
+      try visitor.visitSingularUInt64Field(value: self.version, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5380,6 +5440,8 @@ nonisolated extension Hermesh_Local_V1_Share: SwiftProtobuf.Message, SwiftProtob
     if lhs.sessionID != rhs.sessionID {return false}
     if lhs._person != rhs._person {return false}
     if lhs._createdAt != rhs._createdAt {return false}
+    if lhs.role != rhs.role {return false}
+    if lhs.version != rhs.version {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5387,7 +5449,7 @@ nonisolated extension Hermesh_Local_V1_Share: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Hermesh_Local_V1_ShareRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ShareRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}offer_id\0\u{1}requester\0\u{1}here\0\u{3}machine_id\0\u{3}session_id\0\u{3}expires_at\0\u{1}email\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}offer_id\0\u{1}requester\0\u{1}here\0\u{3}machine_id\0\u{3}session_id\0\u{3}expires_at\0\u{1}email\0\u{1}role\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5402,6 +5464,7 @@ nonisolated extension Hermesh_Local_V1_ShareRequest: SwiftProtobuf.Message, Swif
       case 5: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
       case 6: try { try decoder.decodeSingularMessageField(value: &self._expiresAt) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.email) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       default: break
       }
     }
@@ -5433,6 +5496,9 @@ nonisolated extension Hermesh_Local_V1_ShareRequest: SwiftProtobuf.Message, Swif
     if !self.email.isEmpty {
       try visitor.visitSingularStringField(value: self.email, fieldNumber: 7)
     }
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5444,6 +5510,7 @@ nonisolated extension Hermesh_Local_V1_ShareRequest: SwiftProtobuf.Message, Swif
     if lhs.sessionID != rhs.sessionID {return false}
     if lhs._expiresAt != rhs._expiresAt {return false}
     if lhs.email != rhs.email {return false}
+    if lhs.role != rhs.role {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5451,7 +5518,7 @@ nonisolated extension Hermesh_Local_V1_ShareRequest: SwiftProtobuf.Message, Swif
 
 nonisolated extension Hermesh_Local_V1_SharedSession: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SharedSession"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}share_id\0\u{1}sharer\0\u{3}machine_id\0\u{3}machine_name\0\u{1}online\0\u{3}session_id\0\u{1}session\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}share_id\0\u{1}sharer\0\u{3}machine_id\0\u{3}machine_name\0\u{1}online\0\u{3}session_id\0\u{1}session\0\u{1}role\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5466,6 +5533,7 @@ nonisolated extension Hermesh_Local_V1_SharedSession: SwiftProtobuf.Message, Swi
       case 5: try { try decoder.decodeSingularBoolField(value: &self.online) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
       case 7: try { try decoder.decodeSingularMessageField(value: &self._session) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       default: break
       }
     }
@@ -5497,6 +5565,9 @@ nonisolated extension Hermesh_Local_V1_SharedSession: SwiftProtobuf.Message, Swi
     try { if let v = self._session {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
     } }()
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5508,6 +5579,7 @@ nonisolated extension Hermesh_Local_V1_SharedSession: SwiftProtobuf.Message, Swi
     if lhs.online != rhs.online {return false}
     if lhs.sessionID != rhs.sessionID {return false}
     if lhs._session != rhs._session {return false}
+    if lhs.role != rhs.role {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5604,7 +5676,7 @@ nonisolated extension Hermesh_Local_V1_SessionPresence: SwiftProtobuf.Message, S
 
 nonisolated extension Hermesh_Local_V1_SessionViewer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionViewer"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}person\0\u{1}online\0\u{3}share_id\0\u{3}last_seen\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}person\0\u{1}online\0\u{3}share_id\0\u{3}last_seen\0\u{1}role\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5616,6 +5688,7 @@ nonisolated extension Hermesh_Local_V1_SessionViewer: SwiftProtobuf.Message, Swi
       case 2: try { try decoder.decodeSingularBoolField(value: &self.online) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.shareID) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._lastSeen) }()
+      case 5: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       default: break
       }
     }
@@ -5638,6 +5711,9 @@ nonisolated extension Hermesh_Local_V1_SessionViewer: SwiftProtobuf.Message, Swi
     try { if let v = self._lastSeen {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5646,6 +5722,7 @@ nonisolated extension Hermesh_Local_V1_SessionViewer: SwiftProtobuf.Message, Swi
     if lhs.online != rhs.online {return false}
     if lhs.shareID != rhs.shareID {return false}
     if lhs._lastSeen != rhs._lastSeen {return false}
+    if lhs.role != rhs.role {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5653,7 +5730,7 @@ nonisolated extension Hermesh_Local_V1_SessionViewer: SwiftProtobuf.Message, Swi
 
 nonisolated extension Hermesh_Local_V1_CreateShareInviteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CreateShareInviteRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{3}session_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{3}session_id\0\u{1}role\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5663,6 +5740,7 @@ nonisolated extension Hermesh_Local_V1_CreateShareInviteRequest: SwiftProtobuf.M
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.machineID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       default: break
       }
     }
@@ -5675,12 +5753,16 @@ nonisolated extension Hermesh_Local_V1_CreateShareInviteRequest: SwiftProtobuf.M
     if !self.sessionID.isEmpty {
       try visitor.visitSingularStringField(value: self.sessionID, fieldNumber: 2)
     }
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Hermesh_Local_V1_CreateShareInviteRequest, rhs: Hermesh_Local_V1_CreateShareInviteRequest) -> Bool {
     if lhs.machineID != rhs.machineID {return false}
     if lhs.sessionID != rhs.sessionID {return false}
+    if lhs.role != rhs.role {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5727,7 +5809,7 @@ nonisolated extension Hermesh_Local_V1_CreateShareInviteResponse: SwiftProtobuf.
 
 nonisolated extension Hermesh_Local_V1_InviteShareByEmailRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".InviteShareByEmailRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{3}session_id\0\u{1}email\0\u{1}locale\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}machine_id\0\u{3}session_id\0\u{1}email\0\u{1}locale\0\u{1}role\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5739,6 +5821,7 @@ nonisolated extension Hermesh_Local_V1_InviteShareByEmailRequest: SwiftProtobuf.
       case 2: try { try decoder.decodeSingularStringField(value: &self.sessionID) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.email) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.locale) }()
+      case 5: try { try decoder.decodeSingularEnumField(value: &self.role) }()
       default: break
       }
     }
@@ -5757,6 +5840,9 @@ nonisolated extension Hermesh_Local_V1_InviteShareByEmailRequest: SwiftProtobuf.
     if !self.locale.isEmpty {
       try visitor.visitSingularStringField(value: self.locale, fieldNumber: 4)
     }
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5765,6 +5851,7 @@ nonisolated extension Hermesh_Local_V1_InviteShareByEmailRequest: SwiftProtobuf.
     if lhs.sessionID != rhs.sessionID {return false}
     if lhs.email != rhs.email {return false}
     if lhs.locale != rhs.locale {return false}
+    if lhs.role != rhs.role {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -5962,6 +6049,71 @@ nonisolated extension Hermesh_Local_V1_RevokeShareResponse: SwiftProtobuf.Messag
   }
 
   public static func ==(lhs: Hermesh_Local_V1_RevokeShareResponse, rhs: Hermesh_Local_V1_RevokeShareResponse) -> Bool {
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Hermesh_Local_V1_ChangeShareRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ChangeShareRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}share_id\0\u{1}role\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.shareID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.role) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.shareID.isEmpty {
+      try visitor.visitSingularStringField(value: self.shareID, fieldNumber: 1)
+    }
+    if self.role != .unspecified {
+      try visitor.visitSingularEnumField(value: self.role, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Hermesh_Local_V1_ChangeShareRequest, rhs: Hermesh_Local_V1_ChangeShareRequest) -> Bool {
+    if lhs.shareID != rhs.shareID {return false}
+    if lhs.role != rhs.role {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Hermesh_Local_V1_ChangeShareResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ChangeShareResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}applied\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.applied) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.applied != false {
+      try visitor.visitSingularBoolField(value: self.applied, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Hermesh_Local_V1_ChangeShareResponse, rhs: Hermesh_Local_V1_ChangeShareResponse) -> Bool {
+    if lhs.applied != rhs.applied {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
