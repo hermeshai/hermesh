@@ -47,10 +47,12 @@ sealed class Route {
     data class RemoteDesktop(val machine: String) : Route()
     data class Storage(val machine: String) : Route()
     data class StorageProject(val machine: String, val project: String) : Route()
-    /** The account and its devices, from Settings. */
+    /** The account, from Settings. */
     data object Account : Route()
     /** What this owner shares and what is shared with it (docs/collaboration.md §3.1). */
     data object Sharing : Route()
+    /** The trusted devices, from Settings. */
+    data object Devices : Route()
     data object Appearance : Route()
     data object Notifications : Route()
     data object NetworkDiagnostics : Route()
