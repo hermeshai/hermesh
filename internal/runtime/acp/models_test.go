@@ -261,6 +261,9 @@ func TestOptionsOf(t *testing.T) {
 		{`{"configOptions":[{"id":"model","category":"model","type":"select","currentValue":"[\"deepseek-official\",\"deepseek-v4-flash\"]","options":[{"group":"deepseek-official","name":"DeepSeek","options":[{"value":"[\"deepseek-official\",\"deepseek-v4-flash\"]","name":"deepseek-v4-flash"},{"value":"[\"deepseek-official\",\"deepseek-flash\"]","name":"DeepSeek-V4.1-Flash"}]},{"group":"deepseek-account","name":"DeepSeek Account","options":[{"value":"[\"deepseek-account\",\"deepseek-flash\"]","name":"DeepSeek-V4.1-Flash"}]}]},{"id":"reasoning_effort","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"off","name":"Off"},{"value":"high","name":"High"}]}]}`,
 			`["deepseek-official","deepseek-v4-flash"](deepseek-v4-flash)off/high ["deepseek-official","deepseek-flash"](DeepSeek-V4.1-Flash · DeepSeek) ["deepseek-account","deepseek-flash"](DeepSeek-V4.1-Flash · DeepSeek Account)`,
 			`["deepseek-official","deepseek-v4-flash"] high`, true},
+		{`{"configOptions":[{"id":"model","category":"model","type":"select","currentValue":"openai-codex/gpt-5.6-luna","options":[{"value":"deepseek/deepseek-flash","name":"DeepSeek-V4.1-Flash","description":"deepseek/deepseek-flash"},{"value":"openai-codex/gpt-5.6-luna","name":"GPT-5.6 Luna","description":"openai-codex/gpt-5.6-luna"},{"value":"openrouter/openai/gpt-5.6-luna","name":"GPT-5.6 Luna","description":"openrouter/openai/gpt-5.6-luna"}]}]}`,
+			"deepseek/deepseek-flash(DeepSeek-V4.1-Flash · deepseek) openai-codex/gpt-5.6-luna(GPT-5.6 Luna · openai-codex) openrouter/openai/gpt-5.6-luna(GPT-5.6 Luna · openrouter)",
+			"openai-codex/gpt-5.6-luna ", true},
 		{`{"models":{"availableModels":[{"modelId":"m","name":"M"}],"currentModelId":"m"}}`, "m(M)", "m ", true},
 		{`{"models":{"availableModels":[],"currentModelId":""}}`, "", " ", true},
 	} {

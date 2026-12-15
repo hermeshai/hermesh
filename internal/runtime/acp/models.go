@@ -150,12 +150,26 @@ func (o configOption) values() []modelChoice {
 	out := make([]modelChoice, len(raw))
 	for i, e := range raw {
 		c := e.choice
-		if c.Name != "" && len(groupsByName[c.Name]) > 1 && e.group != "" {
+		switch {
+		case e.group != "" && len(groupsByName[c.Name]) > 1:
 			c.Name = c.Name + " · " + e.group
+		case e.group == "" && c.Name != "":
+			if provider := choiceProvider(c.Value); provider != "" {
+				c.Name = c.Name + " · " + provider
+			}
 		}
 		out[i] = c
 	}
 	return out
+}
+
+// choiceProvider is the provider part of a flat provider/model choice value.
+func choiceProvider(value string) string {
+	provider, model, ok := strings.Cut(value, "/")
+	if !ok || provider == "" || model == "" || strings.ContainsAny(provider, "[]\" ") {
+		return ""
+	}
+	return provider
 }
 
 func (o configOption) current() string {
