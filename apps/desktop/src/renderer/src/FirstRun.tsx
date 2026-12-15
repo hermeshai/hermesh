@@ -14,6 +14,14 @@ import { SheetHost } from "./Sheets";
 import { setNotNow } from "./start";
 import { save, useStore } from "./store";
 
+let deferredMainLink: { url: string; another: boolean } | null = null;
+
+export function takeDeferredMainLink(): { url: string; another: boolean } | null {
+  const link = deferredMainLink;
+  deferredMainLink = null;
+  return link;
+}
+
 /**
  * The first run (docs/cold-start-prd.md §5), in the compact window and in ink: the welcome, this
  * Mac's agent providers, Her, signing in (which can wait), done. No account is needed before the
@@ -45,7 +53,12 @@ function ColdStart() {
     () =>
       window.hermesh?.onLink((url, another) => {
         const l = parseAppLink(url);
-        if (!l || l.kind === "wake" || l.kind === "share" || openState.current.open || (!another && openState.current.signedIn)) return;
+        if (!l) return;
+        if (l.kind === "wake" || l.kind === "share") {
+          deferredMainLink = { url, another };
+          return;
+        }
+        if (openState.current.open || (!another && openState.current.signedIn)) return;
         setWay({ way: another ? "another" : "official", link: url });
       }),
     [],
