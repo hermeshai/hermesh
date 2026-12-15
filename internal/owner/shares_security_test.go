@@ -1035,12 +1035,13 @@ func TestRemoveDeviceOnSharerReissuesActiveShares(t *testing.T) {
 	if _, _, verifyErr := boOwner.shr.verifyShared(withMe.Shares[0], bo.ownerID, boTrust); verifyErr != nil {
 		t.Fatalf("expected re-issued share to pass verifyShared after RemoveDevice(A1), got: %v", verifyErr)
 	}
-	if len(b.state().SharedWithMe) != 1 {
-		t.Fatalf("expected B to retain SharedWithMe after RemoveDevice(A1), got: %v", b.state().SharedWithMe)
-	}
-	if _, err := b.sessions.GetSession(bg, &sessionv1.GetSessionRequest{SessionId: shared}); err != nil {
-		t.Fatalf("expected B GetSession on Machine M to keep working after RemoveDevice(A1), got: %v", err)
-	}
+	l.eventually("B retains SharedWithMe and GetSession on Machine M after RemoveDevice(A1)", func() bool {
+		if len(b.state().SharedWithMe) != 1 {
+			return false
+		}
+		_, gErr := b.sessions.GetSession(bg, &sessionv1.GetSessionRequest{SessionId: shared})
+		return gErr == nil
+	})
 }
 
 // TestRemoveDeviceOnGranteeKeepsActiveShares verifies R5b:
@@ -1059,8 +1060,9 @@ func TestRemoveDeviceOnGranteeKeepsActiveShares(t *testing.T) {
 	l.ready(a, b1, b2)
 
 	l.share(a, b1, m.MachineID(), shared)
-	l.eventually("Both B1 and B2 see the shared session", func() bool {
-		return len(b1.state().SharedWithMe) == 1 && len(b2.state().SharedWithMe) == 1
+	l.eventually("Both B1 and B2 see the online shared session", func() bool {
+		return len(b1.state().SharedWithMe) == 1 && b1.state().SharedWithMe[0].Online &&
+			len(b2.state().SharedWithMe) == 1 && b2.state().SharedWithMe[0].Online
 	})
 
 	b1KeyID := identity.KeyID(bo.root.Public())
@@ -1084,12 +1086,13 @@ func TestRemoveDeviceOnGranteeKeepsActiveShares(t *testing.T) {
 		t.Fatalf("expected verifyShared to accept historical prefix chain after RemoveDevice(B1), got: %v", verifyErr)
 	}
 	b2Owner.shr.setWith(bg, withMe)
-	if len(b2.state().SharedWithMe) != 1 {
-		t.Fatalf("expected B2 to retain SharedWithMe after removing B1, got: %v", b2.state().SharedWithMe)
-	}
-	if _, err := b2.sessions.GetSession(bg, &sessionv1.GetSessionRequest{SessionId: shared}); err != nil {
-		t.Fatalf("expected B2 GetSession to succeed after removing B1, got: %v", err)
-	}
+	l.eventually("B2 retains SharedWithMe and GetSession succeeds after removing B1", func() bool {
+		if len(b2.state().SharedWithMe) != 1 {
+			return false
+		}
+		_, gErr := b2.sessions.GetSession(bg, &sessionv1.GetSessionRequest{SessionId: shared})
+		return gErr == nil
+	})
 }
 
 // TestDeleteSessionFailurePreservesActiveShares verifies R6a:

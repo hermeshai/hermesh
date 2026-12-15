@@ -1716,7 +1716,13 @@ func (s *ownerSessionService) GetSession(ctx context.Context, req *sessionv1.Get
 		return &sessionv1.GetSessionResponse{Projection: shaped, HasEarlierItems: hasEarlier}, nil
 	}
 	if pm, dErr := o.dialRemoteSessionMachine(ctx, machineID); dErr == nil {
-		if res, gErr := pm.Session.GetSession(ctx, req); gErr == nil {
+		res, gErr := pm.Session.GetSession(ctx, req)
+		if gErr != nil && isOfflineErr(gErr) && ctx.Err() == nil {
+			if pm2, dErr2 := o.dialRemoteSessionMachine(ctx, machineID); dErr2 == nil && pm2 != pm {
+				res, gErr = pm2.Session.GetSession(ctx, req)
+			}
+		}
+		if gErr == nil {
 			if !o.validateRemoteSession(machineID, req.SessionId, res.GetProjection().GetSession()) {
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("remote machine returned invalid session projection"))
 			}
@@ -3248,6 +3254,11 @@ func (s *ownerSessionService) DownloadBlob(ctx context.Context, req *sessionv1.D
 			return nil, dErr
 		}
 		res, rErr := pm.Session.DownloadBlob(ctx, req)
+		if rErr != nil && isOfflineErr(rErr) && ctx.Err() == nil {
+			if pm2, dErr2 := o.dialRemoteSessionMachine(ctx, machineID); dErr2 == nil && pm2 != pm {
+				res, rErr = pm2.Session.DownloadBlob(ctx, req)
+			}
+		}
 		if rErr == nil && len(res.GetData()) > 0 && len(res.GetData()) <= 8<<20 {
 			_, _ = o.st.db.Exec(
 				`INSERT OR IGNORE INTO sessions_blobs(sha256, name, mime_type, data, created_at) VALUES(?, ?, ?, ?, ?)`,
