@@ -59,7 +59,27 @@ export function proposalPreview(p: MessageProposal, approvesPlan: string): strin
   return p.attachments.map((a) => a.name).join(", ");
 }
 
-export function ProposalCards({ proposals, me, isOwner, ownerName, mode, model, agent, interactionMode, sessionId, machineId, person, busy, act }: {
+export function openProposedAttachment(p: MessageProposal, a: AttachmentRef, sessionId?: string, machineId?: string) {
+  const sid = sessionId || p.sessionId;
+  const mid = machineId ?? "";
+  const pictures = p.attachments.filter(isImageAttachment);
+  if (isImageAttachment(a)) {
+    openAttachmentLightbox(sid, mid, pictures, pictures.indexOf(a));
+    return;
+  }
+  const file = { session: sid, run: "", path: a.name, blob: { machine: mid, sha: a.blobSha256 } };
+  if (opensInApp(a.name) && sid) {
+    openAttachment(file, a.sizeBytes);
+    return;
+  }
+  if (window.hermesh?.quickLookSessionFile) {
+    void window.hermesh.quickLookSessionFile(file, a.name);
+    return;
+  }
+  void sessionApi.downloadBlob({ sessionId: sid, machineId: mid, blobSha256: a.blobSha256 });
+}
+
+export function ProposalCards({ proposals, me, isOwner, ownerName, mode, model, agent, interactionMode, sessionId, machineId, initialOpen, person, busy, act }: {
   proposals: MessageProposal[];
   /** This owner's id: whose own proposals these may be. */
   me: string;
@@ -78,6 +98,8 @@ export function ProposalCards({ proposals, me, isOwner, ownerName, mode, model, 
   /** Session and machine ids for inspecting proposal attachments. */
   sessionId?: string;
   machineId?: string;
+  /** Initial expanded proposal id (used by tests). */
+  initialOpen?: string;
   /** The person behind an author's id, for their picture. */
   person: (id: string, label: string) => SharePerson;
   /** The proposal being sent, declined or changed now. */
@@ -88,7 +110,7 @@ export function ProposalCards({ proposals, me, isOwner, ownerName, mode, model, 
   const { t: tt } = useTranslation("thread");
   const { t: ts } = useTranslation("session");
   const showQuote = useContext(QuoteShow);
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useState(initialOpen ?? "");
   const waiting = proposals.filter((p) => p.status === ProposalStatus.PENDING);
   const declined = proposals.filter((p) => p.status === ProposalStatus.DECLINED && !p.acknowledged && p.author?.id === me);
   if (waiting.length === 0 && declined.length === 0) return null;
@@ -97,26 +119,6 @@ export function ProposalCards({ proposals, me, isOwner, ownerName, mode, model, 
   const plan = t("proposal.approvesPlan");
   const curInstance = model?.instanceId || agent || "";
   const curModel = model?.model ?? "";
-
-  const openProposedAttachment = (p: MessageProposal, a: AttachmentRef) => {
-    const sid = sessionId || p.sessionId;
-    const mid = machineId ?? "";
-    const pictures = p.attachments.filter(isImageAttachment);
-    if (isImageAttachment(a)) {
-      openAttachmentLightbox(sid, mid, pictures, pictures.indexOf(a));
-      return;
-    }
-    const file = { session: sid, run: "", path: a.name, blob: { machine: mid, sha: a.blobSha256 } };
-    if (opensInApp(a.name) && sid) {
-      openAttachment(file, a.sizeBytes);
-      return;
-    }
-    if (window.hermesh?.quickLookSessionFile) {
-      void window.hermesh.quickLookSessionFile(file, a.name);
-      return;
-    }
-    void sessionApi.downloadBlob({ sessionId: sid, machineId: mid, blobSha256: a.blobSha256 });
-  };
 
   return (
     <>
@@ -214,7 +216,7 @@ export function ProposalCards({ proposals, me, isOwner, ownerName, mode, model, 
                             className="qx-tag"
                             data-testid="proposal-attachment"
                             title={[a.name, meta].filter(Boolean).join(" · ")}
-                            onClick={() => openProposedAttachment(p, a)}
+                            onClick={() => openProposedAttachment(p, a, sessionId, machineId)}
                           >
                             <Icon name="doc" className="sm" />
                             {meta ? `${a.name} · ${meta}` : a.name}

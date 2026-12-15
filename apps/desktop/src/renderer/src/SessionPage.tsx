@@ -315,7 +315,11 @@ function startedProjection(res: StartSessionResponse, st: Starting): SessionProj
 
 const firstLine = (text: string) => text.split("\n").map((l) => l.trim()).find((l) => l) ?? "";
 
-function rememberProjection(id: string, proj: SessionProjection) {
+export function hasKeptProjection(id: string): boolean {
+  return keptProjections.has(id);
+}
+
+export function rememberProjection(id: string, proj: SessionProjection) {
   if (!id || proj.items.length === 0) return;
   keptProjections.delete(id);
   keptProjections.set(id, proj);
