@@ -22,7 +22,6 @@ var titles = /* @__PURE__ */ new Map([
 	["opencode", "OpenCode"],
 	["qwen", "Qwen Code"],
 	["goose", "Goose"],
-	["omp", "OMP"],
 	["auggie", "Augment"],
 	["kimi", "Kimi"],
 	["kiro", "Kiro"],
