@@ -92,6 +92,9 @@ type Config struct {
 	// machine (docs/version-skew.md §6.7): its status carries no Her, and
 	// Her's admin commands are unknown, answered as that version did.
 	TestBeforeHer bool
+	// TestRelayOnly opens no direct doors, so that a test which cuts the way
+	// to the relay cuts the machine off.
+	TestRelayOnly bool
 }
 
 type Machine struct {
@@ -970,8 +973,10 @@ func (n *Machine) startMeshIfNeeded(parent context.Context) {
 
 	var wg sync.WaitGroup
 	wg.Go(func() { n.serveLocal(mctx) })
-	wg.Go(func() { n.serveDirect(mctx) })
-	wg.Go(func() { n.serveDirectQUIC(mctx) })
+	if !n.cfg.TestRelayOnly {
+		wg.Go(func() { n.serveDirect(mctx) })
+		wg.Go(func() { n.serveDirectQUIC(mctx) })
+	}
 	wg.Go(func() {
 		n.runLink(mctx)
 		mcancel()
