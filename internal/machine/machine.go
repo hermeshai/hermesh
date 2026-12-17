@@ -112,6 +112,8 @@ type Machine struct {
 
 	changesOnce      sync.Once
 	changeLog        *changeLog
+	iconsOnce        sync.Once
+	projectIcons     *projectIcons
 	wsCache          workspaceCache
 	autoReleaseEvery time.Duration
 	testNotice       func(*sessionv1.Session, *sessionv1.SessionEvent)
@@ -347,6 +349,7 @@ func (n *Machine) loadState() error {
 }
 
 func (n *Machine) Close() error {
+	n.icons().close()
 	n.stopWorkspaceCache()
 	n.stopProviderManager()
 	n.screen.Stop()
@@ -932,6 +935,7 @@ func (n *Machine) Run(ctx context.Context) error {
 	}
 	go n.Janitor(ctx)
 	go n.CountWork(ctx)
+	go n.icons().checkAll(true)
 	go n.serveSessionTools(ctx)
 	go n.serveControl(ctx)
 	n.ensureLocalHerGrant()
