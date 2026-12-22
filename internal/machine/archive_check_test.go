@@ -243,7 +243,7 @@ func TestArchiveKeepsWhatCannotBeSaved(t *testing.T) {
 			gitOut(t, dir, "checkout", "-q", "-b", "side")
 			put(t, dir, "side", map[string]string{"side.txt": "x"})
 			gitOut(t, dir, "checkout", "-q", "-")
-			gitOut(t, dir, "merge", "--no-ff", "--no-commit", "side")
+			gitOut(t, dir, "-c", "user.name=test", "-c", "user.email=t@t", "merge", "--no-ff", "--no-commit", "side")
 		}},
 		"renamed and deleted": {prepare: func(t *testing.T, dir string) { gitOut(t, dir, "mv", "a.txt", "b.txt") }},
 	} {
