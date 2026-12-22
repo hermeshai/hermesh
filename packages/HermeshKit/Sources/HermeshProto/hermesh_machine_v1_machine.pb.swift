@@ -1119,6 +1119,11 @@ public nonisolated struct Hermesh_Machine_V1_ProviderMaintenance: Sendable {
   /// The installed version, when Hermesh can update it; empty otherwise.
   public var managedVersion: String = String()
 
+  /// No longer sent: updates happen only when the owner asks.
+  ///
+  /// NOTE: This field was marked as deprecated in the .proto file.
+  public var autoUpdate: Bool = false
+
   public var account: String = String()
 
   /// Installed by the provider's own installer: its own update command updates it.
@@ -3726,7 +3731,7 @@ nonisolated extension Hermesh_Machine_V1_MachineProblem: SwiftProtobuf.Message, 
 
 nonisolated extension Hermesh_Machine_V1_ProviderMaintenance: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ProviderMaintenance"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}package\0\u{3}target_version\0\u{3}managed_version\0\u{2}\u{2}account\0\u{1}native\0\u{b}auto_update\0\u{c}\u{5}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}package\0\u{3}target_version\0\u{3}managed_version\0\u{3}auto_update\0\u{1}account\0\u{1}native\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3738,6 +3743,7 @@ nonisolated extension Hermesh_Machine_V1_ProviderMaintenance: SwiftProtobuf.Mess
       case 2: try { try decoder.decodeSingularStringField(value: &self.package) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.targetVersion) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.managedVersion) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.autoUpdate) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.account) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.native) }()
       default: break
@@ -3758,6 +3764,9 @@ nonisolated extension Hermesh_Machine_V1_ProviderMaintenance: SwiftProtobuf.Mess
     if !self.managedVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.managedVersion, fieldNumber: 4)
     }
+    if self.autoUpdate != false {
+      try visitor.visitSingularBoolField(value: self.autoUpdate, fieldNumber: 5)
+    }
     if !self.account.isEmpty {
       try visitor.visitSingularStringField(value: self.account, fieldNumber: 6)
     }
@@ -3772,6 +3781,7 @@ nonisolated extension Hermesh_Machine_V1_ProviderMaintenance: SwiftProtobuf.Mess
     if lhs.package != rhs.package {return false}
     if lhs.targetVersion != rhs.targetVersion {return false}
     if lhs.managedVersion != rhs.managedVersion {return false}
+    if lhs.autoUpdate != rhs.autoUpdate {return false}
     if lhs.account != rhs.account {return false}
     if lhs.native != rhs.native {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}

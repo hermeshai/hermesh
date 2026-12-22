@@ -405,8 +405,8 @@ message ProviderMaintenance {
   string target_version = 3;
   // The installed version, when Hermesh can update it; empty otherwise.
   string managed_version = 4;
-  reserved 5;
-  reserved "auto_update";
+  // No longer sent: updates happen only when the owner asks.
+  bool auto_update = 5 [deprecated = true];
   string account = 6;
   // Installed by the provider's own installer: its own update command updates it.
   bool native = 7;
