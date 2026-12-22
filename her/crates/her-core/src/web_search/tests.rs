@@ -170,9 +170,9 @@ fn lists_sent_as_text_are_repaired() {
 #[test]
 fn the_list_is_the_users_order_and_new_services_come_last() {
     let ids = |settings: &WebSearchSettings| ordered(settings).iter().map(|a| a.spec().id).collect::<Vec<_>>();
-    assert_eq!(ids(&WebSearchSettings::default()), ["deepseek", "exa", "parallel", "tavily", "brave", "bocha"]);
+    assert_eq!(ids(&WebSearchSettings::default()), ["deepseek", "exa", "parallel", "tavily", "brave", "bocha", "keenable"]);
     let settings = WebSearchSettings { order: vec!["tavily".into(), "gone".into(), "exa".into(), "tavily".into()], ..WebSearchSettings::default() };
-    assert_eq!(ids(&settings), ["tavily", "exa", "deepseek", "parallel", "brave", "bocha"]);
+    assert_eq!(ids(&settings), ["tavily", "exa", "deepseek", "parallel", "brave", "bocha", "keenable"]);
 }
 
 #[test]

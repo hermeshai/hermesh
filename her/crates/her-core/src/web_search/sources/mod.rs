@@ -6,6 +6,7 @@ mod bocha;
 mod brave;
 mod deepseek;
 mod exa;
+mod keenable;
 mod parallel;
 mod tavily;
 
@@ -31,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 use super::pipeline::RawHit;
 
 /// The services in their default order (design §3.3).
-pub(crate) static ALL: [&dyn Adapter; 6] = [&deepseek::DeepSeek, &exa::Exa, &parallel::Parallel, &tavily::Tavily, &brave::Brave, &bocha::Bocha];
+pub(crate) static ALL: [&dyn Adapter; 7] = [&deepseek::DeepSeek, &exa::Exa, &parallel::Parallel, &tavily::Tavily, &brave::Brave, &bocha::Bocha, &keenable::Keenable];
 
 /// One attempt, the longest seen being 11.7 s. A service that takes longer gives way to the next.
 pub(crate) const ATTEMPT_SECS: u64 = 20;
