@@ -44,7 +44,7 @@ impl SearchState {
 
 pub(crate) fn endpoints_toml(addr: SocketAddr) -> String {
     format!(
-        "[web_search.endpoints]\nexa = \"http://{addr}/exa/mcp\"\nparallel = \"http://{addr}/parallel/mcp\"\ntavily = \"http://{addr}/tavily\"\nbrave = \"http://{addr}/brave\"\nbocha = \"http://{addr}/bocha\"\n"
+        "[web_search.endpoints]\nexa = \"http://{addr}/exa/mcp\"\nparallel = \"http://{addr}/parallel/mcp\"\ntavily = \"http://{addr}/tavily\"\nbrave = \"http://{addr}/brave\"\nbocha = \"http://{addr}/bocha\"\nkeenable = \"http://{addr}/keenable\"\n"
     )
 }
 
@@ -120,6 +120,14 @@ fn parallel(query: &str) -> Value {
     json!({"search_id": "s", "results": results, "session_id": "generated"})
 }
 
+fn keenable(query: &str) -> Value {
+    let results: Vec<Value> = pages(query)
+        .iter()
+        .map(|p| json!({"title": p.title, "url": p.url, "snippet": p.text, "published_at": p.date.as_ref().map(|d| format!("{d}T08:00:00Z"))}))
+        .collect();
+    json!({"query": query, "mode": "pro", "results": results})
+}
+
 fn text_of(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
@@ -146,6 +154,8 @@ pub(crate) fn answer(state: &SearchState, request: &Request) -> Option<(u16, Val
         "exa"
     } else if path.starts_with("/parallel/") {
         "parallel"
+    } else if path.starts_with("/keenable/") {
+        "keenable"
     } else {
         return None;
     };
@@ -170,6 +180,7 @@ pub(crate) fn answer(state: &SearchState, request: &Request) -> Option<(u16, Val
             "deepseek" => deepseek(&query),
             "tavily" => tavily(&query),
             "brave" => brave(&query),
+            "keenable" => keenable(&query),
             _ => bocha(&query),
         },
     ))

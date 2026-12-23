@@ -110,6 +110,7 @@ async fn every_service_gives_the_model_the_same_text() {
         ("tavily", "TAVILY_API_KEY"),
         ("brave", "BRAVE_SEARCH_API_KEY"),
         ("bocha", "BOCHA_API_KEY"),
+        ("keenable", "KEENABLE_API_KEY"),
     ];
     let mut texts = Vec::new();
     for (service, variable) in services {
@@ -140,6 +141,7 @@ async fn filters_hold_whichever_service_answers() {
         ("tavily", "TAVILY_API_KEY"),
         ("brave", "BRAVE_SEARCH_API_KEY"),
         ("bocha", "BOCHA_API_KEY"),
+        ("keenable", "KEENABLE_API_KEY"),
     ];
     for (service, variable) in services {
         let env = search_env(&format!("order = [\"{service}\"]")).await;
@@ -179,6 +181,12 @@ async fn filters_hold_whichever_service_answers() {
                 assert_eq!(asked["q"], "茅台 site:docs.example.com -site:news.example.org");
                 assert_eq!(asked["freshness"], "pw");
                 assert_eq!(asked["count"], "10");
+            }
+            "keenable" => {
+                assert_eq!(asked["site"], "docs.example.com");
+                assert_eq!(asked["exclude_domains"], json!(["news.example.org"]));
+                assert!(asked["published_after"].is_string());
+                assert_eq!(asked["disable_cards"], true);
             }
             _ => {
                 assert_eq!(asked["include"], "docs.example.com");
@@ -239,7 +247,7 @@ async fn the_settings_methods_and_an_open_session_agree() {
 
     let status = client.request("web_search/status", json!({})).await.unwrap();
     assert_eq!(status["enabled"], true);
-    assert_eq!(ids(&status), ["deepseek", "exa", "parallel", "tavily", "brave", "bocha"]);
+    assert_eq!(ids(&status), ["deepseek", "exa", "parallel", "tavily", "brave", "bocha", "keenable"]);
     assert_eq!(status["current"], "exa", "no DeepSeek account here");
     assert_eq!(source(&status, "deepseek")["needs"], "account");
     assert_eq!(source(&status, "deepseek")["configured"], false);
@@ -272,7 +280,7 @@ async fn the_settings_methods_and_an_open_session_agree() {
 
     // A key that replaces another leaves the list alone.
     let order = ids(&status);
-    let moved: Vec<&str> = vec!["exa", "tavily", "deepseek", "parallel", "brave", "bocha"];
+    let moved: Vec<&str> = vec!["exa", "tavily", "deepseek", "parallel", "brave", "bocha", "keenable"];
     client.request("config/write", json!({"layer": "user", "edits": [{"key_path": "web_search.order", "value": moved}]})).await.unwrap();
     client.request("web_search/set_key", json!({"source": "tavily", "key": "tvly-other"})).await.unwrap();
     let status = client.request("web_search/status", json!({})).await.unwrap();

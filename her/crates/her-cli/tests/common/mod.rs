@@ -101,6 +101,7 @@ impl TestEnv {
             .env_remove("TAVILY_API_KEY")
             .env_remove("BRAVE_SEARCH_API_KEY")
             .env_remove("BOCHA_API_KEY")
+            .env_remove("KEENABLE_API_KEY")
             .env_remove("EXA_API_KEY")
             .env_remove("PARALLEL_API_KEY")
             .env_remove("BAILIAN_TOKEN_PLAN_API_KEY")

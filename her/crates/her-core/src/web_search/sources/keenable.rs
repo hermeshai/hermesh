@@ -25,9 +25,11 @@ static SPEC: Spec = Spec {
     name: "Keenable",
     needs: WebSearchNeeds::Key,
     env: Some("KEENABLE_API_KEY"),
-    key_url: Some("https://docs.keenable.ai"),
+    key_url: Some("https://app.keenable.ai/console/api-keys"),
     endpoint: "https://api.keenable.ai",
 };
+
+const SNIPPET_MAX_LENGTH: usize = 2000;
 
 fn body(request: &SearchRequest) -> Value {
     let mut query = request.query.clone();
@@ -44,6 +46,8 @@ fn body(request: &SearchRequest) -> Value {
     let mut body = json!({
         "query": query,
         "max_results": MAX_RESULTS,
+        "disable_cards": true,
+        "snippet_max_length": SNIPPET_MAX_LENGTH,
     });
     if let Some(s) = site {
         body["site"] = json!(s);
@@ -53,8 +57,6 @@ fn body(request: &SearchRequest) -> Value {
     }
     if let Some(since) = request.since {
         body["published_after"] = json!(since.format("%Y-%m-%d").to_string());
-    } else if let Some(recency) = request.recency {
-        body["published_after"] = json!(format!("{}d", recency.days()));
     }
     body
 }
@@ -89,15 +91,16 @@ impl Adapter for Keenable {
             .json(&body(request));
         Ok(Found {
             hits: parse(&json_answer(call).await?)?,
-            recency_applied: request.since.is_some() || request.recency.is_some(),
+            recency_applied: request.since.is_some(),
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::NaiveDate;
+
     use super::*;
-    use crate::web_search::sources::Recency;
 
     #[test]
     fn filters_go_as_keenable_names_them() {
@@ -105,14 +108,16 @@ mod tests {
             query: "rust async".into(),
             allowed: vec!["docs.rs".into()],
             blocked: vec!["pinterest.com".into()],
-            recency: Some(Recency::Week),
+            since: NaiveDate::from_ymd_opt(2026, 12, 16),
             ..SearchRequest::default()
         };
         let b = body(&request);
         assert_eq!(b["query"], "rust async");
         assert_eq!(b["site"], "docs.rs");
         assert_eq!(b["exclude_domains"], json!(["pinterest.com"]));
-        assert_eq!(b["published_after"], "7d");
+        assert_eq!(b["published_after"], "2026-12-16");
+        assert_eq!(b["disable_cards"], true);
+        assert_eq!(b["snippet_max_length"], SNIPPET_MAX_LENGTH);
     }
 
     #[test]
