@@ -41,8 +41,8 @@ const (
 
 // newAPI is pion set up the same way on both ends: H.264 only, lost packets
 // asked for again, and on the sending side a bandwidth estimate (estimate
-// receives it once the connection has a stream).
-func newAPI(estimate func(cc.BandwidthEstimator), network transport.Net, observed func(ice.Candidate, ice.Candidate)) (*webrtc.API, error) {
+// receives it once the connection has a stream); or the flow (flow.go).
+func newAPI(estimate func(cc.BandwidthEstimator), network transport.Net, observed func(ice.Candidate, ice.Candidate), takes ways) (*webrtc.API, error) {
 	m := &webrtc.MediaEngine{}
 	if err := m.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: h264, PayloadType: 102}, webrtc.RTPCodecTypeVideo); err != nil {
 		return nil, err
@@ -66,10 +66,20 @@ func newAPI(estimate func(cc.BandwidthEstimator), network transport.Net, observe
 			return nil, err
 		}
 	}
-	if err := webrtc.RegisterDefaultInterceptors(m, i); err != nil {
-		return nil, err
+	// The flow finds what was lost, and what the network carries, by itself.
+	if takes != flowOnly {
+		if err := webrtc.RegisterDefaultInterceptors(m, i); err != nil {
+			return nil, err
+		}
 	}
 	var s webrtc.SettingEngine
+	if takes != videoOnly {
+		if err := m.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: flowCodec, PayloadType: 103}, webrtc.RTPCodecTypeAudio); err != nil {
+			return nil, err
+		}
+		// Where packets overtake each other, more than the usual 64 may.
+		s.SetSRTPReplayProtectionWindow(1024)
+	}
 	if observed != nil {
 		s.SetICEBindingRequestHandler(func(_ *stun.Message, local, remote ice.Candidate, _ *ice.CandidatePair) bool {
 			observed(local, remote)
