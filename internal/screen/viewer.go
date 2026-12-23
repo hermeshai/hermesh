@@ -96,6 +96,7 @@ type Viewer struct {
 	pc      *webrtc.PeerConnection
 	input   *webrtc.DataChannel
 	pointer *webrtc.DataChannel
+	newest  *webrtc.DataChannel // nil without Message
 	session string
 	started time.Time
 
@@ -118,6 +119,9 @@ type Viewer struct {
 	inputs       [][]byte   // the latest
 	order, moves uint32
 	events       inOrder
+	scrolled     *screenv1.Scrolled // how far in all
+	latest       [2][]byte          // the last move and scrolling, while they wait for room
+	tells        bool               // they are tried again shortly
 	// offers counts the offers sent: what was found for an earlier one is
 	// not used once another went.
 	offers int
@@ -201,6 +205,11 @@ func Dial(ctx context.Context, cfg ViewerConfig) (*Viewer, error) {
 	unordered, none := false, uint16(0)
 	if v.pointer, err = pc.CreateDataChannel(pointerChannel, &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &none}); err != nil {
 		return fail(err)
+	}
+	if cfg.Message != nil {
+		if v.newest, err = pc.CreateDataChannel(latestChannel, &webrtc.DataChannelInit{Ordered: &unordered}); err != nil {
+			return fail(err)
+		}
 	}
 	v.input.OnOpen(func() {
 		v.mu.Lock()

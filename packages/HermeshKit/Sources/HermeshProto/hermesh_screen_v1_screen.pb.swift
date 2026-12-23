@@ -385,8 +385,20 @@ public nonisolated struct Hermesh_Screen_V1_Input: Sendable {
   public var number: UInt32 = 0
 
   /// Counts what goes by a data channel, from 1 on each, when the session may
-  /// have two routes: what came already by the other is passed over.
+  /// have two routes: what came already by the other is passed over. With
+  /// scrolled alone, the order of the input before it.
   public var order: UInt32 = 0
+
+  /// How far was scrolled before this, instead of wheel (with
+  /// ConnectResponse.flow).
+  public var scrolled: Hermesh_Screen_V1_Scrolled {
+    get {_scrolled ?? Hermesh_Screen_V1_Scrolled()}
+    set {_scrolled = newValue}
+  }
+  /// Returns true if `scrolled` has been explicitly set.
+  public var hasScrolled: Bool {self._scrolled != nil}
+  /// Clears the value of `scrolled`. Subsequent reads from it will return its default value.
+  public mutating func clearScrolled() {self._scrolled = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -401,6 +413,34 @@ public nonisolated struct Hermesh_Screen_V1_Input: Sendable {
     case view(Hermesh_Screen_V1_View)
 
   }
+
+  public init() {}
+
+  fileprivate var _scrolled: Hermesh_Screen_V1_Scrolled? = nil
+}
+
+/// How far the viewer scrolled in all, since the session began: the machine
+/// scrolls by what is new of it. Each says what the ones before it did, so
+/// that none waits for one that was lost.
+public nonisolated struct Hermesh_Screen_V1_Scrolled: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Where the pointer was.
+  public var x: Double = 0
+
+  public var y: Double = 0
+
+  /// As a wheel's, added up.
+  public var dx: Double = 0
+
+  public var dy: Double = 0
+
+  /// Counts the steps: what comes after a later one is passed over.
+  public var step: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
@@ -856,7 +896,7 @@ nonisolated extension Hermesh_Screen_V1_CandidatesResponse: SwiftProtobuf.Messag
 
 nonisolated extension Hermesh_Screen_V1_Input: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Input"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}move\0\u{1}button\0\u{1}wheel\0\u{1}key\0\u{1}text\0\u{3}show_pointer\0\u{1}clipboard\0\u{1}view\0\u{1}number\0\u{1}order\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}move\0\u{1}button\0\u{1}wheel\0\u{1}key\0\u{1}text\0\u{3}show_pointer\0\u{1}clipboard\0\u{1}view\0\u{1}number\0\u{1}order\0\u{1}scrolled\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -970,6 +1010,7 @@ nonisolated extension Hermesh_Screen_V1_Input: SwiftProtobuf.Message, SwiftProto
       }()
       case 9: try { try decoder.decodeSingularUInt32Field(value: &self.number) }()
       case 10: try { try decoder.decodeSingularUInt32Field(value: &self.order) }()
+      case 11: try { try decoder.decodeSingularMessageField(value: &self._scrolled) }()
       default: break
       }
     }
@@ -1021,6 +1062,9 @@ nonisolated extension Hermesh_Screen_V1_Input: SwiftProtobuf.Message, SwiftProto
     if self.order != 0 {
       try visitor.visitSingularUInt32Field(value: self.order, fieldNumber: 10)
     }
+    try { if let v = self._scrolled {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -1028,6 +1072,57 @@ nonisolated extension Hermesh_Screen_V1_Input: SwiftProtobuf.Message, SwiftProto
     if lhs.event != rhs.event {return false}
     if lhs.number != rhs.number {return false}
     if lhs.order != rhs.order {return false}
+    if lhs._scrolled != rhs._scrolled {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Hermesh_Screen_V1_Scrolled: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Scrolled"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}x\0\u{1}y\0\u{1}dx\0\u{1}dy\0\u{1}step\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularDoubleField(value: &self.x) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.y) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.dx) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self.dy) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.step) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.x.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.x, fieldNumber: 1)
+    }
+    if self.y.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.y, fieldNumber: 2)
+    }
+    if self.dx.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.dx, fieldNumber: 3)
+    }
+    if self.dy.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.dy, fieldNumber: 4)
+    }
+    if self.step != 0 {
+      try visitor.visitSingularUInt32Field(value: self.step, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Hermesh_Screen_V1_Scrolled, rhs: Hermesh_Screen_V1_Scrolled) -> Bool {
+    if lhs.x != rhs.x {return false}
+    if lhs.y != rhs.y {return false}
+    if lhs.dx != rhs.dx {return false}
+    if lhs.dy != rhs.dy {return false}
+    if lhs.step != rhs.step {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

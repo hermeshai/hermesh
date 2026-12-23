@@ -7,6 +7,7 @@ bench/weaknet/build.sh /tmp/weaknet                                  # a Mac wit
 export WEAKNET_BIN=/tmp/weaknet WEAKNET_OUT=/tmp/weaknet-runs; mkdir -p $WEAKNET_OUT
 go test -count=1 -v -run TestCandidates ./bench/weaknet              # about 2 minutes
 go test -count=1 -v -timeout 60m -run TestProduct ./bench/weaknet    # real time: about 4 minutes on a quiet Mac
+go test -count=1 -v -run TestInput ./bench/weaknet                   # real time: about 3 minutes
 python3 bench/weaknet/table.py $WEAKNET_BIN $WEAKNET_OUT /tmp/weaknet-pictures
 ```
 
@@ -14,7 +15,7 @@ python3 bench/weaknet/table.py $WEAKNET_BIN $WEAKNET_OUT /tmp/weaknet-pictures
 
 `compare.py` puts folders of runs side by side. Give every experiment a new folder, or old runs are taken for new ones. Run no more than some 30 at once (each `go test` has five): the Mac's encoder is shared, and one that has to wait for it seems slow to open.
 
-`tuning.patch` has the switches of the second round (`docs/screen-weaknet-plan.md`): apply it in a scratch worktree, build, and set `K_LOSSY=10 K_HY=1.25 K_BUDGET=.6 K_KEEP=4 K_GUESS=300000 K_WARM=1`, or one at a time. It is for comparing, not for the product.
+`tuning.patch` has the switches of the second round (`docs/screen-weaknet-plan.md`), which the product has by now without them: apply it in a scratch worktree of `69a0284a`, the commit it came with, build, and set `K_LOSSY=10 K_HY=1.25 K_BUDGET=.6 K_KEEP=4 K_GUESS=300000 K_WARM=1`, or one at a time. It is for comparing, not for the product.
 
 ## What is sent
 
@@ -50,6 +51,10 @@ The new transport (`internal/screen/flow`) sends at the rate the path is measure
 
 It can use two paths at once, as a phone has Wi-Fi and mobile. `link_test.go`'s `twoPaths` are five such pairs, run only when `WEAKNET_NETWORKS` names them: `trains`, `corner`, `edges`, `oceans`, `leaving`, each with `-1` or `-2` (one alone), or `-two` (both, as the product uses them).
 
+`moving-3M` is a phone on the move: what it carries changes every 3 seconds, between 5 Mbps and 150 kbps.
+
+`TestInput` is the other way: how long keys and the steps of a swipe take to the computer while the picture comes, with `now` and `flow`.
+
 `home-200M`, also only when named, is for seeing that nothing is lost on a good network: compare the times and updates a second while scrolling of `now` and `flow`.
 
 Four programs measure one thing each, and are built by hand (their first lines say how they are called): `lab/typing.swift`, whether the product's own code (`Caret.swift`, `ScreenTyping.swift`) draws typed letters where TextEdit and Terminal put them, in windows it opens itself; `lab/echo.swift`, how exactly a viewer could draw typed letters by itself; `lab/move.swift`, what telling it that something moved saves (few bytes in the end, and while real apps scroll the phone's picture was less like the computer's with it: the product does not); `lab/text.swift`, what an app's words can be taken from, and how fast.
@@ -60,6 +65,7 @@ Four programs measure one thing each, and are built by hand (their first lines s
 
 - `now` and `fixed` run in real time, and only on a quiet machine. The others run on the test's own clock (`testing/synctest`), with a charge for encoding and decoding measured on one Mac, not on a phone. Between runs of the same seed they differ by a few milliseconds and bytes.
 - The links are models (`link_test.go`): a rate, a delay, jitter, loss, a queue, and for `train-800k` standstills. Not a real mobile network. One standstill covers the whole time `desk`'s menu is open: no scheme can show it.
+- Where there is jitter (`jitter-5M`, `ocean-1M`), each packet has its own: they overtake each other all the time, as they rarely do on a real network. `burst` counts packets and not time: a few small ones more, and it is over.
 - The pages are few of each kind, and in the recordings nothing plays or moves by itself.
 - `av1`'s sender takes the first step of a window's drag for a new page, and sends far more than it needs: its times there say little about AV1.
 - `…-ahead` is given the right window. For `realweb` it is the most that could be had: a tab that was never shown cannot be captured. The two paths fail apart from each other; a phone's may fail together.

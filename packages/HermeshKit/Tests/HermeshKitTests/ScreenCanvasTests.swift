@@ -1,3 +1,4 @@
+import CoreVideo
 import Foundation
 import Testing
 @testable import HermeshKit
@@ -13,6 +14,12 @@ import Testing
             #expect(c.take(message(k, [UInt8](repeating: 255, count: n))) != .changed)
         } }
         #expect(c.shown == nil)
+    }
+
+    @Test func wakesWithARealPicture() {
+        let c = ScreenCanvas()
+        #expect(c.take(ScreenCanvas.smallest) == .changed)
+        #expect(c.shown.map(CVPixelBufferGetWidth) == 640)
     }
 
     /// Each place is in one part, the same as the machine's (Parts.swift).

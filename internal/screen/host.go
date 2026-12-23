@@ -368,7 +368,13 @@ type hostSession struct {
 	checks   [3]uint64 // authenticated direct, public direct, relay requests
 	checkLog map[string]bool
 
-	inputs, moves inOrder
+	// What the viewer did (routes.go).
+	moves    inOrder
+	tmu      sync.Mutex         // an input at a time
+	taken    uint32             // the order of the latest input
+	scrolled *screenv1.Scrolled // how far the machine was
+	ahead    *screenv1.Scrolled // how far it is to be, after the input follows, which may not have come yet
+	follows  uint32
 }
 
 func (h *Host) open(ctx context.Context, req *screenv1.ConnectRequest) (*hostSession, error) {
@@ -418,9 +424,9 @@ func (h *Host) open(ctx context.Context, req *screenv1.ConnectRequest) (*hostSes
 				s.mu.Unlock()
 				s.sayAgain()
 			})
-			dc.OnMessage(func(m webrtc.DataChannelMessage) { s.onInput(m.Data, false) })
-		case pointerChannel:
 			dc.OnMessage(func(m webrtc.DataChannelMessage) { s.onInput(m.Data, true) })
+		case pointerChannel, latestChannel:
+			dc.OnMessage(func(m webrtc.DataChannelMessage) { s.onInput(m.Data, false) })
 		}
 	})
 	// What the session goes through, as it changes: for telling why one is
@@ -781,19 +787,19 @@ func (s *hostSession) readRTCP(sender *webrtc.RTPSender) {
 
 var helperJSON = protojson.MarshalOptions{UseProtoNames: true}
 
-// onInput passes the viewer's input to the helper. A move comes by a channel of its own, unordered.
-func (s *hostSession) onInput(b []byte, move bool) {
+// onInput passes the viewer's input to the helper. ordered: it came by the channel that keeps its order.
+func (s *hostSession) onInput(b []byte, ordered bool) {
 	var in screenv1.Input
-	if proto.Unmarshal(b, &in) != nil || in.Event == nil {
+	if proto.Unmarshal(b, &in) != nil {
 		return
 	}
-	from := &s.inputs
-	if move {
-		from = &s.moves
+	if in.GetMove() == nil {
+		s.take(&in, ordered)
+		return
 	}
 	n := in.Order
 	in.Order = 0 // not the helper's
-	from.take(n, func() { s.pass(&in) })
+	s.moves.take(n, func() { s.pass(&in) })
 }
 
 func (s *hostSession) pass(in *screenv1.Input) {

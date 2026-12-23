@@ -54,6 +54,14 @@ public final class ScreenCanvas: @unchecked Sendable {
         return outcome
     }
 
+    /// The first decoder of a process takes a while to come up: it can while
+    /// the connection is made. Any thread, which it holds up.
+    public static func wakeDecoder() { _ = ScreenCanvas().take(smallest) }
+
+    /// A grey screen of 640 × 480, as the machine's encoder makes it.
+    static let smallest = Data("p".utf8) + Data(count: 8) + [0, 0xFF, 0xFF, 0xFF] +
+        Data(base64Encoded: "AAAAASdkAB6sVlAoD2QAAAABKO48sAAAAAEluCAf3gjjxv+C04KYnmZODsUFH0+TaK/sfnGJvN2DegAAAwAAAwAEG4Ze5tb6taLiAAADAJqAhILGGGEVDrDUDvFBHUKYQAgAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAcU")!
+
     /// Lets go of the decoder, which does not outlive the app being away.
     public func forget() {
         lost = true

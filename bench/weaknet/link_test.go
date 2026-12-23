@@ -21,6 +21,8 @@ type network struct {
 	stall      time.Duration // … for this long, this often (a train, a lift)
 	jitter     time.Duration // more delay, another for each packet, this much on average: they overtake each other
 	burst      float64       // packets lost in a row, on average; 0 for each on its own
+	shares     []float64     // it carries these parts of down and up in turn …
+	turn       time.Duration // … each for this long
 
 	stallFrom time.Duration // how far into its first interval it starts
 	gone      time.Duration // nothing gets through from then on: out of reach of the Wi-Fi
@@ -38,6 +40,8 @@ var networks = []network{
 	{name: "jitter-5M", down: 5e6, up: 2e6, delay: 120 * time.Millisecond, jitter: 40 * time.Millisecond, loss: .01, burst: 4, queue: 512 << 10},
 	{name: "ocean-1M", down: 1e6, up: 500e3, delay: 150 * time.Millisecond, jitter: 60 * time.Millisecond, loss: .03, burst: 4, queue: 256 << 10},
 	{name: "good-10M", down: 10e6, up: 5e6, delay: 20 * time.Millisecond, queue: 512 << 10},
+	// On the move: the same path carries 3 Mbps, 300 kbps, 1.2 Mbps, 5 Mbps and 150 kbps.
+	{name: "moving-3M", down: 3e6, up: 1e6, delay: 50 * time.Millisecond, loss: .01, queue: 256 << 10, shares: []float64{1, .1, .4, 1.7, .05}, turn: 3 * time.Second},
 }
 
 func init() {
@@ -84,6 +88,8 @@ type link struct {
 	mu    sync.Mutex
 	rnd   *rand.Rand
 	free  time.Time
+	first int // of n.shares
+	waits int // bytes that have not left yet, where the rate changes
 	bytes int // carried, with the headers under the payload
 	lost  int
 	bad   bool // in a run of losses
@@ -96,7 +102,7 @@ type parcel struct {
 }
 
 func newLink(n network, bps float64, seed int64) *link {
-	l := &link{bps: bps, n: n, started: time.Now(), rnd: rand.New(rand.NewSource(seed)), ch: make(chan parcel, 1<<16)}
+	l := &link{bps: bps, n: n, started: time.Now(), rnd: rand.New(rand.NewSource(seed)), first: int(seed % 5), ch: make(chan parcel, 1<<16)}
 	go func() {
 		for p := range l.ch {
 			time.Sleep(time.Until(p.at))
@@ -114,12 +120,20 @@ func (l *link) send(size int, f func()) {
 	if l.free.Before(now) {
 		l.free = now
 	}
-	if l.free.Sub(now).Seconds()*l.bps/8 > float64(l.n.queue) || l.unlucky() || l.n.gone > 0 && now.Sub(l.started) > l.n.gone {
+	bps, waits := l.bps, l.free.Sub(now).Seconds()*l.bps/8
+	if l.n.turn > 0 {
+		bps, waits = bps*l.n.shares[(l.first+int(l.free.Sub(l.started)/l.n.turn))%len(l.n.shares)], float64(l.waits)
+	}
+	if waits > float64(l.n.queue) || l.unlucky() || l.n.gone > 0 && now.Sub(l.started) > l.n.gone {
 		l.lost++
 		return
 	}
 	l.bytes += size
-	l.free = l.free.Add(time.Duration(float64(size) * 8 / l.bps * float64(time.Second)))
+	l.free = l.free.Add(time.Duration(float64(size) * 8 / bps * float64(time.Second)))
+	if l.n.turn > 0 {
+		l.waits += size
+		time.AfterFunc(l.free.Sub(now), func() { l.mu.Lock(); defer l.mu.Unlock(); l.waits -= size })
+	}
 	if l.n.stallEvery > 0 {
 		if in := (l.free.Sub(l.started) + l.n.stallFrom) % l.n.stallEvery; in > l.n.stallEvery-l.n.stall {
 			l.free = l.free.Add(l.n.stallEvery - in)

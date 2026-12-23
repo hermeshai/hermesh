@@ -84,6 +84,7 @@ Thread.detachNewThread {
             let v = try! JSONDecoder().decode(ViewMessage.self, from: p)
             (encoder as? Pull)?.look(at: CGRect(x: v.x, y: v.y, width: v.width, height: v.height))
         #endif
+        case .input: out.log("input " + String(decoding: p, as: UTF8.self))
         default: break
         }
     }

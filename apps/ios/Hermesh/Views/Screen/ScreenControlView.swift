@@ -292,8 +292,9 @@ final class ScreenSession: Identifiable {
                 }
             }
         }
-        c.start(port: endpoint.port, token: endpoint.token, machineID: machineID, name: UIDevice.current.name, pointer: mode == .direct,
-                flow: UserDefaults.standard.bool(forKey: ScreenSession.slowNetworks))
+        let flow = UserDefaults.standard.bool(forKey: ScreenSession.slowNetworks)
+        if flow { DispatchQueue.global(qos: .userInitiated).async { ScreenCanvas.wakeDecoder() } }
+        c.start(port: endpoint.port, token: endpoint.token, machineID: machineID, name: UIDevice.current.name, pointer: mode == .direct, flow: flow)
     }
 
     /// Ends the session; reconnect opens it again.

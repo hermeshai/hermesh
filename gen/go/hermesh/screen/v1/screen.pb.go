@@ -569,8 +569,12 @@ type Input struct {
 	// ConnectResponse.flow).
 	Number uint32 `protobuf:"varint,9,opt,name=number,proto3" json:"number,omitempty"`
 	// Counts what goes by a data channel, from 1 on each, when the session may
-	// have two routes: what came already by the other is passed over.
-	Order         uint32 `protobuf:"varint,10,opt,name=order,proto3" json:"order,omitempty"`
+	// have two routes: what came already by the other is passed over. With
+	// scrolled alone, the order of the input before it.
+	Order uint32 `protobuf:"varint,10,opt,name=order,proto3" json:"order,omitempty"`
+	// How far was scrolled before this, instead of wheel (with
+	// ConnectResponse.flow).
+	Scrolled      *Scrolled `protobuf:"bytes,11,opt,name=scrolled,proto3" json:"scrolled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -698,6 +702,13 @@ func (x *Input) GetOrder() uint32 {
 	return 0
 }
 
+func (x *Input) GetScrolled() *Scrolled {
+	if x != nil {
+		return x.Scrolled
+	}
+	return nil
+}
+
 type isInput_Event interface {
 	isInput_Event()
 }
@@ -750,6 +761,88 @@ func (*Input_Clipboard) isInput_Event() {}
 
 func (*Input_View) isInput_Event() {}
 
+// How far the viewer scrolled in all, since the session began: the machine
+// scrolls by what is new of it. Each says what the ones before it did, so
+// that none waits for one that was lost.
+type Scrolled struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where the pointer was.
+	X float64 `protobuf:"fixed64,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y float64 `protobuf:"fixed64,2,opt,name=y,proto3" json:"y,omitempty"`
+	// As a wheel's, added up.
+	Dx float64 `protobuf:"fixed64,3,opt,name=dx,proto3" json:"dx,omitempty"`
+	Dy float64 `protobuf:"fixed64,4,opt,name=dy,proto3" json:"dy,omitempty"`
+	// Counts the steps: what comes after a later one is passed over.
+	Step          uint32 `protobuf:"varint,5,opt,name=step,proto3" json:"step,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Scrolled) Reset() {
+	*x = Scrolled{}
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Scrolled) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Scrolled) ProtoMessage() {}
+
+func (x *Scrolled) ProtoReflect() protoreflect.Message {
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Scrolled.ProtoReflect.Descriptor instead.
+func (*Scrolled) Descriptor() ([]byte, []int) {
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Scrolled) GetX() float64 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *Scrolled) GetY() float64 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *Scrolled) GetDx() float64 {
+	if x != nil {
+		return x.Dx
+	}
+	return 0
+}
+
+func (x *Scrolled) GetDy() float64 {
+	if x != nil {
+		return x.Dy
+	}
+	return 0
+}
+
+func (x *Scrolled) GetStep() uint32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
 // The part of the display the viewer is zoomed in on: sent first, with
 // ConnectResponse.flow.
 type View struct {
@@ -764,7 +857,7 @@ type View struct {
 
 func (x *View) Reset() {
 	*x = View{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[5]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -776,7 +869,7 @@ func (x *View) String() string {
 func (*View) ProtoMessage() {}
 
 func (x *View) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[5]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -789,7 +882,7 @@ func (x *View) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use View.ProtoReflect.Descriptor instead.
 func (*View) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{5}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *View) GetX() float64 {
@@ -831,7 +924,7 @@ type Move struct {
 
 func (x *Move) Reset() {
 	*x = Move{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[6]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -843,7 +936,7 @@ func (x *Move) String() string {
 func (*Move) ProtoMessage() {}
 
 func (x *Move) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[6]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -856,7 +949,7 @@ func (x *Move) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Move.ProtoReflect.Descriptor instead.
 func (*Move) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{6}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Move) GetX() float64 {
@@ -888,7 +981,7 @@ type Button struct {
 
 func (x *Button) Reset() {
 	*x = Button{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[7]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -900,7 +993,7 @@ func (x *Button) String() string {
 func (*Button) ProtoMessage() {}
 
 func (x *Button) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[7]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -913,7 +1006,7 @@ func (x *Button) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Button.ProtoReflect.Descriptor instead.
 func (*Button) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{7}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Button) GetX() float64 {
@@ -964,7 +1057,7 @@ type Wheel struct {
 
 func (x *Wheel) Reset() {
 	*x = Wheel{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[8]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -976,7 +1069,7 @@ func (x *Wheel) String() string {
 func (*Wheel) ProtoMessage() {}
 
 func (x *Wheel) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[8]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -989,7 +1082,7 @@ func (x *Wheel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Wheel.ProtoReflect.Descriptor instead.
 func (*Wheel) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{8}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Wheel) GetX() float64 {
@@ -1037,7 +1130,7 @@ type Key struct {
 
 func (x *Key) Reset() {
 	*x = Key{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[9]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1049,7 +1142,7 @@ func (x *Key) String() string {
 func (*Key) ProtoMessage() {}
 
 func (x *Key) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[9]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1062,7 +1155,7 @@ func (x *Key) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Key.ProtoReflect.Descriptor instead.
 func (*Key) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{9}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Key) GetKey() NamedKey {
@@ -1121,7 +1214,7 @@ type Text struct {
 
 func (x *Text) Reset() {
 	*x = Text{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[10]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1133,7 +1226,7 @@ func (x *Text) String() string {
 func (*Text) ProtoMessage() {}
 
 func (x *Text) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[10]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1146,7 +1239,7 @@ func (x *Text) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Text.ProtoReflect.Descriptor instead.
 func (*Text) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{10}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Text) GetText() string {
@@ -1177,7 +1270,7 @@ type Clipboard struct {
 
 func (x *Clipboard) Reset() {
 	*x = Clipboard{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[11]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1189,7 +1282,7 @@ func (x *Clipboard) String() string {
 func (*Clipboard) ProtoMessage() {}
 
 func (x *Clipboard) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[11]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1202,7 +1295,7 @@ func (x *Clipboard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Clipboard.ProtoReflect.Descriptor instead.
 func (*Clipboard) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{11}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Clipboard) GetText() string {
@@ -1229,7 +1322,7 @@ type ShowPointer struct {
 
 func (x *ShowPointer) Reset() {
 	*x = ShowPointer{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[12]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1241,7 +1334,7 @@ func (x *ShowPointer) String() string {
 func (*ShowPointer) ProtoMessage() {}
 
 func (x *ShowPointer) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[12]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1254,7 +1347,7 @@ func (x *ShowPointer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowPointer.ProtoReflect.Descriptor instead.
 func (*ShowPointer) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{12}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ShowPointer) GetShown() bool {
@@ -1281,7 +1374,7 @@ type ScreenEvent struct {
 
 func (x *ScreenEvent) Reset() {
 	*x = ScreenEvent{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[13]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1293,7 +1386,7 @@ func (x *ScreenEvent) String() string {
 func (*ScreenEvent) ProtoMessage() {}
 
 func (x *ScreenEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[13]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1306,7 +1399,7 @@ func (x *ScreenEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScreenEvent.ProtoReflect.Descriptor instead.
 func (*ScreenEvent) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{13}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ScreenEvent) GetEvent() isScreenEvent_Event {
@@ -1383,7 +1476,7 @@ type Format struct {
 
 func (x *Format) Reset() {
 	*x = Format{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[14]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1395,7 +1488,7 @@ func (x *Format) String() string {
 func (*Format) ProtoMessage() {}
 
 func (x *Format) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[14]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1408,7 +1501,7 @@ func (x *Format) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Format.ProtoReflect.Descriptor instead.
 func (*Format) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{14}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Format) GetWidth() uint32 {
@@ -1441,7 +1534,7 @@ type State struct {
 
 func (x *State) Reset() {
 	*x = State{}
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[15]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1453,7 +1546,7 @@ func (x *State) String() string {
 func (*State) ProtoMessage() {}
 
 func (x *State) ProtoReflect() protoreflect.Message {
-	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[15]
+	mi := &file_hermesh_screen_v1_screen_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1466,7 +1559,7 @@ func (x *State) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use State.ProtoReflect.Descriptor instead.
 func (*State) Descriptor() ([]byte, []int) {
-	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{15}
+	return file_hermesh_screen_v1_screen_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *State) GetError() string {
@@ -1525,7 +1618,7 @@ const file_hermesh_screen_v1_screen_proto_rawDesc = "" +
 	"candidates\x18\x01 \x03(\tR\n" +
 	"candidates\x12\x1a\n" +
 	"\bcomplete\x18\x02 \x01(\bR\bcomplete\x12\x14\n" +
-	"\x05again\x18\x03 \x01(\bR\x05again\"\xe1\x03\n" +
+	"\x05again\x18\x03 \x01(\bR\x05again\"\x9a\x04\n" +
 	"\x05Input\x12-\n" +
 	"\x04move\x18\x01 \x01(\v2\x17.hermesh.screen.v1.MoveH\x00R\x04move\x123\n" +
 	"\x06button\x18\x02 \x01(\v2\x19.hermesh.screen.v1.ButtonH\x00R\x06button\x120\n" +
@@ -1537,8 +1630,15 @@ const file_hermesh_screen_v1_screen_proto_rawDesc = "" +
 	"\x04view\x18\b \x01(\v2\x17.hermesh.screen.v1.ViewH\x00R\x04view\x12\x16\n" +
 	"\x06number\x18\t \x01(\rR\x06number\x12\x14\n" +
 	"\x05order\x18\n" +
-	" \x01(\rR\x05orderB\a\n" +
-	"\x05event\"P\n" +
+	" \x01(\rR\x05order\x127\n" +
+	"\bscrolled\x18\v \x01(\v2\x1b.hermesh.screen.v1.ScrolledR\bscrolledB\a\n" +
+	"\x05event\"Z\n" +
+	"\bScrolled\x12\f\n" +
+	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
+	"\x01y\x18\x02 \x01(\x01R\x01y\x12\x0e\n" +
+	"\x02dx\x18\x03 \x01(\x01R\x02dx\x12\x0e\n" +
+	"\x02dy\x18\x04 \x01(\x01R\x02dy\x12\x12\n" +
+	"\x04step\x18\x05 \x01(\rR\x04step\"P\n" +
 	"\x04View\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x01R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x01R\x01y\x12\x14\n" +
@@ -1631,7 +1731,7 @@ func file_hermesh_screen_v1_screen_proto_rawDescGZIP() []byte {
 }
 
 var file_hermesh_screen_v1_screen_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_hermesh_screen_v1_screen_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_hermesh_screen_v1_screen_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_hermesh_screen_v1_screen_proto_goTypes = []any{
 	(MouseButton)(0),           // 0: hermesh.screen.v1.MouseButton
 	(NamedKey)(0),              // 1: hermesh.screen.v1.NamedKey
@@ -1641,43 +1741,45 @@ var file_hermesh_screen_v1_screen_proto_goTypes = []any{
 	(*CandidatesRequest)(nil),  // 5: hermesh.screen.v1.CandidatesRequest
 	(*CandidatesResponse)(nil), // 6: hermesh.screen.v1.CandidatesResponse
 	(*Input)(nil),              // 7: hermesh.screen.v1.Input
-	(*View)(nil),               // 8: hermesh.screen.v1.View
-	(*Move)(nil),               // 9: hermesh.screen.v1.Move
-	(*Button)(nil),             // 10: hermesh.screen.v1.Button
-	(*Wheel)(nil),              // 11: hermesh.screen.v1.Wheel
-	(*Key)(nil),                // 12: hermesh.screen.v1.Key
-	(*Text)(nil),               // 13: hermesh.screen.v1.Text
-	(*Clipboard)(nil),          // 14: hermesh.screen.v1.Clipboard
-	(*ShowPointer)(nil),        // 15: hermesh.screen.v1.ShowPointer
-	(*ScreenEvent)(nil),        // 16: hermesh.screen.v1.ScreenEvent
-	(*Format)(nil),             // 17: hermesh.screen.v1.Format
-	(*State)(nil),              // 18: hermesh.screen.v1.State
+	(*Scrolled)(nil),           // 8: hermesh.screen.v1.Scrolled
+	(*View)(nil),               // 9: hermesh.screen.v1.View
+	(*Move)(nil),               // 10: hermesh.screen.v1.Move
+	(*Button)(nil),             // 11: hermesh.screen.v1.Button
+	(*Wheel)(nil),              // 12: hermesh.screen.v1.Wheel
+	(*Key)(nil),                // 13: hermesh.screen.v1.Key
+	(*Text)(nil),               // 14: hermesh.screen.v1.Text
+	(*Clipboard)(nil),          // 15: hermesh.screen.v1.Clipboard
+	(*ShowPointer)(nil),        // 16: hermesh.screen.v1.ShowPointer
+	(*ScreenEvent)(nil),        // 17: hermesh.screen.v1.ScreenEvent
+	(*Format)(nil),             // 18: hermesh.screen.v1.Format
+	(*State)(nil),              // 19: hermesh.screen.v1.State
 }
 var file_hermesh_screen_v1_screen_proto_depIdxs = []int32{
-	9,  // 0: hermesh.screen.v1.Input.move:type_name -> hermesh.screen.v1.Move
-	10, // 1: hermesh.screen.v1.Input.button:type_name -> hermesh.screen.v1.Button
-	11, // 2: hermesh.screen.v1.Input.wheel:type_name -> hermesh.screen.v1.Wheel
-	12, // 3: hermesh.screen.v1.Input.key:type_name -> hermesh.screen.v1.Key
-	13, // 4: hermesh.screen.v1.Input.text:type_name -> hermesh.screen.v1.Text
-	15, // 5: hermesh.screen.v1.Input.show_pointer:type_name -> hermesh.screen.v1.ShowPointer
-	14, // 6: hermesh.screen.v1.Input.clipboard:type_name -> hermesh.screen.v1.Clipboard
-	8,  // 7: hermesh.screen.v1.Input.view:type_name -> hermesh.screen.v1.View
-	0,  // 8: hermesh.screen.v1.Button.button:type_name -> hermesh.screen.v1.MouseButton
-	1,  // 9: hermesh.screen.v1.Key.key:type_name -> hermesh.screen.v1.NamedKey
-	2,  // 10: hermesh.screen.v1.Text.paste:type_name -> hermesh.screen.v1.Paste
-	2,  // 11: hermesh.screen.v1.Clipboard.paste:type_name -> hermesh.screen.v1.Paste
-	17, // 12: hermesh.screen.v1.ScreenEvent.format:type_name -> hermesh.screen.v1.Format
-	18, // 13: hermesh.screen.v1.ScreenEvent.state:type_name -> hermesh.screen.v1.State
-	14, // 14: hermesh.screen.v1.ScreenEvent.clipboard:type_name -> hermesh.screen.v1.Clipboard
-	3,  // 15: hermesh.screen.v1.ScreenService.Connect:input_type -> hermesh.screen.v1.ConnectRequest
-	5,  // 16: hermesh.screen.v1.ScreenService.Candidates:input_type -> hermesh.screen.v1.CandidatesRequest
-	4,  // 17: hermesh.screen.v1.ScreenService.Connect:output_type -> hermesh.screen.v1.ConnectResponse
-	6,  // 18: hermesh.screen.v1.ScreenService.Candidates:output_type -> hermesh.screen.v1.CandidatesResponse
-	17, // [17:19] is the sub-list for method output_type
-	15, // [15:17] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	10, // 0: hermesh.screen.v1.Input.move:type_name -> hermesh.screen.v1.Move
+	11, // 1: hermesh.screen.v1.Input.button:type_name -> hermesh.screen.v1.Button
+	12, // 2: hermesh.screen.v1.Input.wheel:type_name -> hermesh.screen.v1.Wheel
+	13, // 3: hermesh.screen.v1.Input.key:type_name -> hermesh.screen.v1.Key
+	14, // 4: hermesh.screen.v1.Input.text:type_name -> hermesh.screen.v1.Text
+	16, // 5: hermesh.screen.v1.Input.show_pointer:type_name -> hermesh.screen.v1.ShowPointer
+	15, // 6: hermesh.screen.v1.Input.clipboard:type_name -> hermesh.screen.v1.Clipboard
+	9,  // 7: hermesh.screen.v1.Input.view:type_name -> hermesh.screen.v1.View
+	8,  // 8: hermesh.screen.v1.Input.scrolled:type_name -> hermesh.screen.v1.Scrolled
+	0,  // 9: hermesh.screen.v1.Button.button:type_name -> hermesh.screen.v1.MouseButton
+	1,  // 10: hermesh.screen.v1.Key.key:type_name -> hermesh.screen.v1.NamedKey
+	2,  // 11: hermesh.screen.v1.Text.paste:type_name -> hermesh.screen.v1.Paste
+	2,  // 12: hermesh.screen.v1.Clipboard.paste:type_name -> hermesh.screen.v1.Paste
+	18, // 13: hermesh.screen.v1.ScreenEvent.format:type_name -> hermesh.screen.v1.Format
+	19, // 14: hermesh.screen.v1.ScreenEvent.state:type_name -> hermesh.screen.v1.State
+	15, // 15: hermesh.screen.v1.ScreenEvent.clipboard:type_name -> hermesh.screen.v1.Clipboard
+	3,  // 16: hermesh.screen.v1.ScreenService.Connect:input_type -> hermesh.screen.v1.ConnectRequest
+	5,  // 17: hermesh.screen.v1.ScreenService.Candidates:input_type -> hermesh.screen.v1.CandidatesRequest
+	4,  // 18: hermesh.screen.v1.ScreenService.Connect:output_type -> hermesh.screen.v1.ConnectResponse
+	6,  // 19: hermesh.screen.v1.ScreenService.Candidates:output_type -> hermesh.screen.v1.CandidatesResponse
+	18, // [18:20] is the sub-list for method output_type
+	16, // [16:18] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_hermesh_screen_v1_screen_proto_init() }
@@ -1695,7 +1797,7 @@ func file_hermesh_screen_v1_screen_proto_init() {
 		(*Input_Clipboard)(nil),
 		(*Input_View)(nil),
 	}
-	file_hermesh_screen_v1_screen_proto_msgTypes[13].OneofWrappers = []any{
+	file_hermesh_screen_v1_screen_proto_msgTypes[14].OneofWrappers = []any{
 		(*ScreenEvent_Format)(nil),
 		(*ScreenEvent_State)(nil),
 		(*ScreenEvent_Clipboard)(nil),
@@ -1706,7 +1808,7 @@ func file_hermesh_screen_v1_screen_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hermesh_screen_v1_screen_proto_rawDesc), len(file_hermesh_screen_v1_screen_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   16,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

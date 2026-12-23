@@ -45,7 +45,7 @@ func TestProduct(t *testing.T) {
 		}
 		down, up := newLink(n, n.down, seed), newLink(n, n.up, seed+1000)
 		r := &recorder{}
-		if err := product(bin, script, scheme, r, down, up); err != nil {
+		if err := product(bin, script, scheme, r, down, up, nil, nil); err != nil {
 			t.Error(err)
 		}
 		if after := load(); after > 40 {
@@ -68,8 +68,9 @@ var top = map[string]float64{"realshell": 400}
 
 var started = regexp.MustCompile(`t0 (\d+)`)
 
-// product runs a session as the product does, through a TURN server at the far end of the links.
-func product(bin, script, scheme string, r *recorder, down, up *link) error {
+// product runs a session as the product does, through a TURN server at the far end of the links. owner, if any, does something
+// meanwhile, and told gets what the helper is told of it.
+func product(bin, script, scheme string, r *recorder, down, up *link, owner func(*screen.Viewer), told func(string)) error {
 	os.Setenv("HERMESH_SCREEN_TRACE", os.DevNull) // frames say when their content was on screen
 	os.Setenv("HERMESH_SCREEN_RELAY_ONLY", "1")
 	os.Setenv("WEAKNET_PICTURES", filepath.Join(bin, "pictures"))
@@ -100,6 +101,9 @@ func product(bin, script, scheme string, r *recorder, down, up *link) error {
 		if m := started.FindStringSubmatch(s); m != nil {
 			once.Do(func() { r.t0, _ = strconv.ParseUint(m[1], 10, 64); close(began) })
 		}
+		if told != nil && strings.Contains(s, "msg=\"input ") {
+			told(s)
+		}
 		if strings.Contains(s, "msg=done") || strings.Contains(s, `"screen helper" msg=done`) {
 			end.Do(func() { close(done) })
 		}
@@ -128,6 +132,9 @@ func product(bin, script, scheme string, r *recorder, down, up *link) error {
 		for i := 0; v.Send(false, b) != nil && i < 100; i++ {
 			time.Sleep(20 * time.Millisecond)
 		}
+	}
+	if owner != nil {
+		go owner(v)
 	}
 	select {
 	case <-done:

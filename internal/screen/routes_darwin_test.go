@@ -2,6 +2,7 @@ package screen
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -161,4 +162,68 @@ func TestSecondRoute(t *testing.T) {
 		t.Errorf("%d beginnings, %d video frames, an older screen after a newer one: %v", begins, frames, back)
 	}
 	t.Logf("asked for a second route %d times, the picture stood for %v at most", asked.Load(), gap)
+}
+
+// Nothing gets through for a moment while the owner scrolls and types: all
+// of it arrives in the end, in the order it was done.
+func TestScrollsThroughAnOutage(t *testing.T) {
+	inputs := filepath.Join(t.TempDir(), "input.jsonl")
+	h := NewHost(HostConfig{Bin: helperBin(t), Args: []string{"--test-source", "--input-log", inputs}})
+	t.Cleanup(h.Stop)
+	n, err := newSystemNet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dead atomic.Bool
+	v, err := Dial(context.Background(), ViewerConfig{Connect: h.Connect, Candidates: h.Candidates, Message: func([]byte) {},
+		net: &deadNet{systemNet: n, dead: &dead}, other: func(string) string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(v.Close)
+	send := func(in *screenv1.Input) error {
+		b, _ := proto.Marshal(in)
+		return v.Send(false, b)
+	}
+	key := func(s string) *screenv1.Input {
+		return &screenv1.Input{Event: &screenv1.Input_Text{Text: &screenv1.Text{Text: s}}}
+	}
+	waitFor(t, "a connection", func() bool { return send(key("a")) == nil })
+	const steps, each = 60, 10.0
+	for i := range steps {
+		dead.Store(i >= 20 && i < 40)
+		if i == 30 {
+			if err := send(key("b")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := send(&screenv1.Input{Event: &screenv1.Input_Wheel{Wheel: &screenv1.Wheel{X: .5, Y: .5, Dy: each}}}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(16 * time.Millisecond)
+	}
+	var before, all float64
+	times := 0
+	waitFor(t, "all that was scrolled", func() bool {
+		b, _ := os.ReadFile(inputs)
+		before, all, times = 0, 0, 0
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, `"text":"b"`) {
+				before = all
+			}
+			if _, x, ok := strings.Cut(l, `"dy":`); ok {
+				var dy float64
+				fmt.Sscan(strings.TrimRight(x, "}"), &dy)
+				all += dy
+				times++
+			}
+		}
+		return all == steps*each
+	})
+	if before != 30*each {
+		t.Errorf("scrolled by %v before the key, want %v", before, 30*each)
+	}
+	if times > steps-10 {
+		t.Errorf("scrolled %d times: the steps that waited did not go in one", times)
+	}
 }

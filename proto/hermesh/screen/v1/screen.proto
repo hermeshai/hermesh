@@ -114,8 +114,26 @@ message Input {
   // ConnectResponse.flow).
   uint32 number = 9;
   // Counts what goes by a data channel, from 1 on each, when the session may
-  // have two routes: what came already by the other is passed over.
+  // have two routes: what came already by the other is passed over. With
+  // scrolled alone, the order of the input before it.
   uint32 order = 10;
+  // How far was scrolled before this, instead of wheel (with
+  // ConnectResponse.flow).
+  Scrolled scrolled = 11;
+}
+
+// How far the viewer scrolled in all, since the session began: the machine
+// scrolls by what is new of it. Each says what the ones before it did, so
+// that none waits for one that was lost.
+message Scrolled {
+  // Where the pointer was.
+  double x = 1;
+  double y = 2;
+  // As a wheel's, added up.
+  double dx = 3;
+  double dy = 4;
+  // Counts the steps: what comes after a later one is passed over.
+  uint32 step = 5;
 }
 
 // The part of the display the viewer is zoomed in on: sent first, with

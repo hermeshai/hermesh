@@ -77,7 +77,7 @@ func (r *Receiver) Arrive(i int, b []byte) {
 	}
 	p := r.paths[i]
 	pn, msg, at, n := binary.BigEndian.Uint32(b), binary.BigEndian.Uint32(b[4:]), binary.BigEndian.Uint16(b[8:]), binary.BigEndian.Uint16(b[10:])
-	first, gap := p.largest == 0, pn > p.largest+1
+	next := p.largest > 0 && pn == p.largest+1
 	if !p.mark(pn) {
 		return
 	}
@@ -88,7 +88,7 @@ func (r *Receiver) Arrive(i int, b []byte) {
 	if at < n && n <= maxFragments && msg >= r.expected && msg < r.expected+maxAhead {
 		r.keep(msg, at, n, b[header:])
 	}
-	if p.since >= 2 || first || gap || at == n-1 {
+	if p.since >= 2 || !next || at == n-1 {
 		p.since = 0
 		p.ack(p.arrived())
 	}

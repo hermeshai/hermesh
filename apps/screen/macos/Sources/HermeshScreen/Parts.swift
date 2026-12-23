@@ -44,8 +44,12 @@ final class Parts {
 
     private let parts: [(x: Int, y: Int, w: Int, h: Int)]
     private var order: (near: [Int], all: [Int])?
+    private let newCodec: (Int, Int) -> PartsCodec?
     private var codec: PartsCodec?
-    private var decoded: Planes // what the viewer's decoder holds
+    /// The encoder gave nothing, as when other programs keep it busy: next is worth asking again, though nothing changed.
+    private(set) var failed = false
+    private var decoded: Planes // what the viewer's decoder holds, once follow() was called
+    private var behind = false // it was not, since the last picture
     private var held: [Planes?] // the screen each part of what the viewer shows is from
     private var stream: [Planes?] // and each part of what its decoder holds: not the same once a kept page is shown again
     private var level: [Int]
@@ -58,10 +62,11 @@ final class Parts {
     private var bigAt: UInt64 = 0, big = false
     private var moving = false
     private var words: Data?
+    private var perPart = 0.0 // the bytes each part took in the last message of several
     private var opening = true // nothing but the first screen was sent
 
-    init(width: Int, height: Int) {
-        self.width = width; self.height = height
+    init(width: Int, height: Int, codec: @escaping (Int, Int) -> PartsCodec? = PartsCodec.init) {
+        self.width = width; self.height = height; newCodec = codec
         parts = Parts.grid(width, height)
         decoded = Planes(width, height)
         held = parts.map { _ in nil }; stream = held; level = parts.map { _ in Parts.none }
@@ -69,8 +74,16 @@ final class Parts {
 
     /// The viewer lost what it had: from the beginning.
     func reset() {
-        codec = nil; kept = []; cur = nil; saved = false; words = nil; opening = true
+        codec = nil; behind = false; kept = []; cur = nil; saved = false; words = nil; opening = true
         held = parts.map { _ in nil }; stream = held; level = parts.map { _ in Parts.none }
+    }
+
+    /// Finds what the viewer's decoder makes of the last picture, which the next is made from. A message
+    /// need not wait for it: called once that is sent, or by next.
+    func follow() {
+        guard behind else { return }
+        behind = false
+        if let now = codec?.decode() { decoded = now } else { reset() }
     }
 
     /// Words of the screen as it was at a time, for the viewer to show meanwhile.
@@ -85,6 +98,8 @@ final class Parts {
     /// The next message for a network of bps, or nil when the viewer has all
     /// there is. screen is the latest picture, at when it was captured.
     func next(_ screen: Planes, at: UInt64, now: UInt64, bps: Double) -> Data? {
+        follow()
+        failed = false
         if order == nil {
             let v = CGRect(x: view.minX * Double(width), y: view.minY * Double(height), width: view.width * Double(width), height: view.height * Double(height))
             let near = parts.indices.filter { v.intersects(CGRect(x: parts[$0].x, y: parts[$0].y, width: parts[$0].w, height: parts[$0].h).insetBy(dx: 8, dy: 8)) }
@@ -94,9 +109,9 @@ final class Parts {
         if cur !== screen {
             let before = cur, changed = before.map { b in parts.indices.filter { !same($0, b, screen) }.count } ?? 0
             // It moves (much of it changed twice within half a second, or in two messages running where they are slow):
-            // all of it at once, or the viewer sees it torn.
+            // as much of it at once as arrives soon, or the viewer sees it torn.
             moving = changed >= 4 && bigAt > 0 && (now - bigAt < 500_000 || big)
-            if changed >= parts.count / 2, !moving, !saved, let before { // another page: keep this one, as far as it came
+            if changed >= 4, !moving, !saved, let before { // another page, or a menu or a dialog on this one: keep it, as far as it came
                 let id = kept.first { $0.screen === before }?.id ?? ids % 8
                 if id == ids % 8 { ids &+= 1 }
                 kept.removeAll { $0.id == id }; kept.append(Page(screen: before, held: held, level: level, id: id))
@@ -124,12 +139,15 @@ final class Parts {
         let first = near.allSatisfy { level[$0] <= ladder.last! } ? all : near
         let low = first.map { level[$0] }.max()!
         guard let qp = ladder.first(where: { $0 < low }) else { return nil }
-        let target = moving ? stale : Array(first.filter { level[$0] == low }.prefix(low == Parts.none ? coarse : finer))
+        // While it moves: what the network carries in 0.6 s, going by the message before; the rest with the next.
+        let soon = perPart > 0 ? max(2, Int(0.6 * bps / 8 / perPart)) : parts.count
+        let target = moving ? Array(stale.prefix(soon)) : Array(first.filter { level[$0] == low }.prefix(low == Parts.none ? coarse : finer))
         let source = Planes(copy: decoded)
         for i in target { source.take(parts[i], from: screen); level[i] = qp; held[i] = screen; stream[i] = screen }
-        if codec == nil { codec = PartsCodec(width: width, height: height) }
-        guard let (h264, now) = codec?.encode(source, qp: qp) else { reset(); return nil }
-        decoded = now
+        if codec == nil { codec = newCodec(width, height) }
+        guard let h264 = codec?.encode(source, qp: qp) else { reset(); failed = true; return nil }
+        behind = true
+        if target.count > 1 { perPart = Double(h264.count) / Double(target.count) }
         return message("p", stream, screen) + h264
     }
 
@@ -188,10 +206,11 @@ final class Planes {
 }
 
 /// The encoder at a quality asked for each time, and what a decoder makes of it.
-private final class PartsCodec {
+final class PartsCodec {
     private let width: Int, height: Int
     private var encoder: VTCompressionSession?, decoder: VTDecompressionSession?
     private var began = false
+    private var last: CMSampleBuffer? // not decoded yet
 
     init?(width: Int, height: Int) {
         self.width = width; self.height = height
@@ -203,14 +222,27 @@ private final class PartsCodec {
                        (kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse), (kVTCompressionPropertyKey_MaxKeyFrameInterval, 360_000 as CFNumber),
                        (kVTCompressionPropertyKey_ExpectedFrameRate, 30 as CFNumber), (kVTCompressionPropertyKey_AverageBitRate, 20_000_000 as CFNumber)] { VTSessionSetProperty(e, key: k, value: v) }
     }
+
+    /// Makes a decoder, for 640 × 480, and lets go of it: the first of a process takes long to come up.
+    @discardableResult static func wakeDecoder() -> Bool {
+        let sps: [UInt8] = [39, 100, 0, 30, 172, 86, 80, 40, 15, 100], pps: [UInt8] = [40, 238, 60, 176]
+        var format: CMVideoFormatDescription?, decoder: VTDecompressionSession?
+        sps.withUnsafeBufferPointer { s in pps.withUnsafeBufferPointer { p in
+            _ = CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: nil, parameterSetCount: 2, parameterSetPointers: [s.baseAddress!, p.baseAddress!], parameterSetSizes: [s.count, p.count], nalUnitHeaderLength: 4, formatDescriptionOut: &format)
+        } }
+        if let format { VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: nil, outputCallback: nil, decompressionSessionOut: &decoder) }
+        if let decoder { VTDecompressionSessionInvalidate(decoder) }
+        return decoder != nil
+    }
+
     deinit {
         if let encoder { VTCompressionSessionInvalidate(encoder) }
         if let decoder { VTDecompressionSessionInvalidate(decoder) }
     }
 
-    /// The picture as Annex B, and as the viewer will have it. The encoder may
-    /// leave a picture out: it is given again until it does not.
-    func encode(_ p: Planes, qp: Int) -> (Data, Planes)? {
+    /// The picture as Annex B. The encoder may leave a picture out: it is
+    /// given again until it does not.
+    func encode(_ p: Planes, qp: Int) -> Data? {
         guard let encoder else { return nil }
         for k in [kVTCompressionPropertyKey_MaxAllowedFrameQP, kVTCompressionPropertyKey_MinAllowedFrameQP] { VTSessionSetProperty(encoder, key: k, value: qp as CFNumber) }
         var image: CVPixelBuffer?
@@ -225,14 +257,21 @@ private final class PartsCodec {
             done.wait()
             guard let sample else { continue }
             began = true
-            guard let format = CMSampleBufferGetFormatDescription(sample), let data = Encoder.annexB(sample) else { return nil }
-            if decoder == nil {
-                VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] as CFDictionary, outputCallback: nil, decompressionSessionOut: &decoder)
-            }
-            nonisolated(unsafe) var seen: Planes?
-            guard let decoder, VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil, outputHandler: { _, _, im, _, _ in seen = im.map(Planes.init) }) == noErr, let seen else { return nil }
-            return (data, seen)
+            last = sample
+            return Encoder.annexB(sample)
         }
         return nil
+    }
+
+    /// The last picture as the viewer will have it.
+    func decode() -> Planes? {
+        guard let sample = last, let format = CMSampleBufferGetFormatDescription(sample) else { return nil }
+        last = nil
+        if decoder == nil {
+            VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] as CFDictionary, outputCallback: nil, decompressionSessionOut: &decoder)
+        }
+        nonisolated(unsafe) var seen: Planes?
+        guard let decoder, VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil, outputHandler: { _, _, im, _, _ in seen = im.map(Planes.init) }) == noErr else { return nil }
+        return seen
     }
 }

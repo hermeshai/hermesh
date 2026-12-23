@@ -149,7 +149,7 @@ type viewerRoute struct {
 	network string
 	pc      *webrtc.PeerConnection
 	input   *webrtc.DataChannel
-	pointer *webrtc.DataChannel
+	newest  *webrtc.DataChannel
 }
 
 // routes keeps a second route while there is a network for one, until the
@@ -256,8 +256,8 @@ func (v *Viewer) openRoute(name string) error {
 	if r.input, err = pc.CreateDataChannel(inputChannel, nil); err != nil {
 		return fail(err)
 	}
-	unordered, none := false, uint16(0)
-	if r.pointer, err = pc.CreateDataChannel(pointerChannel, &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &none}); err != nil {
+	unordered := false
+	if r.newest, err = pc.CreateDataChannel(latestChannel, &webrtc.DataChannelInit{Ordered: &unordered}); err != nil {
 		return fail(err)
 	}
 	r.input.OnMessage(func(m webrtc.DataChannelMessage) { v.onEvent(m.Data) })
@@ -323,47 +323,142 @@ func (v *Viewer) openRoute(name string) error {
 	return nil
 }
 
+// What the owner does goes by two data channels. Taps, keys and text go by
+// the one that keeps their order, and with one route once more by the other,
+// a moment later: where a packet was lost, its copy comes a round trip or
+// more before the channel would have sent it again, and what follows does
+// not wait.
+//
+// Of where the pointer is and how far was scrolled, only the latest matters.
+// That goes by the other channel alone. A finger makes sixty steps a second
+// or more, which a slow network can't take: they would wait in its queue,
+// for seconds. So no more than latestMost are on their way at a time, and
+// what is done meanwhile goes in one, once there is room.
+const (
+	copyAfter  = 15 * time.Millisecond // a network that lost a packet often loses those right behind it
+	copyMost   = 1000                  // bytes: a packet's
+	latestMost = 16
+)
+
 // sendBoth sends an input by the routes there are, numbered.
 func (v *Viewer) sendBoth(move bool, input []byte) error {
+	var in screenv1.Input
+	if err := proto.Unmarshal(input, &in); err != nil {
+		return err
+	}
 	v.mu.Lock()
 	second := v.second
 	v.mu.Unlock()
 	v.imu.Lock()
 	defer v.imu.Unlock()
-	n := &v.order
 	if move {
-		n = &v.moves
+		v.moves++
+		in.Order = v.moves
+		v.latest[0], _ = proto.Marshal(&in)
+		return v.tell()
 	}
-	*n++
-	// A field after the others: the same as in the message it is added to.
-	order, err := proto.Marshal(&screenv1.Input{Order: *n})
+	if w := in.GetWheel(); w != nil {
+		v.scrolled = &screenv1.Scrolled{X: w.X, Y: w.Y, Dx: v.scrolled.GetDx() + w.Dx, Dy: v.scrolled.GetDy() + w.Dy, Step: v.scrolled.GetStep() + 1}
+		v.latest[1], _ = proto.Marshal(&screenv1.Input{Scrolled: v.scrolled, Order: v.order})
+		return v.tell()
+	}
+	v.order++
+	in.Order, in.Scrolled = v.order, v.scrolled
+	input, err := proto.Marshal(&in)
 	if err != nil {
 		return err
 	}
-	input = append(slices.Clone(input), order...)
 	err = errors.New("not connected")
 	send := func(dc *webrtc.DataChannel) {
 		if dc.ReadyState() == webrtc.DataChannelStateOpen && dc.Send(input) == nil {
 			err = nil
 		}
 	}
-	if !move {
-		send(v.input)
-		if second != nil {
-			send(second.input)
-		}
-		if err == nil {
-			v.inputs = append(v.inputs, input)
-			v.inputs = v.inputs[max(0, len(v.inputs)-keepInputs):]
-		}
-		return err
+	send(v.input)
+	if second != nil {
+		send(second.input)
+	} else if len(input) <= copyMost {
+		time.AfterFunc(copyAfter, func() { v.newest.Send(input) })
 	}
-	send(v.pointer)
-	// Moves are many: by the second only while it carries the picture, or the first is lost.
-	if second != nil && (!v.Connected() || v.recv.Carried(1, 2*time.Second)) {
-		send(second.pointer)
+	if err == nil {
+		v.inputs = append(v.inputs, input)
+		v.inputs = v.inputs[max(0, len(v.inputs)-keepInputs):]
 	}
 	return err
+}
+
+// tell sends the latest move and scrolling by the routes in use that have
+// room, or else a little later. It is called with imu held.
+func (v *Viewer) tell() error {
+	v.mu.Lock()
+	second := v.second
+	v.mu.Unlock()
+	use := []*webrtc.DataChannel{v.newest}
+	// By the second only while it carries the picture, or the first is lost.
+	if second != nil && (!v.Connected() || v.recv.Carried(1, 2*time.Second)) {
+		use = append(use, second.newest)
+	}
+	use = slices.DeleteFunc(use, func(dc *webrtc.DataChannel) bool { return dc.ReadyState() != webrtc.DataChannelStateOpen })
+	if len(use) == 0 {
+		v.latest = [2][]byte{}
+		return errors.New("not connected")
+	}
+	waits := false
+	for i, b := range v.latest {
+		sent := b == nil
+		for _, dc := range use {
+			// What is buffered is what the other end has not acknowledged.
+			sent = b == nil || dc.BufferedAmount() < uint64(latestMost*len(b)) && dc.Send(b) == nil || sent
+		}
+		if sent {
+			v.latest[i] = nil
+		} else {
+			waits = true
+		}
+	}
+	if waits && !v.tells {
+		v.tells = true
+		time.AfterFunc(5*time.Millisecond, func() {
+			v.imu.Lock()
+			defer v.imu.Unlock()
+			v.tells = false
+			v.tell()
+		})
+	}
+	return nil
+}
+
+// take passes an input on to the helper, and how far was scrolled before it:
+// each once, and in the order they were done. By a channel that does not
+// keep it (ordered), an input is taken only if it is the next.
+func (s *hostSession) take(in *screenv1.Input, ordered bool) {
+	s.tmu.Lock()
+	defer s.tmu.Unlock()
+	n, t := in.Order, in.Scrolled
+	in.Order, in.Scrolled = 0, nil // not the helper's
+	switch {
+	case in.Event == nil:
+		if t.GetStep() > s.ahead.GetStep() {
+			s.ahead, s.follows = t, n
+		}
+	case n == 0, n == s.taken+1, n > s.taken && ordered:
+		s.taken = max(s.taken, n)
+		s.scroll(t)
+		s.pass(in)
+	}
+	if s.follows <= s.taken {
+		s.scroll(s.ahead)
+	}
+}
+
+// scroll scrolls the machine by what is new.
+func (s *hostSession) scroll(t *screenv1.Scrolled) {
+	if t.GetStep() <= s.scrolled.GetStep() {
+		return
+	}
+	w := &screenv1.Wheel{X: t.X, Y: t.Y, Dx: t.Dx - s.scrolled.GetDx(), Dy: t.Dy - s.scrolled.GetDy()}
+	s.scrolled = t
+	s.pass(&screenv1.Input{Event: &screenv1.Input_Wheel{Wheel: w}})
 }
 
 // hostRoute is the second route, from the machine's side.
@@ -410,7 +505,7 @@ func (s *hostSession) route(ctx context.Context, offer webrtc.SessionDescription
 		readFlow(t, func(b []byte) { s.flow.Ack(1, b) })
 	})
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
-		dc.OnMessage(func(m webrtc.DataChannelMessage) { s.onInput(m.Data, dc.Label() == pointerChannel) })
+		dc.OnMessage(func(m webrtc.DataChannelMessage) { s.onInput(m.Data, dc.Label() == inputChannel) })
 		if dc.Label() == inputChannel {
 			dc.OnOpen(func() {
 				s.mu.Lock()

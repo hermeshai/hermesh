@@ -6,7 +6,8 @@
 //   - It measures what a path delivers and its round trip, and sends at that
 //     rate (as BBR does): a packet lost at random does not slow it.
 //   - With nothing new to send, what is not yet known to have arrived is sent
-//     once more, without waiting to hear that it was lost.
+//     once more, without waiting to hear that it was lost, by a path that has
+//     lost something lately.
 //   - It may have two paths, a phone's Wi-Fi and its mobile network. The
 //     better one carries; the other takes over when nothing is heard on it,
 //     and helps while it is slow.
@@ -17,6 +18,7 @@ package flow
 
 import (
 	"encoding/binary"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -35,6 +37,9 @@ const (
 	slow = 1e6
 	// How often the preferred path is tried again after another took over.
 	retry = 30 * time.Second
+	// How long after a loss a path is taken to lose more, and after a packet
+	// was late, to let others be.
+	lossy = 10 * time.Second
 )
 
 type frag struct {
@@ -53,12 +58,27 @@ type packet struct {
 	delivered   float64
 	deliveredAt time.Time
 	limited     bool
+	filled      bool // a good part of a window was on its way with it
+	alone       bool // next to nothing was before it: its round trip is the path's own
 	size        int
 }
 
 type sample struct {
-	at  time.Time
-	bps float64
+	at time.Time
+	v  float64
+}
+
+// most adds to what was measured lately, of which each is kept only while
+// nothing later is as much: the first is the most.
+func most(l []sample, x sample, keep time.Duration) []sample {
+	for len(l) > 0 && l[len(l)-1].v <= x.v {
+		l = l[:len(l)-1]
+	}
+	l = append(l, x)
+	for x.at.Sub(l[0].at) > keep {
+		l = l[1:]
+	}
+	return l
 }
 
 // Sender is the end that has the messages.
@@ -85,20 +105,29 @@ type path struct {
 	delivered   float64
 	deliveredAt time.Time
 	rtt, minRTT time.Duration
-	varies      time.Duration // how far round trips are from rtt, on average
-	known       uint32        // the last packet known to have arrived
-	minAt       time.Time
-	bw          []sample
+	trips       [2]time.Duration // the last two round trips
+	varies      time.Duration    // how far round trips are from rtt, on average
+	known       uint32           // the last packet known to have arrived
+	quickest    []sample         // the shortest round trips of the last 15 s, as seconds below zero (most)
+	slowed      int              // how many round trips in a row took longer than the window accounts for
+	slowedAt    time.Time        // the first of them
+	emptied     bool             // next to nothing is sent, until a packet has told how long the path takes without a queue
+	bw          []sample         // what it delivered lately, in bits a second (most)
 	full        float64
 	fullN       int
 	startup     bool
+	again       bool    // startup is not the first
 	thin        float64 // until this much is delivered the path was not full, for want of something to send; 0: it is
 	round       time.Time
 	lastAck     time.Time
+	stood       time.Time // when it was last heard again after a standstill
 	next        time.Time
-	probes      int
-	silent      bool // nothing is heard on it, though there should be, and there is another: only tried now and then
-	try         bool
+	lostAt      time.Time            // when a packet was last given up on
+	gone        map[uint32]time.Time // when what was given up on had left, while the other end may yet tell of it
+	late        []sample             // by how many seconds packets came later than the usual round trip after others had overtaken them (most)
+	asked       time.Time            // when the other end was last asked what came, having said nothing
+	silent      bool                 // nothing is heard on it, though there should be, and there is another: only tried now and then
+	try         bool                 // to ask it now
 }
 
 const never = time.Hour
@@ -122,7 +151,7 @@ func (s *Sender) SetPath(i int, write func([]byte)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	p := &path{Sender: s, write: write, out: map[uint32]*packet{}, startup: true, deliveredAt: now, lastAck: now, rtt: time.Second, minRTT: never, next: now, round: now}
+	p := &path{Sender: s, write: write, out: map[uint32]*packet{}, gone: map[uint32]time.Time{}, startup: true, deliveredAt: now, lastAck: now, rtt: time.Second, minRTT: never, next: now, round: now}
 	if i == len(s.paths) {
 		s.paths = append(s.paths, p)
 	} else {
@@ -155,14 +184,10 @@ func (p *path) giveBack() {
 }
 
 func (p *path) rate() float64 {
-	best := 0.0
-	for _, s := range p.bw {
-		best = math.Max(best, s.bps)
+	if len(p.bw) == 0 {
+		return 300e3 // a guess, until something is measured
 	}
-	if best == 0 {
-		return 150e3 // a guess, until something is measured
-	}
-	return math.Max(best, 50e3)
+	return math.Max(p.bw[0].v, 50e3)
 }
 
 // Room says whether the next message would leave at once, and the rate the
@@ -252,15 +277,31 @@ func (p *path) slower() bool {
 	return false
 }
 
+// clear says whether a path shows no queue: one of the last two round trips
+// was about as short as any. (Both are longer when packets wait; one alone
+// may be by chance.)
+func (p *path) clear() bool { return min(p.trips[0], p.trips[1]) <= p.minRTT*5/4 }
+
+// free says whether a path that has just begun shows no queue yet. What was
+// measured is less than it carries then, and does not hold it back.
+func (p *path) free() bool { return p.startup && p.clear() }
+
 func (p *path) window() float64 {
-	if p.minRTT == never {
+	switch {
+	case p.minRTT == never:
 		return 12 * Fragment
+	case p.emptied:
+		return 2 * Fragment
 	}
-	gain := 1.5
-	if p.startup {
+	gain, least := 1.25, 6.*Fragment
+	if p.free() {
+		gain, least = 2.9, min(12*Fragment+p.delivered, 24*Fragment)
+	} else if p.startup {
 		gain = 2 // or it could not find out that there is more
 	}
-	return math.Max(p.rate()/8*(gain*p.minRTT.Seconds()+2*p.varies.Seconds()), 6*Fragment)
+	// Round trips vary more as a queue grows: a window that followed would let it grow.
+	varies := min(2*p.varies, p.minRTT/2)
+	return math.Max(p.rate()/8*(gain*p.minRTT.Seconds()+varies.Seconds()), least)
 }
 
 // Send takes a message, which it keeps.
@@ -330,7 +371,7 @@ func (p *path) step() time.Duration {
 	if wait := p.next.Sub(now); wait > 0 {
 		return wait
 	}
-	ping := p.silent && p.try || !p.silent && p.rests() && now.Sub(p.lastAck) > time.Second && p.flight == 0
+	ping := p.try || p.flight == 0 && (p.emptied || !p.silent && p.rests() && now.Sub(p.lastAck) > time.Second)
 	if !ping && (p.rests() || float64(p.flight) >= p.window()) {
 		return later
 	}
@@ -342,13 +383,13 @@ func (p *path) step() time.Duration {
 		}
 		p.Sender.queue = p.queue[1:]
 	}
-	if g == nil && !ping { // nothing new: once more what may not have arrived, at once if by another path
+	if g == nil && !ping { // nothing new: once more what may not have arrived, where packets are lost; at once if by another path
 		limited = true
 		if float64(p.flight) < p.rate()/8*p.minRTT.Seconds() {
 			p.thin = p.delivered + float64(p.flight) + 1
 		}
 		for _, u := range p.unacked {
-			if !u.got && u.sends > 0 && u.sends < 3 && (now.Sub(u.sent) > p.rtt/2+10*time.Millisecond || u.by != p) {
+			if !u.got && u.sends > 0 && u.sends < 3 && (now.Sub(p.lostAt) < lossy && now.Sub(u.sent) > p.rtt/2+10*time.Millisecond || u.by != p) {
 				g = u
 				break
 			}
@@ -367,18 +408,24 @@ func (p *path) step() time.Duration {
 	if p.flight == 0 {
 		p.deliveredAt = now
 	}
-	p.out[p.pn] = &packet{g, now, p.delivered, p.deliveredAt, limited || p.thin > 0 || len(p.queue) == 0, size}
+	p.out[p.pn] = &packet{f: g, at: now, delivered: p.delivered, deliveredAt: p.deliveredAt, size: size,
+		limited: limited || p.thin > 0 || len(p.queue) == 0 || p.emptied,
+		filled:  !p.emptied && float64(p.flight+size) > .3*p.window(),
+		alone:   p.emptied && p.flight < 2*Fragment,
+	}
 	p.flight += size
-	gain := 1.0
+	pace := p.rate()
 	switch {
+	case p.free(): // the first window goes all but at once, as TCP's does
+		pace = math.Max(2.9*pace, 2e6)
 	case p.startup:
-		gain = 2
+		pace *= 2
 	default: // two round trips in eight faster, the next slower
 		switch int(now.Sub(p.round)/max(p.minRTT, 20*time.Millisecond)) % 8 {
 		case 0, 1:
-			gain = 1.5
+			pace *= 1.5
 		case 2:
-			gain = .5
+			pace *= .5
 		}
 	}
 	// A timer comes late by a millisecond or so: what it cost is made up for.
@@ -389,7 +436,7 @@ func (p *path) step() time.Duration {
 	if p.flight == size {
 		from = now
 	}
-	p.next = from.Add(time.Duration(float64(size) * 8 / (p.rate() * gain) * float64(time.Second)))
+	p.next = from.Add(time.Duration(float64(size) * 8 / pace * float64(time.Second)))
 	b := make([]byte, header, header+len(g.b))
 	binary.BigEndian.PutUint32(b, p.pn)
 	binary.BigEndian.PutUint32(b[4:], g.msg)
@@ -399,37 +446,49 @@ func (p *path) step() time.Duration {
 	return 0
 }
 
+// quiet is how long nothing has been heard on a path after it should have
+// been: 0 while it may yet come, and when nothing is on its way.
+func (p *path) quiet(now time.Time) time.Duration {
+	since := now
+	for _, k := range p.out {
+		if k.at.Before(since) {
+			since = k.at
+		}
+	}
+	if p.lastAck.After(since) {
+		since = p.lastAck
+	}
+	return max(0, now.Sub(since)-p.rtt-max(4*p.varies, 50*time.Millisecond))
+}
+
 // listen finds that a path has gone silent while another has not: what is on
 // its way there goes to the front, for the other.
 func (p *path) listen(now time.Time) {
-	if p.silent || p.minRTT == never || len(p.out) == 0 || !slices.ContainsFunc(p.paths, func(o *path) bool { return o != p && !o.silent }) {
-		return
-	}
-	oldest := now
-	for _, k := range p.out {
-		if k.at.Before(oldest) {
-			oldest = k.at
-		}
-	}
-	if p.lastAck.After(oldest) {
-		oldest = p.lastAck
-	}
-	if now.Sub(oldest) < p.rtt+max(4*p.varies, 50*time.Millisecond) {
+	if p.silent || p.minRTT == never || p.quiet(now) == 0 || !slices.ContainsFunc(p.paths, func(o *path) bool { return o != p && !o.silent }) {
 		return
 	}
 	p.silent = true
 	p.giveBack()
 }
 
-// lose finds what has to be sent again. Later packets having arrived is not
-// enough, as they may have overtaken it: it must also be later than round
-// trips are seen to vary. When nothing has been heard for long, the oldest is
-// given up on and sent again, one at a time and less and less often: the rest
-// may only be waiting in a queue.
+// lose finds what has to be sent again. A later packet having arrived is all
+// but enough, unless packets were late lately, overtaken by others: then this
+// one may be as late as they were. When nothing is heard though it should be,
+// nothing is given up on, as all may only be waiting in a queue: the other end
+// is asked, with a packet that has nothing in it, and its answer says what
+// came and what did not. That is every half round trip, and less often the
+// longer it lasts.
 func (p *path) lose(now time.Time) {
+	for len(p.late) > 0 && now.Sub(p.late[0].at) > lossy {
+		p.late = p.late[1:]
+	}
+	late := 10 * time.Millisecond
+	if len(p.late) > 0 {
+		late = max(late, min(p.rtt/2, time.Duration(1.25*p.late[0].v*float64(time.Second))))
+	}
 	var gone []uint32
 	for pn, k := range p.out {
-		if pn < p.known && now.Sub(k.at) > p.rtt+max(4*p.varies, 10*time.Millisecond) {
+		if pn < p.known && now.Sub(k.at) > p.rtt+late {
 			gone = append(gone, pn)
 		}
 	}
@@ -437,33 +496,40 @@ func (p *path) lose(now time.Time) {
 	for _, pn := range slices.Backward(gone) { // each goes to the front: the oldest last
 		p.drop(pn, p.out[pn])
 	}
-	if len(p.out) == 0 && !p.silent || now.Sub(p.lastAck) < (3*p.rtt/2+200*time.Millisecond)<<min(p.probes, 3) {
-		return
+	if quiet := p.quiet(now); quiet > 0 && now.Sub(p.asked) > min(max(p.rtt/2, quiet/8), 5*time.Second) {
+		p.try, p.asked = true, now
 	}
-	if len(p.out) == 0 {
-		p.probes++
-		p.try, p.lastAck = true, now
-		return
-	}
-	oldest := uint32(math.MaxUint32)
-	for pn := range p.out {
-		oldest = min(oldest, pn)
-	}
-	if now.Sub(p.out[oldest].at) < 3*p.rtt/2 {
-		return
-	}
-	p.drop(oldest, p.out[oldest])
-	p.probes++
-	p.try = true
-	p.lastAck = now
 }
 
 func (p *path) drop(pn uint32, k *packet) {
+	p.lostAt = time.Now()
 	delete(p.out, pn)
+	p.gone[pn] = k.at
+	maps.DeleteFunc(p.gone, func(n uint32, _ time.Time) bool { return n+256 <= p.known })
 	p.flight -= k.size
 	if !k.f.got && !k.f.sent.After(k.at) && !slices.Contains(p.queue, k.f) {
 		p.Sender.queue = append([]*frag{k.f}, p.queue...)
 	}
+}
+
+// measure takes a round trip. When for a second each took longer than the
+// window accounts for, the path carries much less than it did or has itself
+// become longer. Both look the same until the queue is gone, so for once it is
+// let go.
+func (p *path) measure(now time.Time, rtt time.Duration, alone bool) {
+	if alone && p.emptied {
+		p.quickest, p.emptied, p.slowed = nil, false, 0
+	}
+	p.quickest = most(p.quickest, sample{now, -rtt.Seconds()}, 15*time.Second)
+	p.minRTT = max(time.Duration(-p.quickest[0].v*float64(time.Second)), 100*time.Microsecond)
+	if rtt.Seconds() <= p.window()*8/p.rate()+.02 {
+		p.slowed, p.emptied = 0, false
+		return
+	}
+	if p.slowed++; p.slowed == 1 {
+		p.slowedAt = now
+	}
+	p.emptied = p.emptied || !p.startup && now.Sub(p.slowedAt) > max(time.Second, 4*p.minRTT)
 }
 
 // Ack takes what the Receiver said of the path numbered i.
@@ -479,18 +545,31 @@ func (s *Sender) Ack(i int, b []byte) {
 	if largest > p.pn {
 		return // of no packet that was sent
 	}
-	p.lastAck, p.probes, p.silent, p.try = now, 0, false, false
+	if p.quiet(now) > 0 {
+		p.stood = now
+	}
+	p.lastAck, p.silent, p.try = now, false, false
+	before := p.known
 	p.known = max(p.known, largest)
 	var newest *packet
 	for d := uint32(0); d < 256 && d < largest; d++ {
 		if b[4+d/8]&(1<<(d%8)) == 0 {
 			continue
 		}
-		k := p.out[largest-d]
+		pn := largest - d
+		k := p.out[pn]
+		at, late := p.gone[pn]
+		if k != nil {
+			at, late = k.at, pn < before
+		}
+		if late {
+			p.late = most(p.late, sample{now, (now.Sub(at) - p.rtt).Seconds()}, lossy)
+			delete(p.gone, pn)
+		}
 		if k == nil {
 			continue
 		}
-		delete(p.out, largest-d)
+		delete(p.out, pn)
 		p.flight -= k.size
 		p.delivered += float64(k.size)
 		k.f.got = true
@@ -509,21 +588,37 @@ func (s *Sender) Ack(i int, b []byte) {
 	if p.minRTT == never {
 		p.rtt = rtt
 	}
+	p.trips[0], p.trips[1] = p.trips[1], rtt
 	p.varies = (3*p.varies + (rtt - p.rtt).Abs()) / 4
 	p.rtt = (7*p.rtt + rtt) / 8
-	if rtt < p.minRTT || now.Sub(p.minAt) > 15*time.Second {
-		p.minRTT, p.minAt = max(rtt, 100*time.Microsecond), now
-	}
+	p.measure(now, rtt, newest.alone)
 	took := math.Max(now.Sub(newest.deliveredAt).Seconds(), newest.at.Sub(newest.deliveredAt).Seconds())
 	if took > 0 && took >= p.minRTT.Seconds()*.9 && newest.f.msg > 0 {
 		bps := (p.delivered - newest.delivered) * 8 / took
-		if !newest.limited || len(p.bw) == 0 || bps > p.rate() {
-			p.bw = append(p.bw, sample{now, bps})
+		waits := p.slowed >= 8 && newest.at.After(p.stood)
+		if !newest.limited || len(p.bw) == 0 || bps > p.rate() || waits && newest.filled {
 			// Old ones go only as new ones come: having had little to send says nothing about the path.
-			for keep := max(12*p.rtt, 4*time.Second); now.Sub(p.bw[0].at) > keep; {
-				p.bw = p.bw[1:]
+			// Where packets wait, what arrives now is all that it carries.
+			keep := max(12*p.minRTT, 4*time.Second)
+			if waits {
+				keep = max(p.minRTT, time.Second/2)
 			}
+			p.bw = most(p.bw, sample{now, bps}, keep)
 		}
+	}
+	if p.startup && len(p.bw) > 0 && p.rtt > p.minRTT*5/4+2*p.varies {
+		p.startup = false // packets wait on the way: it is full, though there may never be enough to send to see its rate stay the same
+	}
+	if !p.startup && len(p.bw) > 0 {
+		// It carries half as much again as it did: find out quickly how much more there is.
+		if r := p.rate(); r > 1.5*p.full && p.clear() {
+			p.startup, p.again, p.fullN, p.round, p.full = true, true, 0, now, r
+		} else {
+			p.full = min(p.full, r)
+		}
+	}
+	if p.again && p.thin > 0 {
+		p.startup = false // there is not enough to send to find out, and by when there is it may carry less
 	}
 	if p.startup && now.Sub(p.round) > p.rtt+4*p.varies && !newest.limited {
 		p.round = now

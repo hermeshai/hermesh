@@ -24,6 +24,7 @@ import (
 const (
 	inputChannel   = "input"   // ordered and reliable
 	pointerChannel = "pointer" // unordered, nothing sent twice
+	latestChannel  = "latest"  // unordered and reliable (routes.go, with the flow)
 )
 
 var h264 = webrtc.RTPCodecCapability{
@@ -79,6 +80,13 @@ func newAPI(estimate func(cc.BandwidthEstimator), network transport.Net, observe
 		}
 		// Where packets overtake each other, more than the usual 64 may.
 		s.SetSRTPReplayProtectionWindow(1024)
+		// The handshake without the round trip before it, which shows that
+		// packets come from where they say: ICE takes them only from
+		// addresses the other end named through its tunnel, or that knew
+		// the session's password.
+		s.SetDTLSInsecureSkipHelloVerify(true)
+		// What is lost of it is sent again after this long, not a second.
+		s.SetDTLSRetransmissionInterval(300 * time.Millisecond)
 	}
 	if observed != nil {
 		s.SetICEBindingRequestHandler(func(_ *stun.Message, local, remote ice.Candidate, _ *ice.CandidatePair) bool {
@@ -114,6 +122,9 @@ func newAPI(estimate func(cc.BandwidthEstimator), network transport.Net, observe
 	s.SetSrflxAcceptanceMinWait(100 * time.Millisecond)
 	s.SetPrflxAcceptanceMinWait(300 * time.Millisecond)
 	s.SetRelayAcceptanceMinWait(time.Second)
+	if takes != videoOnly { // which finds out what a path carries again, wherever it moves
+		s.SetRelayAcceptanceMinWait(300 * time.Millisecond)
+	}
 	// The path taken first need not be the one kept: the viewer goes on
 	// checking the others every second and moves to a better one that
 	// answers (always from the relay to a local address), a second apart at
