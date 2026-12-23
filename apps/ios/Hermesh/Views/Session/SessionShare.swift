@@ -498,12 +498,14 @@ struct SharePanel: View {
         }
     }
 
+    /// The last one waiting confirmed, the panel closes: what says so is shown on the page, under it.
     private func approve(_ r: ShareRequest) {
         let name = personName(r.requester)
         run {
             try await model.approveShare(r)
             Haptic.success.play()
             model.show(String(localized: "Shared with \(name)"))
+            if !model.shareRequests(of: sessionID).contains(where: { $0.offerID != r.offerID }) { dismiss() }
         }
     }
 
