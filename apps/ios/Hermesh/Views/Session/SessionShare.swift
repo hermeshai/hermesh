@@ -298,6 +298,15 @@ struct SharePanel: View {
             }
         }
         .accessibilityIdentifier("share-panel")
+        // The page's own is under this sheet.
+        .overlay(alignment: .bottom) {
+            if let t = model.toast {
+                ToastView(toast: t) { model.toast = nil }
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth(duration: 0.35), value: model.toast)
     }
 
     private var inviteSection: some View {

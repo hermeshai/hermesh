@@ -177,6 +177,23 @@ final class SharingUITests: XCTestCase {
         XCTAssertTrue(element("share-accept").waitForExistence(timeout: 15), "the accept sheet for Mo's invite")
     }
 
+    /// What the share panel did is said over the panel, not on the page it covers.
+    func testSharePanelSaysWhatItDid() {
+        app.launchArguments += ["-DemoShareNotice", "offer-sam"]
+        app.launch()
+        tap("try-demo")
+        XCTAssertTrue(element("share-email").waitForExistence(timeout: 15))
+        invite("kim@example.com")
+        XCTAssertTrue(said("已发送邀请到 kim@example.com"))
+        shot("said-invited")
+        invite("kim@example.com")
+        XCTAssertTrue(said("已经邀请过 kim@example.com，对方还没有接受"))
+        shot("said-already")
+        tap("share-decline")
+        XCTAssertTrue(said("已拒绝 Sam Lee 的请求"))
+        XCTAssertTrue(element("share-panel").exists, "declining leaves the panel open")
+    }
+
     /// Settings › Sharing: the nickname, what this owner shares by person, and what is shared with it.
     func testSharingSettings() {
         app.launch()
@@ -269,6 +286,25 @@ final class SharingUITests: XCTestCase {
         while Date() < deadline {
             if element(id).label.contains(text) { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return false
+    }
+
+    private func invite(_ email: String) {
+        tap("share-email")
+        app.typeText(email)
+        tap("share-email-go")
+        // Asked each time here: the launch argument keeps the nickname unsaid.
+        tap("share-nick-go")
+    }
+
+    /// A toast that can be seen: one under a sheet can't be touched.
+    private func said(_ text: String) -> Bool {
+        let toasts = app.staticTexts.matching(NSPredicate(format: "label == %@", text))
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if toasts.allElementsBoundByIndex.contains(where: { $0.exists && $0.isHittable }) { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
         return false
     }
