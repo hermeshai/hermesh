@@ -7,6 +7,7 @@ import { useWatchPendingAgents } from "./agents";
 import { EnvironmentBadge, Icon } from "./icons";
 import { ToastView } from "./MainWindow";
 import { remoteDesktopItem } from "./machineMenu";
+import { openRemoteDesktop } from "./screen/ScreenPanel";
 import { openPairing } from "./sheets/Pairing";
 import { SheetHost } from "./Sheets";
 import { localEnvItem, localPages, settingsRoute, settingsUp, type SettingsPage } from "./settingsRoute";
@@ -213,8 +214,8 @@ export function SettingsWindow() {
   );
 }
 
-/** An environment's context menu here: Remote Desktop, in the main window (a click on it opens its settings). */
+/** An environment's context menu here: Remote Desktop (a click on it opens its settings). */
 async function envMenu(st: Store, m: Machine) {
   const remote = remoteDesktopItem(st, m);
-  if (remote && (await window.hermesh?.popupMenu([remote])) === remote.id) window.hermesh?.openRemoteDesktop(m.machineId);
+  if (remote && (await window.hermesh?.popupMenu([remote])) === remote.id) openRemoteDesktop(st, m.machineId);
 }
