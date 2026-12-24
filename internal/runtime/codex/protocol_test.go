@@ -33,9 +33,6 @@ func runScriptedAppServer(logPath string) {
 	}
 	var outMu sync.Mutex
 	writeRaw := func(b []byte) {
-		if os.Getenv("SCRIPT_DEBUG") != "" {
-			logf.Write(append([]byte("DBG send: "), append(append([]byte{}, b...), '\n')...))
-		}
 		outMu.Lock()
 		os.Stdout.Write(append(b, '\n'))
 		outMu.Unlock()
@@ -59,9 +56,6 @@ func runScriptedAppServer(logPath string) {
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	for sc.Scan() {
 		logf.Write(append(append([]byte{}, sc.Bytes()...), '\n'))
-		if os.Getenv("SCRIPT_DEBUG") != "" {
-			logf.Write(append([]byte("DBG recv: "), append(sc.Bytes(), '\n')...))
-		}
 		var m struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
@@ -76,50 +70,12 @@ func runScriptedAppServer(logPath string) {
 		}
 		reply := func(res any) { write(map[string]any{"id": m.ID, "result": res}) }
 		switch m.Method {
-		case "thread/resume", "thread/fork":
-			if store := os.Getenv("SCRIPT_SUBAGENT_STORE"); store != "" {
-				var p struct {
-					ThreadID string `json:"threadId"`
-				}
-				json.Unmarshal(m.Params, &p)
-				var threads map[string]json.RawMessage
-				if b, err := os.ReadFile(store); err == nil {
-					json.Unmarshal(b, &threads)
-				}
-				if raw, ok := threads[p.ThreadID]; ok {
-					reply(map[string]any{"thread": map[string]any{"id": p.ThreadID, "status": map[string]any{"type": "idle"}}, "turns": raw})
-					continue
-				}
-				write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "no rollout found for thread id " + p.ThreadID}})
-				continue
-			}
+		case "thread/start", "thread/resume", "thread/fork":
 			sandbox := os.Getenv("SCRIPT_SANDBOX")
 			if sandbox == "" {
 				sandbox = "null"
 			}
 			reply(map[string]any{"thread": map[string]any{"id": "th_1"}, "model": "gpt-5.5", "sandbox": json.RawMessage(sandbox)})
-		case "thread/start":
-			sandbox := os.Getenv("SCRIPT_SANDBOX")
-			if sandbox == "" {
-				sandbox = "null"
-			}
-			reply(map[string]any{"thread": map[string]any{"id": "th_1"}, "model": "gpt-5.5", "sandbox": json.RawMessage(sandbox)})
-		case "thread/turns/list":
-			if store := os.Getenv("SCRIPT_SUBAGENT_STORE"); store != "" {
-				var p struct {
-					ThreadID string `json:"threadId"`
-				}
-				json.Unmarshal(m.Params, &p)
-				var threads map[string]json.RawMessage
-				if b, err := os.ReadFile(store); err == nil {
-					json.Unmarshal(b, &threads)
-				}
-				if raw, ok := threads[p.ThreadID]; ok {
-					reply(map[string]any{"data": raw})
-					continue
-				}
-			}
-			reply(map[string]any{})
 		case "config/read":
 			reply(map[string]any{"config": map[string]any{"sandbox_workspace_write": map[string]any{
 				"writable_roots": []string{"/extra"}, "network_access": true, "exclude_tmpdir_env_var": false, "exclude_slash_tmp": true,
@@ -133,19 +89,7 @@ func runScriptedAppServer(logPath string) {
 				} `json:"input"`
 			}
 			json.Unmarshal(m.Params, &p)
-			if os.Getenv("SCRIPT_DEBUG") != "" {
-				logf.Write([]byte("DBG turn/start text=[" + p.Input[0].Text + "]\n"))
-			}
 			reply(map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
-			if strings.TrimSpace(p.Input[0].Text) == "" {
-				// An empty prompt is a bare turn: end it at once.
-				if os.Getenv("SCRIPT_DEBUG") != "" {
-					logf.Write([]byte("DBG bare turn end\n"))
-				}
-				write(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": "th_1", "turn": map[string]any{"id": turn, "status": "inProgress"}}})
-				write(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "th_1", "turn": map[string]any{"id": turn, "status": "completed"}}})
-				continue
-			}
 			var steps []struct {
 				Send  json.RawMessage `json:"send"`
 				Await json.RawMessage `json:"await"`
@@ -191,37 +135,13 @@ type scripted struct {
 }
 
 func startScripted(t *testing.T, mode identityv1.RuntimeMode, im sessionv1.InteractionMode, sandbox string) *scripted {
-	return startScriptedEnv(t, mode, im, sandbox, nil)
-}
-
-// startScriptedWithEnv is startScripted in full-access mode with extra env
-// for the scripted app-server (SCRIPT_SUBAGENT_STORE).
-func startScriptedWithEnv(t *testing.T, extra map[string]string) *scripted {
-	return startScriptedEnv(t, identityv1.RuntimeMode_RUNTIME_MODE_FULL_ACCESS, sessionv1.InteractionMode_INTERACTION_MODE_UNSPECIFIED, "", extra)
-}
-
-func startScriptedEnv(t *testing.T, mode identityv1.RuntimeMode, im sessionv1.InteractionMode, sandbox string, extra map[string]string) *scripted {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	sc := &scripted{t: t, log: filepath.Join(t.TempDir(), "sent.jsonl")}
-	t.Cleanup(func() {
-		if t.Failed() {
-			if b, err := os.ReadFile(sc.log); err == nil {
-				t.Logf("scripted app-server received:\n%s", b)
-			}
-		}
-	})
 	workdir := t.TempDir()
-	env := map[string]string{"HERMESH_TEST_CODEX_SCRIPT": sc.log, "SCRIPT_SANDBOX": sandbox}
-	if os.Getenv("HERMESH_DEBUG_CODEX") != "" {
-		env["SCRIPT_DEBUG"] = "1"
-	}
-	for k, v := range extra {
-		env[k] = v
-	}
 	sess, err := NewDriver("").StartSession(context.Background(), runtime.StartSpec{
 		SessionID: "s_script",
 		Workdir:   workdir,
@@ -230,7 +150,7 @@ func startScriptedEnv(t *testing.T, mode identityv1.RuntimeMode, im sessionv1.In
 			Driver:     "codex",
 			BinaryPath: exe,
 			LaunchArgs: []string{"-test.run=^$"},
-			Env:        env,
+			Env:        map[string]string{"HERMESH_TEST_CODEX_SCRIPT": sc.log, "SCRIPT_SANDBOX": sandbox},
 		},
 		EffectiveMode:   mode,
 		InteractionMode: im,
@@ -257,13 +177,7 @@ func startScriptedEnv(t *testing.T, mode identityv1.RuntimeMode, im sessionv1.In
 func (sc *scripted) turn(steps ...any) []runtime.Event {
 	sc.t.Helper()
 	b, _ := json.Marshal(steps)
-	prompt := string(b)
-	if len(steps) == 1 {
-		if s, ok := steps[0].(string); ok {
-			prompt = s
-		}
-	}
-	if err := sc.sess.StartTurn(context.Background(), runtime.TurnInput{RunID: "r", Prompt: prompt}); err != nil {
+	if err := sc.sess.StartTurn(context.Background(), runtime.TurnInput{RunID: "r", Prompt: string(b)}); err != nil {
 		sc.t.Fatalf("StartTurn: %v", err)
 	}
 	var evs []runtime.Event
@@ -691,110 +605,95 @@ func TestWillRetryNoticeNormalizedAndSurfaced(t *testing.T) {
 	}
 }
 
-// Codex 0.179 sends no completion event for a child the parent never waits
-// on: the spawn item agentsStates stays pendingInit and no subAgentActivity
-// follows. The background row must still settle when the turn ends, from
-// the child thread own turn state (thread/resume + thread/turns/list), and
-// carry the child final message and completion time.
-func TestSubagentReconcileOnTurnEnd(t *testing.T) {
-	dir := t.TempDir()
-	store := filepath.Join(dir, "threads.json")
-	// sub_done finished; sub_gone Codex cannot find and must stay running.
-	data := map[string]any{
-		"sub_done": []any{map[string]any{
-			"id": "t1", "status": "completed", "completedAt": 1798092590,
-			"items": []any{map[string]any{"type": "agentMessage", "text": "review verdict"}},
-		}},
-	}
-	b, _ := json.Marshal(data)
-	if err := os.WriteFile(store, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sc := startScriptedWithEnv(t, map[string]string{"SCRIPT_SUBAGENT_STORE": store})
-	// Pre-register the children as a previous turn's spawn would have, then
-	// run an empty turn: its completion reconciles the un-waited children
-	// synchronously before the turn-end event.
+// A subagent's thread shares the pipe with the session's. One the parent never
+// waits on outlives the parent's turn, and Codex reports its end only on its
+// own thread: that settles its row, and none of it reads as the session's.
+func TestSubagentThreadSettlesItsRowOnly(t *testing.T) {
+	sc := startScripted(t, identityv1.RuntimeMode_RUNTIME_MODE_SUPERVISED, sessionv1.InteractionMode_INTERACTION_MODE_UNSPECIFIED, "")
 	s := sc.sess.(*session)
-	s.mu.Lock()
-	s.bgSubagents["sub_done"] = &codexSubagentState{threadID: "sub_done", itemID: "call_spawn", title: "Review", running: true}
-	s.bgSubagents["sub_gone"] = &codexSubagentState{threadID: "sub_gone", itemID: "call_spawn", title: "Review", running: true}
-	s.mu.Unlock()
-	evs := sc.turn("")
-	// The reconcile runs after the turn-end event; drain until it lands.
-	var settle *runtime.Event
-	deadline := time.After(10 * time.Second)
-drain:
-	for {
-		select {
-		case ev := <-sc.sess.Events():
-			evs = append(evs, ev)
-			if ev.Kind == runtime.EventBackgroundTask && ev.TaskID == "sub_done" &&
-				ev.BackgroundStatus == sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_COMPLETED {
-				settle = &ev
-				break drain
+	child := func(method string, params map[string]any) map[string]any {
+		params["threadId"] = "sub_1"
+		return notify(method, params)
+	}
+	childTurn := func(method, status string, more map[string]any) map[string]any {
+		turn := map[string]any{"id": "sub_turn", "status": status}
+		for k, v := range more {
+			turn[k] = v
+		}
+		return child(method, map[string]any{"turn": turn})
+	}
+	childSays := func(text string) map[string]any {
+		return child("item/completed", map[string]any{"item": map[string]any{"id": "m", "type": "agentMessage", "text": text}})
+	}
+	rows := func(evs []runtime.Event) []runtime.Event {
+		t.Helper()
+		var out []runtime.Event
+		for _, ev := range evs {
+			switch ev.Kind {
+			case runtime.EventBackgroundTask:
+				out = append(out, ev)
+			case runtime.EventAssistantMessage, runtime.EventAssistantDelta, runtime.EventUsage, runtime.EventFileChanged:
+				t.Errorf("the subagent's event reads as the session's: %+v", ev)
 			}
-		case <-deadline:
-			break drain
 		}
+		return out
 	}
-	if settle == nil {
-		t.Fatalf("expected sub_done settled at turn end, events: %+v", evs)
+
+	// The parent's turn ends with the subagent still running.
+	patch := map[string]any{"id": "p1", "type": "fileChange", "status": "inProgress", "changes": []any{map[string]any{"path": "/elsewhere/x", "diff": "+x"}}}
+	got := rows(sc.turn(
+		notify("item/completed", map[string]any{"threadId": "th_1", "item": map[string]any{
+			"id": "call_spawn", "type": "collabAgentToolCall", "tool": "spawnAgent", "status": "completed", "prompt": "Review",
+			"receiverThreadIds": []string{"sub_1"}, "agentsStates": map[string]any{"sub_1": map[string]any{"status": "pendingInit"}},
+		}}),
+		childTurn("turn/started", "inProgress", nil),
+		child("item/agentMessage/delta", map[string]any{"itemId": "m", "delta": "look"}),
+		childSays("looking"),
+		child("thread/tokenUsage/updated", map[string]any{"turnId": "sub_turn", "tokenUsage": map[string]any{"last": map[string]any{"totalTokens": 77000}}}),
+		child("item/started", map[string]any{"item": patch}),
+		send(31, "item/fileChange/requestApproval", map[string]any{"threadId": "sub_1", "turnId": "sub_turn", "itemId": "p1"}),
+		await(31),
+	))
+	if len(got) != 1 || got[0].BackgroundStatus != sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_RUNNING {
+		t.Fatalf("want the row running past the parent's turn, got %+v", got)
 	}
-	if settle.Text != "review verdict" || !settle.HasExitCode || settle.ExitCode != 0 {
-		t.Fatalf("unexpected settle payload: %+v", settle)
+	if p := sc.lastAsk().Approval.GetTargetPath(); p != "/elsewhere/x" {
+		t.Errorf("the subagent's file approval names %q", p)
 	}
-	if settle.BackgroundCompletedAt.IsZero() || settle.BackgroundCompletedAt.Unix() != 1798092590 {
-		t.Fatalf("expected child completion time, got %v", settle.BackgroundCompletedAt)
+
+	// It ends, runs again on new input, and fails.
+	got = rows(sc.turn(
+		childSays("verdict"),
+		childTurn("turn/completed", "completed", map[string]any{"completedAt": 1798092590}),
+		childTurn("turn/started", "inProgress", nil),
+		childTurn("turn/completed", "failed", map[string]any{"error": map[string]any{"message": "no quota"}}),
+	))
+	if len(got) != 3 {
+		t.Fatalf("want completed, running, failed; got %+v", got)
+	}
+	if ev := got[0]; ev.BackgroundStatus != sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_COMPLETED || ev.Text != "verdict" ||
+		!ev.HasExitCode || ev.ExitCode != 0 || ev.BackgroundCompletedAt.Unix() != 1798092590 || ev.TaskID != "sub_1" || ev.ItemID != "call_spawn" {
+		t.Errorf("completed row: %+v", ev)
+	}
+	if ev := got[1]; ev.BackgroundStatus != sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_RUNNING || ev.HasExitCode {
+		t.Errorf("running again: %+v", ev)
+	}
+	if ev := got[2]; ev.BackgroundStatus != sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_FAILED || ev.Text != "no quota" || ev.ExitCode != 1 {
+		t.Errorf("failed row: %+v", ev)
 	}
 	s.mu.Lock()
-	doneRunning := s.bgSubagents["sub_done"].running
-	goneRunning := s.bgSubagents["sub_gone"].running
-	s.mu.Unlock()
-	if doneRunning {
-		t.Fatalf("sub_done still marked running")
-	}
-	if !goneRunning {
-		t.Fatalf("sub_gone must stay running when Codex cannot confirm its end")
+	defer s.mu.Unlock()
+	if s.bgSubagents["sub_1"].running {
+		t.Error("the row still counts as running")
 	}
 }
 
-// A child still active in Codex must not be settled by the reconcile, and a
-// later explicit completion event must still settle it exactly once.
-func TestSubagentReconcileKeepsActiveChild(t *testing.T) {
-	dir := t.TempDir()
-	store := filepath.Join(dir, "threads.json")
-	data := map[string]any{"sub_live": []any{map[string]any{"id": "t1", "status": "inProgress"}}}
-	b, _ := json.Marshal(data)
-	if err := os.WriteFile(store, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sc := startScriptedWithEnv(t, map[string]string{"SCRIPT_SUBAGENT_STORE": store})
-	s := sc.sess.(*session)
-	s.mu.Lock()
-	s.bgSubagents["sub_live"] = &codexSubagentState{threadID: "sub_live", itemID: "call_spawn", title: "Long job", running: true}
-	s.mu.Unlock()
-	evs := sc.turn("")
-	for _, ev := range evs {
-		if ev.Kind == runtime.EventBackgroundTask && ev.TaskID == "sub_live" &&
-			ev.BackgroundStatus != sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_RUNNING {
-			t.Fatalf("active child settled early: %+v", ev)
-		}
-	}
-	s.handleNotification("item/completed", json.RawMessage(`{"item":{"id":"act","type":"subAgentActivity","agentThreadId":"sub_live","kind":"completed"}}`))
-	s.mu.Lock()
-	running := s.bgSubagents["sub_live"].running
-	s.mu.Unlock()
-	if running {
-		t.Fatalf("explicit activity completion no longer settles the child")
-	}
-}
-
-// TestRealCodexSubagentReconcile drives the real Codex CLI end to end: a
+// TestRealCodexUnwaitedSubagentSettles drives the real Codex CLI end to end: a
 // parent spawns one child it never waits on, the turn ends, and the child
-// background row must settle from the reconcile with the child final reply.
+// background row must settle with the child final reply.
 // Opt-in: HERMESH_TEST_REAL_SUBAGENT=1 (spends model tokens on the users
 // own Codex login). Skipped otherwise.
-func TestRealCodexSubagentReconcile(t *testing.T) {
+func TestRealCodexUnwaitedSubagentSettles(t *testing.T) {
 	if os.Getenv("HERMESH_TEST_REAL_SUBAGENT") != "1" {
 		t.Skip("set HERMESH_TEST_REAL_SUBAGENT=1 to run against the real codex CLI")
 	}

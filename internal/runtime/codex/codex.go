@@ -626,7 +626,9 @@ func (d *Driver) StartSession(ctx context.Context, spec runtime.StartSpec) (runt
 		proc.Stop(time.Second)
 		return nil, errors.New("codex returned empty thread id")
 	}
+	s.mu.Lock() // readLoop reads it to tell the thread's notifications from its subagents'
 	s.codexThreadID = tr.Thread.ID
+	s.mu.Unlock()
 	s.sandbox = sandbox
 	if len(tr.Sandbox) > 0 && string(tr.Sandbox) != "null" {
 		s.sandboxes[sandbox] = tr.Sandbox
@@ -653,7 +655,6 @@ func (d *Driver) StartSession(ctx context.Context, spec runtime.StartSpec) (runt
 	if method == "thread/resume" {
 		s.syncResumedBackgroundTerminals(ctx)
 	}
-	go s.reconcileBgSubagents()
 	s.proc.SnapshotBaseline()
 	spec.Timeline.Mark("proc_baseline")
 	return s, nil
@@ -768,9 +769,8 @@ type codexSubagentState struct {
 	itemID   string
 	title    string
 	running  bool
-	// reconciling guards the post-turn reconcile so overlapping turns or a
-	// late activity event cannot settle the same child twice.
-	reconciling bool
+	// lastText is its latest message: its final reply, once its turn ends.
+	lastText string
 }
 
 func tailUTF8(s string, maxBytes int) string {
@@ -1658,7 +1658,112 @@ func (r rateLimits) limits() (runtime.Limits, bool) {
 	return out, len(out.Windows) > 0
 }
 
+// handleNotification tells the session's own thread from its subagents': Codex
+// sends the notifications of every thread a subagent runs in down the same
+// pipe, and a subagent's turn, messages and token usage are not the session's.
 func (s *session) handleNotification(method string, params json.RawMessage) {
+	var p struct {
+		ThreadID string `json:"threadId"`
+	}
+	_ = json.Unmarshal(params, &p)
+	s.mu.Lock()
+	own := p.ThreadID == "" || s.codexThreadID == "" || p.ThreadID == s.codexThreadID
+	s.mu.Unlock()
+	if own {
+		s.handleThreadNotification(method, params)
+	} else {
+		s.handleSubagentNotification(p.ThreadID, method, params)
+	}
+}
+
+// handleSubagentNotification follows a subagent's thread for its background
+// row. The turn's end settles it, waited on or not: Codex reports nothing on
+// the parent thread for a subagent the parent never waits on.
+func (s *session) handleSubagentNotification(threadID, method string, params json.RawMessage) {
+	switch method {
+	case "serverRequest/resolved": // the subagent's approvals are asked here too
+		s.handleThreadNotification(method, params)
+
+	case "item/started", "item/completed":
+		var p struct {
+			Item struct {
+				ID      string       `json:"id"`
+				Type    string       `json:"type"`
+				Text    string       `json:"text"`
+				Changes []fileChange `json:"changes"`
+			} `json:"item"`
+		}
+		if json.Unmarshal(params, &p) != nil {
+			return
+		}
+		done := method == "item/completed"
+		switch p.Item.Type {
+		case "subAgentActivity": // its own subagents have rows too
+			s.handleThreadNotification(method, params)
+		case "fileChange": // for its approval, which names no file
+			s.mu.Lock()
+			if done {
+				delete(s.fileChanges, p.Item.ID)
+			} else {
+				s.fileChanges[p.Item.ID] = p.Item.Changes
+			}
+			s.mu.Unlock()
+		case "agentMessage":
+			if text := strings.TrimSpace(p.Item.Text); done && text != "" {
+				s.mu.Lock()
+				if sub := s.bgSubagents[threadID]; sub != nil {
+					sub.lastText = text
+				}
+				s.mu.Unlock()
+			}
+		}
+
+	case "turn/started", "turn/completed":
+		var p struct {
+			Turn struct {
+				Status      string `json:"status"`
+				CompletedAt int64  `json:"completedAt"`
+				Error       struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			} `json:"turn"`
+		}
+		if json.Unmarshal(params, &p) != nil {
+			return
+		}
+		st, exit, hasExit, settled := codexCollabStateOutcome(p.Turn.Status)
+		s.mu.Lock()
+		sub := s.bgSubagents[threadID]
+		// A settled subagent runs again when it is sent more work.
+		if sub == nil || sub.running != settled {
+			s.mu.Unlock()
+			return
+		}
+		sub.running = !settled
+		ev := runtime.Event{
+			Kind:                runtime.EventBackgroundTask,
+			TaskID:              threadID,
+			ItemID:              sub.itemID,
+			ToolName:            sub.title,
+			BackgroundKind:      sessionv1.BackgroundTaskKind_BACKGROUND_TASK_KIND_SUBAGENT,
+			BackgroundStatus:    st,
+			BackgroundStopScope: sessionv1.BackgroundTaskStopScope_BACKGROUND_TASK_STOP_SCOPE_SESSION,
+			HasExitCode:         hasExit,
+			ExitCode:            exit,
+		}
+		if settled {
+			ev.Text, _ = runtime.KeepOutput(cmp.Or(sub.lastText, p.Turn.Error.Message))
+			if p.Turn.CompletedAt > 0 {
+				ev.BackgroundCompletedAt = time.Unix(p.Turn.CompletedAt, 0)
+			}
+		}
+		sub.lastText = ""
+		s.mu.Unlock()
+		s.emit(ev)
+	}
+}
+
+func (s *session) handleThreadNotification(method string, params json.RawMessage) {
 	switch method {
 	case "serverRequest/resolved":
 		var p struct {
@@ -2510,15 +2615,6 @@ func (s *session) handleNotification(method string, params json.RawMessage) {
 		for _, st := range promotedStates {
 			s.startCodexProcWatch(st)
 		}
-		// A Codex turn ends only when every child it spawned or awaited has
-		// settled, but 0.179 delivers no completion event for an un-waited
-		// child: its background row would spin "running" forever. Reconcile
-		// against Codex's own thread state. Async: the reconcile's own RPC
-		// answers are read by this same notification loop, so waiting here
-		// would deadlock it.
-		if p.Turn.Status == "completed" || p.Turn.Status == "" {
-			go s.reconcileBgSubagents()
-		}
 		switch p.Turn.Status {
 		case "completed", "":
 			s.emit(runtime.Event{Kind: runtime.EventTurnCompleted})
@@ -2605,135 +2701,6 @@ func (s *session) promoteRunningCmdsLocked(requireProcessID bool) ([]runtime.Eve
 		})
 	}
 	return promoted, promotedStates
-}
-
-// reconcileBgSubagents settles background subagent rows that Codex finished
-// without telling us. Codex 0.179 emits no subAgentActivity for a child the
-// parent never waits on, and a spawn agentsStates stays pendingInit forever,
-// so the row would keep counting up as "running" long after the work ended.
-// Codex itself is the authority: a turn only completes once every child it
-// spawned or awaited has settled, so at turn end (and at resume) any row we
-// still hold RUNNING can be checked against the child threads own turns.
-func (s *session) reconcileBgSubagents() {
-	if !s.Alive() || s.codexThreadID == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(s.sessionCtx, 10*time.Second)
-	defer cancel()
-	s.mu.Lock()
-	var pendingIDs []string
-	for cid, sub := range s.bgSubagents {
-		if sub != nil && sub.running && !sub.reconciling {
-			sub.reconciling = true
-			pendingIDs = append(pendingIDs, cid)
-		}
-	}
-	s.mu.Unlock()
-	if len(pendingIDs) == 0 {
-		return
-	}
-	var events []runtime.Event
-	for _, cid := range pendingIDs {
-		st, exit, hasEx, settled, text, completedAt := s.codexSubagentOutcome(ctx, cid)
-		s.mu.Lock()
-		sub := s.bgSubagents[cid]
-		if sub == nil {
-			s.mu.Unlock()
-			continue
-		}
-		sub.reconciling = false
-		if settled && sub.running {
-			sub.running = false
-			kept, _ := runtime.KeepOutput(text)
-			events = append(events, runtime.Event{
-				Kind:                  runtime.EventBackgroundTask,
-				TaskID:                cid,
-				ItemID:                sub.itemID,
-				ToolName:              sub.title,
-				Text:                  kept,
-				BackgroundKind:        sessionv1.BackgroundTaskKind_BACKGROUND_TASK_KIND_SUBAGENT,
-				BackgroundStatus:      st,
-				BackgroundStopScope:   sessionv1.BackgroundTaskStopScope_BACKGROUND_TASK_STOP_SCOPE_SESSION,
-				BackgroundAwaited:     false,
-				HasExitCode:           hasEx,
-				ExitCode:              exit,
-				BackgroundCompletedAt: completedAt,
-			})
-		}
-		s.mu.Unlock()
-	}
-	for _, ev := range events {
-		s.emit(ev)
-	}
-}
-
-// codexSubagentOutcome asks Codex what became of one child thread. The child
-// is resumed read-only (its rollout is replayed, no model call), its latest
-// turns status and final message are read, then it is unsubscribed so the
-// app-server does not keep it loaded. settled is false when Codex cannot say
-// (an unknown thread, an RPC error, a still-active child) and the row then
-// stays RUNNING rather than being guessed at.
-func (s *session) codexSubagentOutcome(ctx context.Context, cid string) (st sessionv1.BackgroundTaskStatus, exit int32, hasEx, settled bool, text string, completedAt time.Time) {
-	running := sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_RUNNING
-	raw, err := s.call(ctx, "thread/resume", map[string]any{"threadId": cid, "cwd": s.spec.Workdir})
-	if err != nil {
-		return running, 0, false, false, "", time.Time{}
-	}
-	defer func() {
-		uctx, ucancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer ucancel()
-		_, _ = s.call(uctx, "thread/unsubscribe", map[string]any{"threadId": cid})
-	}()
-	var resumed struct {
-		Thread struct {
-			Status struct {
-				Type string `json:"type"`
-			} `json:"status"`
-		} `json:"thread"`
-	}
-	_ = json.Unmarshal(raw, &resumed)
-	switch resumed.Thread.Status.Type {
-	case "active", "waitingOnApproval", "waitingOnUserInput":
-		return running, 0, false, false, "", time.Time{}
-	}
-	raw, err = s.call(ctx, "thread/turns/list", map[string]any{
-		"threadId": cid, "limit": 1, "itemsView": "summary", "sortDirection": "desc",
-	})
-	if err != nil {
-		return running, 0, false, false, "", time.Time{}
-	}
-	var page struct {
-		Data []struct {
-			Status      string `json:"status"`
-			CompletedAt *int64 `json:"completedAt"`
-			Items       []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"items"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(raw, &page) != nil || len(page.Data) == 0 {
-		return running, 0, false, false, "", time.Time{}
-	}
-	turn := page.Data[0]
-	if turn.CompletedAt != nil && *turn.CompletedAt > 0 {
-		completedAt = time.Unix(*turn.CompletedAt, 0)
-	}
-	for i := len(turn.Items) - 1; i >= 0; i-- {
-		if turn.Items[i].Type == "agentMessage" && strings.TrimSpace(turn.Items[i].Text) != "" {
-			text = strings.TrimSpace(turn.Items[i].Text)
-			break
-		}
-	}
-	switch turn.Status {
-	case "completed", "":
-		return sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_COMPLETED, 0, true, true, text, completedAt
-	case "interrupted", "cancelled", "canceled":
-		return sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_STOPPED, 130, true, true, text, completedAt
-	case "failed":
-		return sessionv1.BackgroundTaskStatus_BACKGROUND_TASK_STATUS_FAILED, 1, true, true, text, completedAt
-	}
-	return running, 0, false, false, "", time.Time{}
 }
 
 func (s *session) promoteYieldedRunningCmds() {
