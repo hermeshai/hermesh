@@ -1,6 +1,6 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import fs from "node:fs";
-import { clickToClose, fixture, launch, sessionList } from "./app";
+import { clickToClose, fixture, launch, sessionList, snap, thisComputer } from "./app";
 
 async function openSession(page: Page, title: string) {
   await (await sessionList(page)).getByText(title, { exact: true }).click();
@@ -110,6 +110,94 @@ test("Remote Desktop (Scheme B): tucked into ⋯ for remote environments only, s
     await expect(page.getByTestId("screen-stage")).toHaveAttribute("data-live", "1", { timeout: 30_000 });
     await page.getByTestId("screen-close-btn").click();
     await expect(page.getByTestId("screen-panel")).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+type Item = { id?: string; label?: string; detail?: string; enabled?: boolean };
+
+/** Stands in for the system's pop-up menus: keeps the next one shown, and chooses the item named want in it. */
+async function menuOf(app: ElectronApplication, open: () => Promise<void>, want = ""): Promise<string[]> {
+  await app.evaluate(({ ipcMain }, want) => {
+    const g = globalThis as unknown as { shown?: string[] };
+    g.shown = undefined;
+    ipcMain.removeHandler("popup-menu");
+    ipcMain.handle("popup-menu", (_e, items: Item[]) => {
+      g.shown = items.flatMap((i) => (i.label ? [i.label] : []));
+      return items.find((i) => i.label === want)?.id ?? null;
+    });
+  }, want);
+  await open();
+  await expect.poll(() => app.evaluate(() => Boolean((globalThis as unknown as { shown?: string[] }).shown))).toBe(true);
+  return app.evaluate(() => (globalThis as unknown as { shown: string[] }).shown);
+}
+
+test("wherever a computer shows, its menu opens Remote Desktop: over its group in the sidebar, on the overview's map, in the settings", async () => {
+  const { app, page } = await launch();
+  const onWorkMac = ["远程桌面", "在 work-mac 上新建会话", "环境设置…"];
+  const live = async () => {
+    await expect(page.getByTestId("screen-stage")).toHaveAttribute("data-live", "1", { timeout: 30_000 });
+    await expect(page.getByTestId("screen-header")).toContainText("work-mac");
+  };
+  const close = async () => {
+    await page.getByTestId("screen-close-btn").click();
+    await expect(page.getByTestId("screen-panel")).toHaveCount(0);
+  };
+  try {
+    await page.setViewportSize({ width: 1440, height: 820 });
+
+    // The map: a click still shows what goes through the computer, now beside a way onto it; its context menu has all.
+    const map = page.getByRole("region", { name: "链路" });
+    const node = map.getByRole("button", { name: "work-mac", exact: true });
+    await node.click();
+    const condition = page.locator(".wcond");
+    await expect(condition).toContainText("work-mac 上的任务");
+    await page.mouse.move(0, 0);
+    await snap(page, "computer-overview");
+    await condition.getByRole("button", { name: "远程桌面" }).click();
+    await live();
+    await snap(page, "computer-overview-open");
+    await close();
+    expect(await menuOf(app, () => node.click({ button: "right" }), "远程桌面")).toEqual(onWorkMac);
+    await live();
+    await close();
+    // This computer has none.
+    await map.getByRole("button", { name: thisComputer, exact: true }).click();
+    await expect(condition).toContainText(thisComputer);
+    await expect(condition.getByRole("button", { name: "远程桌面" })).toHaveCount(0);
+
+    // Grouped by environment: the computer over its group opens the menu and leaves the group as it is; the name folds it.
+    const list = await sessionList(page);
+    await page.getByRole("button", { name: "视图选项" }).click();
+    await page.getByRole("menu", { name: "视图选项" }).getByRole("menuitem", { name: /分组/ }).hover();
+    await page.getByRole("menu", { name: "分组" }).getByRole("menuitemradio", { name: "按环境" }).click();
+    await page.keyboard.press("Escape");
+    const group = list.getByRole("group", { name: "work-mac", exact: true });
+    const icon = page.getByTestId("machine-icon-work-mac");
+    await icon.hover();
+    await snap(page, "computer-sidebar");
+    expect(await menuOf(app, () => icon.click(), "远程桌面")).toEqual(onWorkMac);
+    await live();
+    await close();
+    const heading = group.getByRole("button", { name: "work-mac", exact: true });
+    await expect(heading).toHaveAttribute("aria-expanded", "true");
+    expect(await menuOf(app, () => heading.click({ button: "right" }))).toEqual(onWorkMac);
+    await heading.click();
+    await expect(heading).toHaveAttribute("aria-expanded", "false");
+    expect(await menuOf(app, () => list.getByRole("button", { name: `${thisComputer} 的操作` }).click())).toEqual([
+      `在 ${thisComputer} 上新建会话`,
+      "环境设置…",
+    ]);
+    // A new session there.
+    await menuOf(app, () => icon.click(), "在 work-mac 上新建会话");
+    await expect(page.getByTestId("composer-submit-btn")).toBeVisible();
+
+    // The settings' own list of environments.
+    const settings = await openSettings(app, page, "env");
+    const row = settings.getByRole("navigation", { name: "设置" }).getByRole("button", { name: /^work-mac/ });
+    expect(await menuOf(app, () => row.click({ button: "right" }), "远程桌面")).toEqual(["远程桌面"]);
+    await live();
   } finally {
     await app.close();
   }
