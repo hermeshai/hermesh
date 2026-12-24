@@ -123,6 +123,8 @@
     "color7": "Gray"
   },
   "accountMenu": {
+    "usage": "Usage and Limits",
+    "usageLow": "{{agent}} {{left}}% left",
     "settings": "Settings…"
   },
   "sessionMenu": {
