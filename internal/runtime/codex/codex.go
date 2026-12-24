@@ -532,6 +532,7 @@ func (d *Driver) StartSession(ctx context.Context, spec runtime.StartSpec) (runt
 		sandboxes:        map[string]json.RawMessage{},
 		fileChanges:      map[string][]fileChange{},
 		serverReqs:       map[string]context.CancelFunc{},
+		sideThreads:      map[string]*sideQuery{},
 		selection:        proto.Clone(spec.Selection).(*sessionv1.ModelSelection),
 		effectiveMode:    spec.EffectiveMode,
 		interactionMode:  spec.InteractionMode,
@@ -819,6 +820,7 @@ type session struct {
 	fileChanges     map[string][]fileChange       // fileChange itemId -> its changes, for its approval
 	serverReqs      map[string]context.CancelFunc // Codex's pending requests to us, by id
 	usage, turnBase tokenCounts                   // the thread's token totals: now, and when this turn started
+	sideThreads     map[string]*sideQuery         // side threadId -> the side question waiting on it
 }
 
 type fileChange struct {
@@ -1326,8 +1328,133 @@ func (s *session) Close() error {
 	if s.sessionCancel != nil {
 		s.sessionCancel()
 	}
+	s.mu.Lock()
+	for _, q := range s.sideThreads {
+		q.finish(errors.New("session closed"))
+	}
+	s.sideThreads = nil
+	s.mu.Unlock()
 	s.closeOnce.Do(func() { s.proc.Stop(2 * time.Second) })
 	return nil
+}
+
+// sideQuery is one side question (runtime.SideQuerier) waiting on its own ephemeral Codex thread.
+type sideQuery struct {
+	mu   sync.Mutex
+	text string
+	done chan struct{}
+	err  error
+}
+
+func (q *sideQuery) finish(err error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	select {
+	case <-q.done:
+	default:
+		q.err = err
+		close(q.done)
+	}
+}
+
+func (q *sideQuery) addText(text string) {
+	q.mu.Lock()
+	q.text += text
+	q.mu.Unlock()
+}
+
+// AskSide answers a question beside the thread, as Codex's /btw does: on an ephemeral thread of this
+// app-server connection, so the main thread's turn, history and token counts are untouched. Its notifications
+// are taken by sideThreadNote before they reach the main thread's handling.
+func (s *session) AskSide(ctx context.Context, prompt string) (string, error) {
+	if !s.Alive() {
+		return "", runtime.ErrSessionClosed
+	}
+	raw, err := s.call(ctx, "thread/start", map[string]any{"cwd": s.spec.Workdir, "ephemeral": true})
+	if err != nil {
+		return "", fmt.Errorf("codex side thread: %w", err)
+	}
+	var tr struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	_ = json.Unmarshal(raw, &tr)
+	if tr.Thread.ID == "" {
+		return "", errors.New("codex side thread: empty thread id")
+	}
+	threadID := tr.Thread.ID
+	q := &sideQuery{text: "", done: make(chan struct{})}
+	s.mu.Lock()
+	if s.sideThreads == nil {
+		s.sideThreads = map[string]*sideQuery{}
+	}
+	s.sideThreads[threadID] = q
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.sideThreads, threadID)
+		s.mu.Unlock()
+		_, _ = s.call(context.WithoutCancel(ctx), "thread/archive", map[string]any{"threadId": threadID})
+	}()
+	if _, err := s.call(ctx, "turn/start", map[string]any{"threadId": threadID, "input": buildTurnInput(prompt, nil)}); err != nil {
+		return "", fmt.Errorf("codex side turn: %w", err)
+	}
+	select {
+	case <-q.done:
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return q.text, q.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// sideThreadNote takes a notification of a side thread: true when it was one. It collects the final
+// agent message and ends the question on turn/completed; nothing of it reaches the main thread.
+func (s *session) sideThreadNote(method string, params json.RawMessage) bool {
+	var p struct {
+		ThreadID string `json:"threadId"`
+		Turn     struct {
+			Status string `json:"status"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		} `json:"turn"`
+		Item struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"item"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.ThreadID == "" {
+		return false
+	}
+	s.mu.Lock()
+	q := s.sideThreads[p.ThreadID]
+	s.mu.Unlock()
+	if q == nil {
+		return false
+	}
+	switch method {
+	case "item/completed":
+		if p.Item.Type == "agentMessage" {
+			q.addText(p.Item.Text)
+		}
+	case "turn/completed":
+		switch p.Turn.Status {
+		case "completed", "":
+			q.finish(nil)
+		case "failed":
+			msg := "side turn failed"
+			if p.Turn.Error != nil && p.Turn.Error.Message != "" {
+				msg = p.Turn.Error.Message
+			}
+			q.finish(errors.New(msg))
+		default:
+			q.finish(fmt.Errorf("side turn %s", p.Turn.Status))
+		}
+	}
+	return true
 }
 
 func (s *session) emit(ev runtime.Event) {
@@ -1400,6 +1527,9 @@ func (s *session) readLoop() {
 			s.mu.Unlock()
 			go s.handleServerRequest(ctx, *m.ID, m.Method, m.Params)
 		default:
+			if s.sideThreadNote(m.Method, m.Params) {
+				return
+			}
 			s.handleNotification(m.Method, m.Params)
 		}
 	})

@@ -279,6 +279,13 @@ type Titler interface {
 	SetTitle(ctx context.Context, title string) error
 }
 
+// SideQuerier is implemented by a live Session that can answer a question beside the
+// conversation, as Codex's /btw does: without a turn on the main thread, so its history and
+// token counts are untouched. Not supported by every provider; the answer is the agent's final text.
+type SideQuerier interface {
+	AskSide(ctx context.Context, prompt string) (string, error)
+}
+
 type TitleGenRequest struct {
 	Prompt    string
 	Images    []TurnAttachment

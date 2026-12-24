@@ -51,6 +51,7 @@ func runScriptedAppServer(logPath string) {
 		return answers[id]
 	}
 	turns := 0
+	sideThreads := 0
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	for sc.Scan() {
@@ -74,6 +75,16 @@ func runScriptedAppServer(logPath string) {
 			if sandbox == "" {
 				sandbox = "null"
 			}
+			var sp struct {
+				Ephemeral bool `json:"ephemeral"`
+			}
+			json.Unmarshal(m.Params, &sp)
+			if sp.Ephemeral {
+				// A side question's thread: its own id, so its notifications are told apart.
+				sideThreads++
+				reply(map[string]any{"thread": map[string]any{"id": fmt.Sprintf("th_side_%d", sideThreads)}, "model": "gpt-5.5", "sandbox": json.RawMessage(sandbox)})
+				continue
+			}
 			reply(map[string]any{"thread": map[string]any{"id": "th_1"}, "model": "gpt-5.5", "sandbox": json.RawMessage(sandbox)})
 		case "config/read":
 			reply(map[string]any{"config": map[string]any{"sandbox_workspace_write": map[string]any{
@@ -83,19 +94,33 @@ func runScriptedAppServer(logPath string) {
 			turns++
 			turn := fmt.Sprintf("turn_%d", turns)
 			var p struct {
-				Input []struct {
+				ThreadID string `json:"threadId"`
+				Input    []struct {
 					Text string `json:"text"`
 				} `json:"input"`
 			}
 			json.Unmarshal(m.Params, &p)
+			thread := p.ThreadID
+			if thread == "" {
+				thread = "th_1"
+			}
 			reply(map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
+			if strings.HasPrefix(thread, "th_side_") {
+				// A side question's turn: it answers PONG and ends, as a side thread's own notifications.
+				go func() {
+					write(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": thread, "turn": map[string]any{"id": turn, "status": "inProgress"}}})
+					write(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": thread, "item": map[string]any{"id": "side_1", "type": "agentMessage", "text": "PONG"}}})
+					write(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": thread, "turn": map[string]any{"id": turn, "status": "completed"}}})
+				}()
+				continue
+			}
 			var steps []struct {
 				Send  json.RawMessage `json:"send"`
 				Await json.RawMessage `json:"await"`
 			}
 			json.Unmarshal([]byte(p.Input[0].Text), &steps)
 			go func() {
-				write(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": "th_1", "turn": map[string]any{"id": turn, "status": "inProgress"}}})
+				write(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": thread, "turn": map[string]any{"id": turn, "status": "inProgress"}}})
 				for _, st := range steps {
 					if st.Send != nil {
 						writeRaw(st.Send)
@@ -104,7 +129,7 @@ func runScriptedAppServer(logPath string) {
 						<-answered(string(st.Await))
 					}
 				}
-				write(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "th_1", "turn": map[string]any{"id": turn, "status": "completed"}}})
+				write(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": thread, "turn": map[string]any{"id": turn, "status": "completed"}}})
 			}()
 		default:
 			reply(map[string]any{})
@@ -191,6 +216,51 @@ func (sc *scripted) turn(steps ...any) []runtime.Event {
 		case <-timeout:
 			sc.t.Fatalf("turn did not end; events: %+v", evs)
 		}
+	}
+}
+
+// TestAskSideAnswersBesideTheThread: a side question (runtime.SideQuerier) runs on its own ephemeral thread.
+// Its answer comes back, its notifications never reach the main thread (a main turn stays intact), and
+// the side thread is archived afterwards.
+func TestAskSideAnswersBesideTheThread(t *testing.T) {
+	sc := startScripted(t, identityv1.RuntimeMode_RUNTIME_MODE_FULL_ACCESS, 0, "")
+	q, ok := sc.sess.(runtime.SideQuerier)
+	if !ok {
+		t.Fatal("the Codex session is not a runtime.SideQuerier")
+	}
+	type result struct {
+		text string
+		err  error
+	}
+	got := make(chan result, 1)
+	go func() {
+		text, err := q.AskSide(context.Background(), "[]")
+		got <- result{text, err}
+	}()
+	// A main turn while the side question waits: its events must all be the main thread's.
+	mainEvs := sc.turn(notify("item/completed", map[string]any{"threadId": "th_1", "item": map[string]any{"id": "m_1", "type": "agentMessage", "text": "MAIN"}}))
+	for _, ev := range mainEvs {
+		if ev.Text == "PONG" {
+			t.Fatalf("the side answer leaked into the main thread: %+v", ev)
+		}
+	}
+	var r result
+	select {
+	case r = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the side question never ended")
+	}
+	if r.err != nil || r.text != "PONG" {
+		t.Fatalf("AskSide = %q, %v; want PONG", r.text, r.err)
+	}
+	var archived bool
+	for _, m := range sc.sent() {
+		if string(m["method"]) == `"thread/archive"` && strings.Contains(string(m["params"]), "th_side_1") {
+			archived = true
+		}
+	}
+	if !archived {
+		t.Fatal("the side thread was not archived")
 	}
 }
 
