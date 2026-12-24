@@ -342,7 +342,8 @@ button{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){.busy>i{animation:none}}
 /* The sessions' heading, with the view menu at its end. */
 .side-h{height:34px;flex:none;display:flex;align-items:center;padding:0 8px 0 18px;font-size:12.5px;color:var(--l2)}
-.side-h .tb{margin-left:auto}
+.side-h-tools{margin-left:auto;display:flex;align-items:center;gap:2px}
+.side-h .tb{margin-left:0}
 .side-list{position:relative;flex:1;overflow-y:auto;min-height:0;padding:0 8px 8px;scrollbar-width:thin}
 .side-sessions>[role=group]{display:flex;flex-direction:column;gap:1px}
 /* An empty group's line and "Show more" start flush with the group heading and session titles. */

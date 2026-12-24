@@ -519,7 +519,7 @@ function PlaceStep({ machine, several, path, listing: given, group, upgrade, age
                     ),
                   )
                 : option("group", t("addGroup.group"), t("addGroup.hint"), list)}
-              {option("inPlace", t("addProject.inPlace"), t("addProject.inPlaceHint"))}
+              {option("inPlace", t("addProject.inPlace"), t(kind === "several" ? "addProject.inPlaceFolderHint" : "addProject.inPlaceHint"))}
             </div>
           )}
           {inside && (

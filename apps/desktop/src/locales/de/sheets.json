@@ -57,6 +57,7 @@
     "baseRef": "Standard-Basis",
     "worktreeHint": "Jede Aufgabe arbeitet auf ihrem eigenen Branch und Worktree, sodass deine offenen Änderungen unberührt bleiben.",
     "inPlaceHint": "Agenten ändern Dateien direkt in diesem Ordner, als würdest du Claude Code selbst hier starten; kein separater Branch oder Änderungsverlauf.",
+    "inPlaceFolderHint": "Der gesamte Ordner ist ein Arbeitsbereich: Seine Sitzungen arbeiten alle hier, ohne Worktrees und ohne auszuwählende Repositories.",
     "adding": "Wird hinzugefügt…",
     "add": "Hinzufügen",
     "recent": "Zuletzt genutzte Repositorys",

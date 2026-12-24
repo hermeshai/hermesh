@@ -334,12 +334,39 @@ export function Sidebar() {
       </nav>
       <div className="side-h">
         <span>{t("sidebar.sessions")}</span>
-        <ListViewMenu />
+        <span className="side-h-tools">
+          <NewProjectButton />
+          <ListViewMenu />
+        </span>
       </div>
       <Sessions now={now} />
       <UpdateReminder other={<ImportReminder />} />
       <AccountMenu />
     </aside>
+  );
+}
+
+/**
+ * ＋ by the list's title: a new project, which is also the list's grouping by project (the ＋ on a group starts a
+ * session in it). Shown while an environment can take one; it opens the sheet the settings and the composer do.
+ */
+function NewProjectButton() {
+  const { t } = useTranslation("common");
+  const st = useStore();
+  const any = st.machines.find((m) => m.online || m.local);
+  if (!any) return null;
+  // This Mac adds in process, online or not.
+  const target = st.machines.find((m) => m.local) ?? any;
+  return (
+    <button
+      className="tb"
+      data-testid="sidebar-new-project"
+      title={t("sidebar.newProject")}
+      aria-label={t("sidebar.newProject")}
+      onClick={() => st.set({ sheet: { kind: "addProject", machineId: target.machineId } })}
+    >
+      <Icon name="plus" />
+    </button>
   );
 }
 

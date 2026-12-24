@@ -57,6 +57,7 @@
     "baseRef": "Default base",
     "worktreeHint": "Each task works on its own branch and worktree, leaving the files you’re editing alone.",
     "inPlaceHint": "Agents make changes right in this folder, as if you ran Claude Code here yourself; there is no separate branch or change history.",
+    "inPlaceFolderHint": "The whole folder is one workspace: its sessions all work here, with no worktrees and no repositories to pick.",
     "adding": "Adding…",
     "add": "Add",
     "recent": "Recent Repositories",

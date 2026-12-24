@@ -56,6 +56,7 @@
     "attention_one": "{{count}} item needs you",
     "attention_other": "{{count}} items need you",
     "sessions": "Tasks",
+    "newProject": "New project",
     "noneNow": "None right now",
     "emptyTitle": "No tasks yet",
     "emptyBody": "Conversations you start and tasks Her sends to agents show up here.",

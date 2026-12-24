@@ -54,6 +54,7 @@
     "search": "検索",
     "attention_other": "{{count}} 件の対応が必要",
     "sessions": "タスク",
+    "newProject": "新規プロジェクト",
     "noneNow": "現在はありません",
     "emptyTitle": "まだタスクがありません",
     "emptyBody": "開始した会話や、Her がエージェントに依頼したタスクがここに表示されます。",
