@@ -10,7 +10,6 @@ import {
   HerSmallCatView,
   hexWithAlpha,
   LIGHT_PALETTE,
-  triggerLightHaptic,
 } from '../design/Theme';
 import { L, ReminderDto, ReminderOptionsDto } from '../gen/hermesh_sdk';
 import {
@@ -95,6 +94,9 @@ export struct RemindersView {
         guideState: s.guideState,
         notificationsAllowed: this.notificationsAllowed,
         hideSecondDevice: s.getBoolPref('hideSecondDevice', false),
+        onlyInUseTold: s.getBoolPref('notificationPrefs.onlyInUseTold', false),
+        onlyInUseEnabled: s.getNotificationPrefs().onlyInUse,
+        deviceLabel: s.wideLayout ? 'Tablet' : 'Phone',
         putOff: s.putOffReminders,
       };
       list = eng
@@ -158,7 +160,6 @@ export struct RemindersView {
         .accessibilityGroup(true)
         .accessibilityDescription(this.opened ? L('Expanded') : L('Collapsed'))
         .onClick(() => {
-          triggerLightHaptic();
           this.getUIContext().animateTo({ duration: 300, curve: Curve.EaseInOut }, () => {
             this.opened = !this.opened;
           });
@@ -271,9 +272,11 @@ struct ReminderCardView {
 
   private close(): void {
     const s: AppStore = AppStore.instance;
-    triggerLightHaptic();
     if (this.reminder.kind === 'pairing') {
       s.dismissPairingCode(this.reminder.pairingCode);
+    } else if (this.reminder.kind === 'onlyInUse') {
+      s.setBoolPref('notificationPrefs.onlyInUseTold', true);
+      s.notify();
     } else {
       s.putOffReminder(this.reminder.id);
     }
@@ -289,7 +292,6 @@ struct ReminderCardView {
   private open(): void {
     const s: AppStore = AppStore.instance;
     const r: ReminderDto = this.reminder;
-    triggerLightHaptic();
     if (r.kind === 'demo') {
       const eng = s.getEngine();
       const sessionId: string = eng !== null ? eng.runDemoTask() : '';
@@ -320,6 +322,9 @@ struct ReminderCardView {
     } else if (r.kind === 'notificationsOff') {
       s.putOffReminder(r.id);
       this.turnOnNotifications();
+    } else if (r.kind === 'onlyInUse') {
+      s.setBoolPref('notificationPrefs.onlyInUseTold', true);
+      this.openNotificationSettings();
     } else if (r.kind === 'secondDevice') {
       s.putOffReminder(r.id);
       s.openSheet(createSheetEntry('AddDevice'));
@@ -409,7 +414,7 @@ struct ReminderCardView {
       })
 
       if (this.reminder.later.length > 0) {
-        Row() {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 13,
@@ -418,8 +423,10 @@ struct ReminderCardView {
         }
         .width(44)
         .height(40)
-        .justifyContent(FlexAlign.Center)
-        .accessibilityDescription(L('Close'))
+        .padding(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText(L('Close'))
         .onClick(() => {
           this.close();
         })
@@ -429,6 +436,6 @@ struct ReminderCardView {
     .backgroundColor(this.palette.isDark ? '#121212' : '#FFFFFF')
     .borderRadius(22)
     .border({ width: 0.5, color: hexWithAlpha(this.palette.ink, 0.1) })
-    .shadow({ radius: 22, color: 'rgba(0, 0, 0, 0.11)', offsetX: 0, offsetY: 6 })
+    .shadow(this.palette.isDark ? { radius: 0, color: Color.Transparent } : { radius: 22, color: 'rgba(0, 0, 0, 0.11)', offsetX: 0, offsetY: 6 })
   }
 }

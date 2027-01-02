@@ -5,7 +5,8 @@
 
 import "./polyfills.ts";
 import { installArkJsPolyfills, type ArkJsHostConstructors } from "./polyfills.ts";
-import { create } from "@bufbuild/protobuf";
+import { create, equals } from "@bufbuild/protobuf";
+import type { PermissionMode } from "@hermesh/her-protocol";
 import {
   AgentDefaultsSchema,
   AgentSpeed,
@@ -21,6 +22,8 @@ import {
   Workspace,
 } from "@hermesh/proto/identity";
 import {
+  ClientSchema,
+  DeviceSchema,
   GrantSpecSchema,
   MigrationDecisionKind,
   MigrationPhase,
@@ -28,6 +31,7 @@ import {
   type Client,
   type Device,
   type GetStatusResponse,
+  MachineSchema,
   type Machine,
   type MigrateSessionProgress,
   type PairingDetails,
@@ -38,6 +42,7 @@ import {
 } from "@hermesh/proto/local";
 import {
   AgentProblem,
+  AgentStatusSchema,
   StorageCleanupPhase,
   WorkspaceBlock,
   type NetworkProxyStatus,
@@ -48,6 +53,7 @@ import { NamedKey } from "@hermesh/proto/screen";
 import {
   ApprovalDecision,
   AttachmentRefSchema,
+  DispatchIntent,
   FailureKind,
   FileContentKind,
   FileNow,
@@ -65,6 +71,7 @@ import {
   RuntimeRequestKind,
   SessionEventSchema,
   SessionProjectionSchema,
+  SessionSchema,
   SessionStatus,
   TurnItemKind,
   WorkspaceStrategySchema,
@@ -78,19 +85,56 @@ import {
   type SessionProjection,
 } from "@hermesh/proto/session";
 import { pickAgentMachine, projectWorktree } from "@hermesh/core/composer";
-import { isProjectGroup } from "@hermesh/core/groups";
+import { evaluateMigrationTarget } from "@hermesh/core/migration";
+import { finishedTurns } from "@hermesh/core/unread";
+import { sideChatUnread } from "@hermesh/core/sideChat";
+export {
+  ScreenTyping,
+  screenKeyBarInsertDelta,
+  screenViewportFraction,
+  type ScreenEcho,
+  type ScreenRectDto,
+} from "./screenTyping.ts";
+export { sideCommand } from "@hermesh/core/sideChat";
+import { canAskHerToInstall, herProviderInstallPrompt } from "@hermesh/core/herProviderInstall";
+import { hasProviderUpdate, joinFolderPath, machineVisualKind } from "@hermesh/core/machines";
+export { hasProviderUpdate };
+export {
+  folderCrumbs,
+  folderName,
+  isUnchoosableFolderRoot,
+  joinFolderPath,
+  normalizeBrowserPath,
+  type FolderCrumb,
+} from "@hermesh/core/machines";
+import {
+  groupBranches,
+  isProjectGroup,
+  listedProjects,
+  memberProjectId as coreMemberProjectId,
+  namesInAnyScript,
+} from "@hermesh/core/groups";
+export { listedProjects };
 import { addedTo, asksOf, canPublish, newerTurns } from "@hermesh/core/published";
 import {
+  HER_AGENT,
   displayTitle,
   herChildren,
   herParentOf,
+  isChannelPlace,
   isHerConversation,
   mergeSessions,
   updatedDate,
 } from "@hermesh/core/sessions";
 import { projectIdFromFolder as coreProjectIdFromFolder } from "@hermesh/core/signin";
-import { listTime } from "@hermesh/core/text";
-import { applySessionEvent, mergeSessionProjectionPage, pendingRequestOf } from "@hermesh/core/threads";
+import { agoText, listTime } from "@hermesh/core/text";
+
+export { agoText };
+import {
+  createGitRefreshScheduler,
+  type GitRefreshScheduler,
+} from "@hermesh/core/gitRefresh";
+import { applySessionEvent, mergeSessionProjectionPage, pendingRequestOf, queuedRunsOf } from "@hermesh/core/threads";
 import {
   activeTodoSteps,
   liveReasoningText,
@@ -104,16 +148,34 @@ import {
   fileOfCode,
   fileOfLink,
   fileView,
+  pageTabTitle,
   groupChangesByRepo,
   parseUnifiedDiff,
   type DiffFile,
 } from "./fileRefs.ts";
+export { pageTabTitle };
 import {
   HER_CURATED_CONNECTOR_CATALOG,
   HerController,
+  browserInstallProgressText,
+  herChannelAccountLine,
+  herChannelPlaceLine,
+  herChannelStateText,
+  isHeadlessLinuxBrowser,
+  liveBrowserFrameMatches,
+  herReadPercent,
+  herReadingKey,
+  herThinkingForModel,
+  parseHerModelReference,
+  visibleModelGroups,
   type HerApprovalCardDto,
   type HerApprovalDiffLineDto,
   type HerAttachmentFileDto,
+  type HerEditMessageDto,
+  type HerPictureInputDto,
+  type HerSendMessageOptionsDto,
+  type HerModelRefDto,
+  type HerThinkingFallbackDto,
   type HerBrowserSettingsDto,
   type HerBrowserSiteExceptionDto,
   type HerCatalogConnectorDto,
@@ -153,7 +215,13 @@ import {
   type HerProgressAgentDetailDto,
   type HerProgressPostDto,
   type HerProviderRowDto,
+  browserAllSitesEdits,
+  browserExtensionEdits,
+  browserSiteEdits,
+  browserSiteKey,
+  extractHerReturnedInput,
   type HerReplyQuoteDto,
+  type HerReturnedInputDto,
   type HerRoutineDetailDto,
   type HerRoutineEventDto,
   type HerRoutineGroupDto,
@@ -174,6 +242,7 @@ import {
   type HerStorageUsageDto,
   type HerSubscriptionStatusDto,
   type HerTeamWorkCardDto,
+  type HerWorkGroupDto,
   type HerWebSearchDto,
   type HerWebSearchSourceDto,
   type HerWebSearchTestDto,
@@ -186,6 +255,100 @@ import {
   type WorkbookCellDto,
   type WorkbookTileDto,
 } from "./herController.ts";
+import { hostedAccountDeletionBrowserUrl } from "./hostedDeletion.ts";
+export {
+  screenLinkTransition,
+  screenResumeAllowed,
+  type ScreenLinkTransitionDto,
+} from "./screenState.ts";
+export {
+  connectionNoticeFor,
+  formatStepClock,
+  isRetryingConnectionNotice,
+  shouldShowStepWait,
+  STEP_WAIT_MIN_SEC,
+  STEP_WAIT_TURN_GAP_SEC,
+  type SessionConnectionFactsDto,
+} from "./sessionStatus.ts";
+export {
+  assetMimeType,
+  gitCompareUrl,
+  gitEncodeRefPath,
+  gitHttpsUrl,
+  gitOpenBranchUrl,
+  gitRepoBaseUrl,
+  referencedRelativeAssetPaths,
+  refersToOwnFiles,
+  relativeAssetRequestPath,
+  resolveRelativeSessionAssetPath,
+} from "./gitLinks.ts";
+import type { ProviderModelOptionDto } from "./providerDefaults.ts";
+import {
+  EnvironmentOrderStabilizer,
+  environmentSortTierRank,
+  resolveEnvironmentConnectionState,
+  type EnvironmentConnectionContext,
+  type EnvironmentConnectionDto,
+  type EnvironmentMachineStateInput,
+  type EnvironmentOrderItemDto,
+  type EnvironmentOrderOptionsDto,
+  type EnvironmentOrderResultDto,
+} from "./environmentOrder.ts";
+export {
+  EnvironmentOrderStabilizer,
+  environmentSortTierRank,
+  resolveEnvironmentConnectionState,
+  type EnvironmentConnectionContext,
+  type EnvironmentConnectionDto,
+  type EnvironmentMachineStateInput,
+  type EnvironmentOrderItemDto,
+  type EnvironmentOrderOptionsDto,
+  type EnvironmentOrderResultDto,
+};
+export { hostedAccountDeletionBrowserUrl };
+export {
+  providerEffortAfterModelChange,
+  providerEffortChoices,
+  providerEffortsForModel,
+  providerHasEffortPicker,
+  providerModelsStateView,
+  providerModelTitle,
+  type ProviderDefaultsShape,
+  type ProviderModelsStateView,
+  type ProviderModelOptionDto,
+} from "./providerDefaults.ts";
+import {
+  herCacheFilePath,
+  herFilePreviewKind,
+  moveWebSearchSourceOrder,
+  parseHerChannelMessage,
+  type HerChannelMessageDto,
+  type HerFileCacheHost,
+} from "./herParity.ts";
+export {
+  herCacheFilePath,
+  herFilePreviewKind,
+  moveWebSearchSourceOrder,
+  parseHerChannelMessage,
+  visibleModelGroups,
+  type HerChannelMessageDto,
+  type HerFileCacheHost,
+};
+import {
+  HARMONY_BEARER_BLUETOOTH,
+  HARMONY_BEARER_CELLULAR,
+  HARMONY_BEARER_ETHERNET,
+  HARMONY_BEARER_VPN,
+  HARMONY_BEARER_WIFI,
+  HARMONY_NET_CAP_INTERNET,
+  HARMONY_NET_CAP_PORTAL,
+  HARMONY_NET_CAP_VALIDATED,
+  NetworkMonitorTracker,
+  isCellularOnlySignature,
+  networkSignatureFromCapabilities,
+  type NetworkTransitionAction,
+  type NetworkTransitionResult,
+} from "./networkState.ts";
 import {
   buildHostedLoginUrl,
   buildJoinInviteUrl,
@@ -217,6 +380,7 @@ import {
   type LinkMapDto,
   type LinkMapEdgeDto,
   type LinkMapNodeDto,
+  type LinkFocusDto,
   type MachineProblemDto,
   type NormalizedProxyUrlDto,
   type ParsedDeepLinkDto,
@@ -245,6 +409,7 @@ import {
   encodeScreenMove,
   encodeScreenShowPointer,
   encodeScreenText,
+  encodeScreenView,
   encodeScreenWheel,
   newCommandId,
   type FfiTransport,
@@ -252,6 +417,8 @@ import {
 } from "./localApi.ts";
 import {
   buildMarkdownBlocks,
+  decoratedPrompt,
+  decoratedRuns,
   liftMath,
   sanitizeStreamingMarkdown,
   unwrapCarousels,
@@ -259,14 +426,23 @@ import {
   type MdInlineRun,
 } from "./markdown.ts";
 import {
+  applyNoticeToBadgeItems,
+  badgeItemForDelivery,
+  badgeItemsFromWorld,
+  buildNotificationWantParams,
   deriveNoticeHpkeKeyNonce,
   formatNoticeContent,
+  isNoticeDeliverySettled,
+  noticeAvatarName,
   noticeBrief,
+  noticeDeliveryRecordFromFormatted,
   noticeExcerpt,
+  notifyIdForThread,
   openSealedNotice,
   quickAnswerable,
   type FormattedNoticeContent,
   type NoticeCryptoProvider,
+  type NoticeDeliveryRecord,
 } from "./notice.ts";
 import {
   SCRATCH_PROJECT,
@@ -299,11 +475,23 @@ import {
   statusTitle,
   toggleInteractionMode,
   withKnownState,
+  buildSidePanelTab,
+  closeSidePanelTab,
+  combineQueuedRunsPayload,
+  archiveKeptToastText,
+  archiveToastText,
+  formatSingleProjectBranches,
+  migrationBlockedMessage,
+  migrationShortReason,
+  openSidePanelTab,
+  resolveNewSessionWorkspace,
   withReasoning,
   type AttachmentRefDto,
   type BackgroundTaskDto,
+  type BranchListItemDto,
   type ChangedFileEntry,
   type ChangedRepoGroup,
+  type CombinedQueuePayloadDto,
   type ComposerBranchDto,
   type ComposerCatalogDto,
   type ComposerModelDto,
@@ -311,19 +499,23 @@ import {
   type ComposerProjectMemberDto,
   type ComposerProviderDto,
   type ComposerReasoningChoiceDto,
+  type ContinueOnMenuStateDto,
   type DeliverableItemDto,
   type FailedWorkspaceSwitchDto,
   type GrantScopeEditorDto,
+  type GroupBranchDto,
   type GroupedDirDiffDto,
   type MarkSeenTriggerDto,
   type MessageProposalDto,
   type MessageQuoteDto,
+  type MigrationPreflightDto,
   type MigrationTargetOptionDto,
   type ParsedFileDiff,
   type PlanReviewDetailDto,
   type PublishedViewerDto,
   type QueuedRunDto,
   type ResolvedFileMetaDto,
+  type ResolvedWorkspaceDto,
   type RichCheckpointDto,
   type RichPendingRequestDto,
   type RichQuestionOptionDto,
@@ -332,9 +524,12 @@ import {
   type RichSessionFailureBannerDto,
   type RichTranscriptStepDto,
   type SecretInputDetailDto,
+  type SessionBranchesDto,
   type SessionEmailInviteDto,
   type SessionListOptionsDto,
   type SessionPublishInfoDto,
+  type SidePanelTabDto,
+  type SidePanelTabKind,
   type SessionReadState,
   type SessionReadTrackerOptions,
   type SessionSearchFilterDto,
@@ -362,6 +557,8 @@ import {
   sha256,
 } from "./sha256.ts";
 import {
+  SIGNING_TYPES,
+  matchesSigningExpectation,
   SigningRefusalBatchError,
   SigningRefusalError,
   codingAgentTitle,
@@ -394,6 +591,7 @@ import {
   formatSwiftString,
   herL,
   kitL,
+  mailLocale,
   registerStringTable as rawRegisterStringTable,
   sessionsL,
   setStringTableLoader as rawSetStringTableLoader,
@@ -401,6 +599,7 @@ import {
   useLanguage as applyLanguage,
   type StringTable,
 } from "./strings.ts";
+import { emailErrorText, inviteErrorText, mappedError, publishError } from "./shareErrors.ts";
 import {
   cleanShellCommand,
   effectiveCodeLang,
@@ -553,6 +752,7 @@ export interface StatusDto {
   relayPhase: string;
   relayRttMs: number;
   relayLastError: string;
+  relayRetryCount: number;
 }
 
 export interface AgentLimitWindowDto {
@@ -565,6 +765,7 @@ export interface AgentProviderDto {
   name: string;
   title: string;
   available: boolean;
+  disabled: boolean;
   loggedIn: boolean;
   version: string;
   models: string[];
@@ -574,15 +775,23 @@ export interface AgentProviderDto {
 }
 
 export interface MachineDto {
+  methods: string[];
+  herMethods: string[];
+  canAskHer: boolean;
+  namesInAnyScript: boolean;
   machineId: string;
   name: string;
+  visualKind: string;
   platform: string;
   online: boolean;
+  syncing: boolean;
   paused: boolean;
   version: string;
   diskFreeGb: string;
   herEnabled: boolean;
   herRunning: boolean;
+  herLacksGrant: boolean;
+  herUnread: number;
   screenAvailable: boolean;
   screenCanControl: boolean;
   agents: AgentProviderDto[];
@@ -600,12 +809,15 @@ export interface MachineDto {
   screenOff: boolean;
   screenError: string;
   screenViewer: string;
+  screenWay: string;
   proxyMode: string;
   proxyUrl: string;
   detectedSystemProxy: string;
 }
 
 export interface ProjectDto {
+  isRepo: boolean;
+  offByDefaultIds: string[];
   machineId: string;
   projectId: string;
   path: string;
@@ -616,6 +828,7 @@ export interface ProjectDto {
   isGroup: boolean;
   memberIds: string[];
   useWorktree: boolean;
+  unlisted: boolean;
 }
 
 export interface ClientGrantDto {
@@ -633,6 +846,16 @@ export interface ClientGrantDto {
   fingerprint: string;
   lastSeenSec: number;
   daysLeft: number;
+  /** Whether the grant has an explicit scope spec (a grant still being signed has none). */
+  hasSpec: boolean;
+  machineIds: string[];
+  projectIds: string[];
+}
+
+export interface GrantReachDto {
+  clientId: string;
+  label: string;
+  all: boolean;
 }
 
 export interface DeviceDto {
@@ -700,14 +923,27 @@ export interface SessionCardDto {
   pendingSummary: string;
   pinned: boolean;
   isHer: boolean;
+  isChannelPlace: boolean;
+  herPlaceKind: string;
+  herPlaceName: string;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   createdBy: string;
+  createdAs: string;
   currentTool: string;
   turnStartedAtSec: number;
   unread: boolean;
   pendingProposals: number;
 }
 
+export interface ActivityDto {
+  on: boolean;
+  inUseElsewhere: boolean;
+  alerts: boolean;
+}
+
 export interface WorldSnapshotDto {
+  cached?: boolean;
   status: StatusDto;
   machines: MachineDto[];
   projects: ProjectDto[];
@@ -723,6 +959,7 @@ export interface WorldSnapshotDto {
   accountEmail: string;
   publishedAvailable: boolean;
   unreadSessionIds: string[];
+  activity: ActivityDto | null;
 }
 
 export interface TranscriptRowDto {
@@ -807,6 +1044,7 @@ export interface SigningBatchDto {
   reissue: boolean;
   deleteOnly?: boolean;
   createRootOnly?: boolean;
+  expected?: boolean;
   cards: SigningCard[];
   refusalError: string;
 }
@@ -839,6 +1077,18 @@ export interface DeliverableBytes {
 export interface JoinTicket {
   code: string;
   verificationCode: string;
+}
+
+// Single workspace-shell output event: incremental chunk or the terminal
+// completion/error frame carrying exit code, timeout, truncation and RPC error.
+export interface WorkspaceShellOutput {
+  chunk: string;
+  done: boolean;
+  exitCode: number;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+  errorMessage: string;
 }
 
 // --- P2–P8 High-Level Nominal DTOs ---
@@ -892,6 +1142,7 @@ export interface ArchiveCheckResultDto {
   sessionIds: string[];
   childCount: number;
   uncommittedFiles: number;
+  uncommittedTaskCount: number;
   localFiles: string[];
   hasWarning: boolean;
   timedOut: boolean;
@@ -909,12 +1160,19 @@ export interface StartRichSessionParamsDto {
   useWorktree?: boolean;
   baseRef?: string;
   branch?: string;
+  fromRemote?: boolean;
   memberProjectIds?: string[];
   title?: string;
   prompt: string;
   attachments?: AttachmentRefDto[];
   parentSessionId?: string;
   parentRelationship?: string;
+}
+
+export function usesSystemPreview(name: string, mime: string): boolean {
+  const view = fileView(name);
+  return view === "pdf" || view === "office" || view === "media" ||
+    /^(?:audio\/|video\/|application\/(?:pdf|msword|vnd\.(?:ms-|openxmlformats-)))/i.test(mime);
 }
 
 export interface SessionFileDetailDto {
@@ -1128,7 +1386,30 @@ export interface NetworkProxyViewDto {
   detectedSystemUrl: string;
 }
 
+export interface ProviderMaintenanceDto {
+  provider: string;
+  packageName: string;
+  targetVersion: string;
+  managedVersion: string;
+  native: boolean;
+  account: string;
+  autoUpdate: boolean;
+}
+
+export interface ProviderOperationDto {
+  requestId: string;
+  provider: string;
+  action: string;
+  expectedVersion: string;
+  targetVersion: string;
+  phase: string;
+  detail: string;
+  updatedUnixMs: number;
+}
+
 export interface MachineProviderDetailDto {
+  packageName: string;
+  activeRequestId: string;
   name: string;
   title: string;
   available: boolean;
@@ -1140,10 +1421,13 @@ export interface MachineProviderDetailDto {
   detail: string;
   problemKind: string;
   defaultModel: string;
+  ownModel: string;
   defaultEffort: string;
+  ownEffort: string;
   defaultSpeed: string;
-  models: string[];
-  efforts: string[];
+  ownSpeed: string;
+  models: ProviderModelOptionDto[];
+  modelsState: string;
   managedVersion: string;
   targetVersion: string;
   nativeInstaller: boolean;
@@ -1155,6 +1439,8 @@ export interface MachineProviderDetailDto {
 }
 
 export interface MachineDetailDto {
+  providerMaintenance: ProviderMaintenanceDto[];
+  providerOperations: ProviderOperationDto[];
   machine: MachineDto;
   deviceKeyId: string;
   deviceKind: string;
@@ -1471,6 +1757,7 @@ function mapStatus(s: GetStatusResponse | undefined): StatusDto {
     relayPhase: s?.relayHealth?.phase || (s?.relayConnected ? "connected" : ""),
     relayRttMs: s?.relayHealth?.rttMs ?? 0,
     relayLastError: s?.relayHealth?.lastError ?? "",
+    relayRetryCount: s?.relayHealth?.retryCount ?? 0,
   };
 }
 
@@ -1481,6 +1768,7 @@ function mapMachine(m: Machine): MachineDto {
     name: a.name,
     title: codingAgentTitle(a.name),
     available: a.available,
+    disabled: a.disabled === true,
     loggedIn: a.loggedIn,
     version: a.version,
     models: a.models.map((mod) => mod.id),
@@ -1495,13 +1783,24 @@ function mapMachine(m: Machine): MachineDto {
   return {
     machineId: m.machineId,
     name: m.machineName || m.status?.name || m.machineId.slice(0, 12),
+    visualKind: machineVisualKind(m),
     platform: m.status?.platform ?? "",
     online: m.online,
+    syncing: m.syncing === true,
     paused: m.status?.paused === true,
     version: m.version || m.status?.version || "",
     diskFreeGb,
     herEnabled: m.her?.enabled === true || m.status?.her?.enabled === true,
+    herLacksGrant:
+      (m.her?.enabled === true || m.status?.her?.enabled === true) &&
+      (m.status?.her?.mesh ?? m.her?.mesh ?? false) !== true &&
+      ((m.status?.her?.clientPublicKey?.length ?? m.her?.clientPublicKey?.length ?? 0) > 0),
+    methods: [...(m.status?.methods ?? [])],
+    herMethods: [...((m.status?.her ?? m.her)?.methods ?? [])],
+    canAskHer: canAskHerToInstall(m),
+    namesInAnyScript: namesInAnyScript(m),
     herRunning: m.her?.running === true || m.status?.her?.running === true,
+    herUnread: m.her?.unread ?? 0,
     screenAvailable: m.status?.screen?.available === true,
     screenCanControl: m.status?.screen?.canControl === true,
     agents,
@@ -1519,6 +1818,7 @@ function mapMachine(m: Machine): MachineDto {
     screenOff: m.status?.screen?.off === true,
     screenError: m.status?.screen?.error ?? "",
     screenViewer: m.status?.screen?.viewer ?? "",
+    screenWay: m.status?.screen?.way ?? "",
     proxyMode: mapProxyModeString(m.status?.networkProxy?.mode, false),
     proxyUrl: m.status?.networkProxy?.url ?? "",
     detectedSystemProxy: m.status?.networkProxy?.detectedSystemUrl ?? "",
@@ -1534,9 +1834,12 @@ function mapProject(p: Project): ProjectDto {
     defaultBranch: p.defaultBaseRef || "main",
     description: p.description,
     agents: [...p.agents],
+    isRepo: p.repo,
+    offByDefaultIds: p.members.filter((m) => m.offByDefault).map((m) => m.projectId),
     isGroup: isProjectGroup(p),
     memberIds: p.members.map((m) => m.projectId),
     useWorktree: projectWorktree(p),
+    unlisted: p.unlisted === true,
   };
 }
 
@@ -1558,7 +1861,27 @@ function mapClient(c: Client, nowMs: number = Date.now()): ClientGrantDto {
     fingerprint: c.fingerprint ?? "",
     lastSeenSec: Number(c.lastSeen?.seconds ?? 0n),
     daysLeft,
+    hasSpec: c.spec !== undefined,
+    machineIds: [...(c.spec?.machineIds ?? [])],
+    projectIds: [...(c.spec?.projectIds ?? [])],
   };
+}
+
+/**
+ * The grants a new project on a machine would reach at once, without anyone
+ * signing anything: those whose machines include it and whose projects are
+ * all ("*") or name it. all: by "*".
+ */
+export function grantsReaching(
+  clients: Array<ClientGrantDto>,
+  machineId: string,
+  projectId: string
+): Array<GrantReachDto> {
+  return clients
+    .filter((c) => !c.revoked && c.hasSpec)
+    .filter((c) => c.machineIds.includes("*") || c.machineIds.includes(machineId))
+    .filter((c) => c.projectIds.includes("*") || (projectId !== "" && c.projectIds.includes(projectId)))
+    .map((c) => ({ clientId: c.clientId, label: c.label, all: c.projectIds.includes("*") }));
 }
 
 function mapDevice(d: Device): DeviceDto {
@@ -1654,7 +1977,13 @@ function mapSession(
     pendingSummary: pendingQ,
     pinned: s.pinned,
     isHer: her,
+    isChannelPlace: isChannelPlace(s),
+    herPlaceKind: s.herSource?.placeKind ?? "",
+    herPlaceName: s.herSource?.placeName ?? "",
+    providerSessionRef: s.providerSessionRef ?? "",
+    offlineQueued: s.offlineQueued === true,
     createdBy: s.createdBy ?? "",
+    createdAs: s.createdAs ?? "",
     currentTool: s.progress?.currentTool ?? "",
     turnStartedAtSec: Number(s.progress?.turnStartedAt?.seconds ?? 0n),
     unread: unreadIds ? unreadIds.has(s.sessionId) : false,
@@ -1729,12 +2058,52 @@ function emptySessionCard(): SessionCardDto {
     pendingSummary: "",
     pinned: false,
     isHer: false,
+    isChannelPlace: false,
+    herPlaceKind: "",
+    herPlaceName: "",
+    providerSessionRef: "",
+    offlineQueued: false,
     createdBy: "",
+    createdAs: "",
     currentTool: "",
     turnStartedAtSec: 0,
     unread: false,
     pendingProposals: 0,
   };
+}
+
+// Render the saved projection without installing stale state in the Watch engine.
+function cachedMachines(snapshot: WorldSnapshotDto): Machine[] {
+  return snapshot.machines.map((m) => create(MachineSchema, {
+    machineId: m.machineId, machineName: m.name, online: m.online, local: m.local,
+    her: { enabled: m.herEnabled, running: m.herRunning, unread: m.herUnread },
+    status: {
+      platform: m.platform, paused: m.paused, runningSessions: m.runningSessions,
+      agents: m.agents.map(({ name, available, disabled, loggedIn }) => ({ name, available, disabled, loggedIn })),
+    },
+  }));
+}
+
+function cachedProjection(snapshot: WorldSnapshotDto): World {
+  return {
+    ...emptyWorld,
+    machines: cachedMachines(snapshot),
+    clients: snapshot.clients.map(({ clientId, label, revoked }) => create(ClientSchema, { clientId, label, revoked })),
+    devices: snapshot.devices.map(({ machineId }) => create(DeviceSchema, { machineId })),
+    sessions: snapshot.sessions.map((s) => create(SessionSchema, {
+      sessionId: s.sessionId, machineId: s.machineId, createdBy: s.createdBy, agent: s.agent,
+      status: s.status === "running" ? SessionStatus.RUNNING : s.status === "waiting" ? SessionStatus.WAITING_INPUT :
+        s.status === "failed" ? SessionStatus.CRASHED : SessionStatus.IDLE,
+    })),
+  };
+}
+
+export function cachedEnvironmentCards(snapshot: WorldSnapshotDto): EnvironmentCardDto[] {
+  return computeEnvironmentCards(cachedProjection(snapshot), Date.now());
+}
+
+export function cachedLinkMap(snapshot: WorldSnapshotDto, width: number, picked: string): LinkMapDto {
+  return computeLinkMap(cachedProjection(snapshot), width, picked);
 }
 
 export function createEmptyWorldSnapshot(): WorldSnapshotDto {
@@ -1754,6 +2123,7 @@ export function createEmptyWorldSnapshot(): WorldSnapshotDto {
     accountEmail: "",
     publishedAvailable: false,
     unreadSessionIds: [],
+    activity: null,
   };
 }
 
@@ -2038,6 +2408,7 @@ function mapPublishedSessionDto(page: PublishedSession | undefined, world: World
         : page.mode === PublishMode.PEOPLE
           ? "people"
           : "",
+    capturedAtSec: Number(page.capturedAt?.seconds ?? 0n),
     newerTurns: sess ? (newerTurns(page, sess) ?? null) : null,
     asks: asksOf(page).map(mapPublishedViewerDto),
     viewers: addedTo(page).map(mapPublishedViewerDto),
@@ -2151,9 +2522,18 @@ function mapWake(w: Wake): WakeItemDto {
 const MD_LINK_RE = /\[[^\]]*\]\(([^)\s]+)\)/g;
 const MD_INLINE_CODE_RE = /`([^`\n]{1,260})`/g;
 
+const SESSION_PAGE_ITEM_LIMIT = 80;
+const STREAM_BATCH_PACE_MS = 80;
+
+export function preserveHistory(current: RichSessionDetailDto, live: RichSessionDetailDto): RichSessionDetailDto {
+  return { ...live, steps: current.steps, earliestItemSeq: current.earliestItemSeq, hasEarlierItems: current.hasEarlierItems };
+}
+
 function collectCandidateMarkdownPaths(proj: SessionProjection, onlySettled: boolean): string[] {
   const out = new Set<string>();
-  for (const it of proj.items) {
+  const start = Math.max(0, proj.items.length - 24);
+  for (let i = start; i < proj.items.length; i++) {
+    const it = proj.items[i]!;
     if (it.kind !== TurnItemKind.ASSISTANT_MESSAGE || !it.text) continue;
     if (onlySettled && it.streaming) continue;
     MD_LINK_RE.lastIndex = 0;
@@ -2179,6 +2559,41 @@ function collectCandidateMarkdownPaths(proj: SessionProjection, onlySettled: boo
 
 // --- High-level Runtime Controller for ArkTS AppModel ---
 
+// MessageQuote is limited to 2000 Unicode characters by the machine.
+export function sideAnswerQuote(itemId: string, text: string, partial: boolean): MessageQuoteDto {
+  const excerpt = Array.from(text).slice(0, 2000).join("");
+  return { itemId, text: excerpt, side: true, own: false, partial: partial || excerpt !== text, note: "", mark: false };
+}
+
+export interface SideModelDto {
+  instanceId: string;
+  model: string;
+  label: string;
+  reasoningEffort?: string;
+  efforts?: string[];
+  providerName?: string;
+  agent?: string;
+}
+
+export interface CheckpointDiffStatDto {
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+}
+
+export interface SideChatInfoDto {
+  ready: boolean;
+  archived: boolean;
+  id: string;
+  unread: boolean;
+  turns: number;
+  models: SideModelDto[];
+}
+
+const herPermissions: Record<string, PermissionMode> = {
+  supervised: "manual", auto_edits: "accept-edits", auto: "auto", full_access: "bypass-permissions",
+};
+
 export class HermeshEngine {
   readonly client: HarmonyClient;
   readonly isDemo: boolean;
@@ -2186,15 +2601,35 @@ export class HermeshEngine {
   readonly readTracker: SessionReadTracker;
 
   private demoCtrl: DemoController | null;
+  private foreground = true;
+  private stopped = false;
+  private markVisibleSideSeen?: () => void;
   private worldStream: StreamHandle | null = null;
+  private worldReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private signStream: StreamHandle | null = null;
-  private signSettleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private resumeSigning?: () => void;
   private worldState: World = emptyWorld;
   private onWorldListener: ((world: WorldSnapshotDto) => void) | null = null;
+  private onSigningBatchListener: ((batch: SigningBatchDto) => void) | null = null;
+  private onCancelBatchListener: ((batchId: string) => void) | null = null;
+  private watchPaused = false;
   private pendingSignReqs = new Map<string, SigningRequest>();
+  private usagePages = new Map<string, UsageViewDto>();
+  private lastDetail?: {
+    projection: SessionProjection;
+    world: World;
+    providers?: ProviderInstance[];
+    files?: Record<string, ResolvedFileMetaDto>;
+    minute: number;
+    language: string;
+    detail: RichSessionDetailDto;
+  };
   private cachedProjections = new Map<string, SessionProjection>();
+  private knownMachineStatus = new Map<string, NonNullable<Machine["status"]>>();
   private cachedProvidersByMachine = new Map<string, ProviderInstance[]>();
   private resolvedFilesBySession = new Map<string, Record<string, ResolvedFileMetaDto>>();
+  private gitScheduler: GitRefreshScheduler | null = null;
+  private visibleSessionIds: Set<string> = new Set<string>();
 
   constructor(
     transport: FfiTransport,
@@ -2231,17 +2666,27 @@ export class HermeshEngine {
   }
 
   stop(): void {
+    this.stopped = true;
+    this.markVisibleSideSeen = undefined;
+    this.knownMachineStatus.clear();
+    this.usagePages.clear();
+    this.lastDetail = undefined;
+    if (this.worldReconnectTimer !== null) {
+      clearTimeout(this.worldReconnectTimer);
+      this.worldReconnectTimer = null;
+    }
     this.worldStream?.close();
     this.worldStream = null;
-    this.signStream?.close();
-    this.signStream = null;
-    for (const timer of this.signSettleTimers.values()) {
-      clearTimeout(timer);
-    }
-    this.signSettleTimers.clear();
+    this.stopSigningWatch();
+    this.resumeSigning = undefined;
     this.onWorldListener = null;
+    this.onSigningBatchListener = null;
+    this.onCancelBatchListener = null;
+    this.watchPaused = false;
     this.her.stop();
     this.readTracker.dispose();
+    this.gitScheduler?.dispose();
+    this.gitScheduler = null;
     this.demoCtrl?.stop();
     this.demoCtrl = null;
   }
@@ -2278,6 +2723,20 @@ export class HermeshEngine {
 
   runDemoTask(): string {
     return this.demoCtrl?.runDemoTask() ?? "";
+  }
+
+  /** Demo mode: simulate the other end asking to connect, as iOS DemoPairingSheet. */
+  async simulateDemoPairing(kind: string): Promise<string> {
+    if (!this.isDemo || this.demoCtrl === null) return "";
+    const code = this.demoCtrl.pairing(kind);
+    try {
+      const res = await this.client.listPairingRequests();
+      this.worldState = { ...this.worldState, pairings: res.pairings };
+      this.onWorldListener?.(this.snapshot());
+    } catch {
+      // Watch still delivers the broadcast pairing.
+    }
+    return code;
   }
 
   private signingHints(): SigningHints {
@@ -2325,12 +2784,74 @@ export class HermeshEngine {
       accountEmail: this.worldState.sharing?.accountEmail ?? "",
       publishedAvailable: this.worldState.published?.available === true,
       unreadSessionIds: [...unreadSet],
+      activity: this.worldState.activity
+        ? {
+            on: this.worldState.activity.on === true,
+            inUseElsewhere: this.worldState.activity.inUseElsewhere === true,
+            alerts: this.worldState.activity.alerts === true,
+          }
+        : null,
     };
   }
 
+  private isDiskFreeOnlyMachineDelta(ev: WatchResponse): boolean {
+    if (
+      ev.reset ||
+      ev.status !== undefined ||
+      ev.sessions.length > 0 ||
+      ev.deletedSessionIds.length > 0 ||
+      ev.projects.length > 0 ||
+      ev.removedProjects.length > 0 ||
+      ev.clients.length > 0 ||
+      ev.removedGrantIds.length > 0 ||
+      ev.devices.length > 0 ||
+      ev.removedDeviceKeyIds.length > 0 ||
+      ev.pairings.length > 0 ||
+      ev.removedPairingCodes.length > 0 ||
+      ev.removedMachineIds.length > 0 ||
+      ev.sharing !== undefined ||
+      ev.publishedSessions !== undefined ||
+      ev.activity !== undefined ||
+      (ev.workVersion !== undefined && ev.workVersion !== 0n && Number(ev.workVersion) !== this.worldState.workVersion)
+    ) {
+      return false;
+    }
+    if (ev.machines.length === 0) {
+      return true;
+    }
+    const prevById = new Map(this.worldState.machines.map((m) => [m.machineId, m]));
+    for (const next of ev.machines) {
+      const prev = prevById.get(next.machineId);
+      if (!prev) return false;
+      // Provider operations, versions and method lists can change without an agent count change.
+      const status = next.status && { ...next.status, diskFreeBytes: prev.status?.diskFreeBytes ?? 0n };
+      if (!equals(MachineSchema, prev, { ...next, status })) return false;
+    }
+    return true;
+  }
+
   applyWatchEvent(ev: WatchResponse): WorldSnapshotDto {
+    const prevMachines = this.worldState.machines;
+    const owner = this.worldState.status?.ownerId;
+    const prevSessions = this.worldState.sessions;
     this.worldState = applyWatch(this.worldState, ev);
-    this.her.updateWorld(this.worldState.machines, this.worldState.sessions);
+    if (owner !== this.worldState.status?.ownerId) this.knownMachineStatus.clear();
+    if (ev.reset || ev.removedMachineIds.length) {
+      const present = new Set(this.worldState.machines.map((m) => m.machineId));
+      for (const id of this.knownMachineStatus.keys()) if (!present.has(id)) this.knownMachineStatus.delete(id);
+    }
+    for (const m of ev.machines) if (m.status) this.knownMachineStatus.set(m.machineId, m.status);
+    if (
+      ev.reset ||
+      ev.machines.length > 0 ||
+      ev.removedMachineIds.length > 0 ||
+      ev.sessions.length > 0 ||
+      ev.deletedSessionIds.length > 0 ||
+      this.worldState.machines !== prevMachines ||
+      this.worldState.sessions !== prevSessions
+    ) {
+      this.her.updateWorld(this.worldState.machines, this.worldState.sessions, this.worldState.clients);
+    }
     if (this.worldState.loaded) {
       this.readTracker.reconcile(this.worldState.sessions, {
         deletedIds: ev.deletedSessionIds,
@@ -2344,26 +2865,85 @@ export class HermeshEngine {
     onSigningBatch: (batch: SigningBatchDto) => void,
     onCancelBatch?: (batchId: string) => void,
   ): void {
+    this.stopped = false;
+    this.watchPaused = false;
     this.onWorldListener = onWorld;
-    this.worldStream?.close();
-    this.worldStream = this.client.watch(
-      (ev) => {
-        onWorld(this.applyWatchEvent(ev));
-      },
-      () => {
-        // Reconnect handled by lifecycle resume
-      },
-    );
+    this.onSigningBatchListener = onSigningBatch;
+    this.onCancelBatchListener = onCancelBatch ?? null;
+    this.resumeWatch();
+  }
 
-    this.signStream?.close();
-    for (const timer of this.signSettleTimers.values()) {
-      clearTimeout(timer);
+  /** Stops the world/signing streams during a full background pause; resumeWatch() opens them again. */
+  pauseWatch(): void {
+    if (this.stopped) return;
+    this.watchPaused = true;
+    if (this.worldReconnectTimer !== null) {
+      clearTimeout(this.worldReconnectTimer);
+      this.worldReconnectTimer = null;
     }
-    this.signSettleTimers.clear();
+    this.worldStream?.close();
+    this.worldStream = null;
+    this.stopSigningWatch();
+    this.resumeSigning = undefined;
+  }
+
+  /** Opens the world/signing streams after the core is answering again. */
+  resumeWatch(): void {
+    if (this.stopped || !this.onWorldListener) return;
+    this.watchPaused = false;
+    if (this.worldReconnectTimer !== null) {
+      clearTimeout(this.worldReconnectTimer);
+      this.worldReconnectTimer = null;
+    }
+    const onWorld = this.onWorldListener;
+    const openWorldWatch = () => {
+      if (this.stopped || this.watchPaused) return;
+      this.worldStream?.close();
+      this.worldStream = this.client.watch(
+        (ev) => {
+          if (this.isDiskFreeOnlyMachineDelta(ev)) {
+            this.worldState = applyWatch(this.worldState, ev);
+            return;
+          }
+          onWorld(this.applyWatchEvent(ev));
+        },
+        () => {
+          this.worldStream = null;
+          if (this.stopped || this.watchPaused || this.isDemo || this.worldReconnectTimer !== null) return;
+          this.worldReconnectTimer = setTimeout(() => {
+            this.worldReconnectTimer = null;
+            openWorldWatch();
+          }, 500);
+        },
+      );
+    };
+    openWorldWatch();
+
+    this.stopSigningWatch();
+    this.resumeSigning = () => {
+      if (!this.signStream && this.onSigningBatchListener) {
+        this.signStream = this.watchSigning(this.onSigningBatchListener, this.onCancelBatchListener ?? undefined);
+      }
+    };
+    this.resumeSigning();
+  }
+
+  private stopSigningWatch(): void {
+    this.signStream?.close();
+    this.signStream = null;
+    this.client.expectedSigning = undefined;
+    this.pendingSignReqs.clear();
+  }
+
+  private watchSigning(
+    onSigningBatch: (batch: SigningBatchDto) => void,
+    onCancelBatch?: (batchId: string) => void,
+  ): StreamHandle {
+    const signSettleTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const queuedByBatch = new Map<string, SigningRequest[]>();
 
     const flushBatch = (bid: string) => {
-      this.signSettleTimers.delete(bid);
+      signSettleTimers.delete(bid);
       const batch = queuedByBatch.get(bid);
       queuedByBatch.delete(bid);
       if (!batch || batch.length === 0) return;
@@ -2400,7 +2980,11 @@ export class HermeshEngine {
       const reissue = signable.length > 0 ? isReissueBatch(signable, hints) : false;
       try {
         const cards = signable.length > 0 ? previewSigningBatch(signable, hints) : [];
+        const expectation = this.client.expectedSigning;
+        const expected = !!expectation && !createRootOnly && matchesSigningExpectation(expectation, batch, cards, firstSetup);
+        if (expected) this.client.expectedSigning = undefined;
         onSigningBatch({
+          expected,
           batchId: bid,
           requestIds: batch.map((r) => r.requestId),
           reason: signingAuthReason(cards, caller, reissue, firstSetup),
@@ -2434,79 +3018,100 @@ export class HermeshEngine {
       }
     };
 
-    this.signStream = this.client.watchSigningRequests(
-      (req) => {
-        if (req.cancel) {
-          const cancelId = req.batchId || req.requestId;
-          if (req.batchId) {
-            const existingTimer = this.signSettleTimers.get(req.batchId);
-            if (existingTimer) {
-              clearTimeout(existingTimer);
-              this.signSettleTimers.delete(req.batchId);
+    const receive = (req: SigningRequest) => {
+      if (req.cancel) {
+        const cancelId = req.batchId || req.requestId;
+        if (req.batchId) {
+          const existingTimer = signSettleTimers.get(req.batchId);
+          if (existingTimer) {
+            clearTimeout(existingTimer);
+            signSettleTimers.delete(req.batchId);
+          }
+          queuedByBatch.delete(req.batchId);
+          for (const [rid, pending] of this.pendingSignReqs) {
+            if (pending.batchId === req.batchId) {
+              this.pendingSignReqs.delete(rid);
             }
-            queuedByBatch.delete(req.batchId);
-            for (const [rid, pending] of this.pendingSignReqs) {
-              if (pending.batchId === req.batchId) {
-                this.pendingSignReqs.delete(rid);
+          }
+        }
+        if (req.requestId) {
+          this.pendingSignReqs.delete(req.requestId);
+          for (const [bid, list] of queuedByBatch) {
+            const filtered = list.filter((x) => x.requestId !== req.requestId);
+            if (filtered.length === 0) {
+              queuedByBatch.delete(bid);
+              const t = signSettleTimers.get(bid);
+              if (t) {
+                clearTimeout(t);
+                signSettleTimers.delete(bid);
               }
+            } else if (filtered.length !== list.length) {
+              queuedByBatch.set(bid, filtered);
             }
           }
-          if (req.requestId) {
-            this.pendingSignReqs.delete(req.requestId);
-            for (const [bid, list] of queuedByBatch) {
-              const filtered = list.filter((x) => x.requestId !== req.requestId);
-              if (filtered.length === 0) {
-                queuedByBatch.delete(bid);
-                const t = this.signSettleTimers.get(bid);
-                if (t) {
-                  clearTimeout(t);
-                  this.signSettleTimers.delete(bid);
-                }
-              } else if (filtered.length !== list.length) {
-                queuedByBatch.set(bid, filtered);
-              }
-            }
-          }
-          if (cancelId) {
-            onCancelBatch?.(cancelId);
-          }
-          return;
         }
+        if (cancelId) {
+          onCancelBatch?.(cancelId);
+        }
+        return;
+      }
 
-        if (req.show) {
-          return;
-        }
-        if (!req.requestId || this.pendingSignReqs.has(req.requestId)) {
-          return;
-        }
+      if (req.show) {
+        return;
+      }
+      if (!req.requestId || this.pendingSignReqs.has(req.requestId)) {
+        return;
+      }
 
-        const bid = req.batchId || req.requestId;
-        const list = queuedByBatch.get(bid) ?? [];
-        if (list.some((x) => x.requestId === req.requestId)) {
-          return;
-        }
-        list.push(req);
-        queuedByBatch.set(bid, list);
+      const bid = req.batchId || req.requestId;
+      const list = queuedByBatch.get(bid) ?? [];
+      if (list.some((x) => x.requestId === req.requestId)) {
+        return;
+      }
+      list.push(req);
+      queuedByBatch.set(bid, list);
 
-        const prevTimer = this.signSettleTimers.get(bid);
-        if (prevTimer) {
-          clearTimeout(prevTimer);
-        }
-        if (req.createRootKey || req.deleteRootKey) {
+      const prevTimer = signSettleTimers.get(bid);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+      }
+      if (req.createRootKey || req.deleteRootKey) {
+        flushBatch(bid);
+        return;
+      }
+      signSettleTimers.set(
+        bid,
+        setTimeout(() => {
           flushBatch(bid);
-          return;
-        }
-        this.signSettleTimers.set(
-          bid,
-          setTimeout(() => {
-            flushBatch(bid);
-          }, 150),
-        );
+        }, 150),
+      );
+    };
+
+    let stream: StreamHandle | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const reconnect = () => {
+      if (closed || this.isDemo || retry !== undefined) return;
+      retry = setTimeout(open, 1000);
+    };
+    const open = () => {
+      retry = undefined;
+      if (closed) return;
+      try {
+        stream = this.client.watchSigningRequests(receive, reconnect);
+      } catch {
+        reconnect();
+      }
+    };
+    open();
+    return {
+      close: () => {
+        closed = true;
+        clearTimeout(retry);
+        stream?.close();
+        for (const timer of signSettleTimers.values()) clearTimeout(timer);
       },
-      () => {
-        // Signing stream ended
-      },
-    );
+    };
   }
 
   getSigningPayloads(requestIds: readonly string[]): SigningPayloadItem[] {
@@ -2569,6 +3174,11 @@ export class HermeshEngine {
     return withoutSolvedReminders(putOff, this.worldState, Date.now());
   }
 
+  restoreCachedHer(snapshot: WorldSnapshotDto): void {
+    // Allow the existing offline conversation store to hydrate without opening live streams.
+    this.her.updateWorld(cachedMachines(snapshot).map((m) => ({ ...m, online: false, local: false })));
+  }
+
   getEnvironmentCards(): EnvironmentCardDto[] {
     return computeEnvironmentCards(this.worldState, Date.now());
   }
@@ -2577,8 +3187,74 @@ export class HermeshEngine {
     return computeNextGuideStep(this.worldState);
   }
 
-  getLinkMap(widthVp: number, pickedNodeId: string): LinkMapDto {
-    return computeLinkMap(this.worldState, widthVp, pickedNodeId);
+  getLinkMap(
+    widthVp: number,
+    pickedNodeId: string,
+    focus: LinkFocusDto | null = null,
+    dipped: boolean = false,
+  ): LinkMapDto {
+    return computeLinkMap(this.worldState, widthVp, pickedNodeId, focus, dipped);
+  }
+
+  /** Records the sessions currently visible so Git refreshes prioritize them. */
+  setVisibleSessions(ids: string[]): void {
+    this.visibleSessionIds = new Set<string>(ids);
+  }
+
+  private ensureGitScheduler(): GitRefreshScheduler {
+    if (this.gitScheduler !== null) return this.gitScheduler;
+    const scheduler = createGitRefreshScheduler({
+      getSnapshot: () => {
+        const unreachable = new Set<string>();
+        for (const machine of this.worldState.machines) {
+          if (
+            !machine.local &&
+            (!machine.online ||
+              machine.unreachable.length > 0 ||
+              (machine.tunnel !== undefined && machine.tunnel.phase === "unreachable"))
+          ) {
+            unreachable.add(machine.machineId);
+          }
+        }
+        return {
+          ready: !this.stopped && this.foreground && this.worldState.loaded,
+          sessions: this.worldState.sessions,
+          selectedId: this.readTracker.viewingSessionId,
+          visibleIds: this.visibleSessionIds,
+          unreachable,
+        };
+      },
+      runRpc: async (params) => {
+        const res = await this.client.refreshGitStatus(
+          "",
+          params.sessionIds,
+          params.syncRemote,
+          params.force,
+        );
+        if (res.sessions.length > 0) {
+          this.worldState = {
+            ...this.worldState,
+            sessions: mergeSessions(this.worldState.sessions, res.sessions),
+          };
+          this.onWorldListener?.(this.snapshot());
+        }
+        return res.sessions.map((sess) => sess.sessionId);
+      },
+    });
+    this.gitScheduler = scheduler;
+    return scheduler;
+  }
+
+  /** Budgeted priority sweep of settled Git/PR sessions (awaited by pull-to-refresh). */
+  async refreshGitStatus(force: boolean = false): Promise<void> {
+    await this.ensureGitScheduler().sweep({ force, resetCooldown: force });
+  }
+
+  /** High-priority on-demand refresh for actively inspected session(s). */
+  async inspectSessionsGit(ids: string | string[], force: boolean = false): Promise<void> {
+    const list = typeof ids === "string" ? [ids] : ids;
+    if (list.length === 0) return;
+    await this.ensureGitScheduler().inspect(list, { force });
   }
 
   getAgentLimits(): AgentLimitCardDto[] {
@@ -2599,6 +3275,7 @@ export class HermeshEngine {
     filterMachineId: string,
     filterProjectId: string,
     filterClient: string,
+    onCached?: (view: UsageViewDto | null) => void,
   ): Promise<UsageViewDto> {
     const normRange: "today" | "week" | "month" =
       range === "week" || range === "month" ? range : "today";
@@ -2610,13 +3287,17 @@ export class HermeshEngine {
       projectId: filterMachineId ? filterProjectId : "",
       client: filterClient,
     };
-    const queries = buildUsageQueries(normRange, normGroup, filter);
+    const now = new Date();
+    const key = JSON.stringify([now.toDateString(), currentLanguage(), normRange, normGroup, filter]);
+    // A miss clears any chart left over from a different filter or day.
+    onCached?.(this.usagePages.get(key) ?? null);
+    const queries = buildUsageQueries(normRange, normGroup, filter, now);
     const [pageRes, menusRes, weeksRes] = await Promise.all([
       this.client.queryWork(queries.pageReq),
       this.client.queryWork(queries.menusReq),
       this.client.queryWork(queries.weeksReq),
     ]);
-    return projectUsageView(
+    const view = projectUsageView(
       pageRes,
       menusRes,
       weeksRes,
@@ -2625,7 +3306,12 @@ export class HermeshEngine {
       filter,
       this.machineNames(),
       this.clientNames(),
+      now,
     );
+    this.usagePages.delete(key);
+    this.usagePages.set(key, view);
+    if (this.usagePages.size > 16) this.usagePages.delete(this.usagePages.keys().next().value!);
+    return view;
   }
 
   // --- Onboarding, OAuth PKCE, Profiles, QR, Diagnostics & Two-Step Erase ---
@@ -2655,6 +3341,11 @@ export class HermeshEngine {
     return res.id;
   }
 
+  /** Marks the next signing batch as the first setup, matching iOS Signer.expect(.firstSetup). */
+  expectFirstSetup(): void {
+    this.client.expectedSigning = { firstSetup: true };
+  }
+
   async signInAccount(claimCode?: string, claimVerifier?: string): Promise<StatusDto> {
     await this.client.signIn({
       claimCode: claimCode ?? "",
@@ -2667,9 +3358,12 @@ export class HermeshEngine {
 
   async signOutAccount(): Promise<void> {
     await this.client.signOut();
+    this.stopSigningWatch();
   }
 
   async setupNewAccount(relayUrl: string, claimCode: string = ""): Promise<StatusDto> {
+    this.expectFirstSetup();
+    this.resumeSigning?.();
     await this.client.setup({ relayUrl, claimCode, rootPlatform: "harmonyos" });
     const st = await this.client.getStatus();
     this.worldState = { ...this.worldState, status: st };
@@ -2682,6 +3376,8 @@ export class HermeshEngine {
     claimVerifier: string,
     deviceLabel: string,
   ): Promise<StatusDto> {
+    this.expectFirstSetup();
+    this.resumeSigning?.();
     await this.client.setup({
       relayUrl,
       claimCode,
@@ -2699,6 +3395,8 @@ export class HermeshEngine {
     ownerId: string,
     deviceLabel: string,
   ): Promise<JoinTicket> {
+    this.expectFirstSetup();
+    this.resumeSigning?.();
     const res = await this.client.requestJoin({
       relayUrl,
       ownerId,
@@ -2718,6 +3416,8 @@ export class HermeshEngine {
       inviteKeyBase64Url && inviteKeyBase64Url.trim().length > 0
         ? base64Decode(inviteKeyBase64Url.trim())
         : undefined;
+    this.expectFirstSetup();
+    this.resumeSigning?.();
     const res = await this.client.requestJoin({
       relayUrl,
       ownerId,
@@ -2793,18 +3493,23 @@ export class HermeshEngine {
     kind: string,
     label: string,
     scope?: GrantScopeEditorDto,
-  ): Promise<void> {
+    pairing?: PairingDto,
+  ): Promise<{ matchCode: string; machineId: string }> {
+    const type = kind === "device" ? SIGNING_TYPES.ROOT_CERT :
+      kind === "machine" ? SIGNING_TYPES.MACHINE_CERT : SIGNING_TYPES.GRANT;
+    const expected = pairing && pairing.code === code && pairing.kind === kind
+      ? pairing.confirmed ? { types: [type] } : { code: pairing.verificationCode }
+      : undefined;
     if (kind === "device") {
-      await this.client.approveDevicePairing(code);
-      return;
+      return { matchCode: (await this.client.approveDevicePairing(code, expected)).matchCode, machineId: "" };
     }
     if (kind === "machine") {
-      await this.client.approveMachinePairing(code, label);
-      return;
+      return this.client.approveMachinePairing(code, label, expected);
     }
     const effectiveScope = scope ?? { ...defaultGrantScope(), allProjects: true, isComplete: true };
     const spec = buildGrantSpecFromScope(label, effectiveScope);
-    await this.client.approveClientPairing({ code, spec });
+    await this.client.approveClientPairing({ code, spec }, expected);
+    return { matchCode: "", machineId: "" };
   }
 
   async createJoinInviteUrl(deviceName: string): Promise<string> {
@@ -2848,6 +3553,7 @@ export class HermeshEngine {
 
   async finishTwoStepErase(): Promise<void> {
     await this.client.finishErase();
+    this.stopSigningWatch();
   }
 
   async getDiagnosticsText(): Promise<string> {
@@ -2855,16 +3561,28 @@ export class HermeshEngine {
     return res.text;
   }
 
-  async registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment: boolean = false): Promise<void> {
+  async registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment: boolean = false, kinds: string[] = [], onlyInUse = false): Promise<void> {
     await this.client.registerPush({
+      kinds, onlyInUse,
       token,
       environment: devEnvironment ? "harmonyos-dev" : "harmonyos",
       noticePublicKey: noticePublicKey32,
     });
   }
 
-  async reportForegroundActivity(awake: boolean, alerts: boolean = true): Promise<void> {
+  setForegroundState(awake: boolean): void {
+    this.foreground = awake;
     this.readTracker.setForeground(awake);
+    if (awake) this.markVisibleSideSeen?.();
+  }
+
+  async reportForegroundActivity(awake: boolean, alerts: boolean = true): Promise<void> {
+    this.setForegroundState(awake);
+    // Privacy contract (docs/notifications-presence.md): never report activity unless
+    // the relay confirmed activity.on == true after owner opt-in.
+    if (this.worldState.activity?.on !== true) {
+      return;
+    }
     await this.client.reportActivity({ awake, idleSeconds: 0, alerts });
   }
 
@@ -2918,6 +3636,18 @@ export class HermeshEngine {
     return res.sessions.length > 0;
   }
 
+  async refreshFirstPageSessions(): Promise<void> {
+    const res = await this.client.listSessions({ limit: 50 });
+    this.worldState = {
+      ...this.worldState,
+      sessions: mergeSessions(this.worldState.sessions, res.sessions),
+    };
+    if (this.worldState.loaded) {
+      this.readTracker.reconcile(this.worldState.sessions);
+    }
+    this.onWorldListener?.(this.snapshot());
+  }
+
   async searchAllSessions(
     query: string,
     statusFilter: string,
@@ -2925,13 +3655,14 @@ export class HermeshEngine {
     agent: string,
     machineId: string,
     includeArchived?: boolean,
+    localOnly = false,
   ): Promise<SessionSearchHitDto[]> {
     const trimmed = query.trim();
     const wantArchived = statusFilter === "archived" || includeArchived === true;
     let remoteHits: Array<{ sessionId: string; snippet: string }> | undefined;
     let searchWorld = this.worldState;
 
-    if (trimmed.length > 0) {
+    if (!localOnly && trimmed.length > 0) {
       try {
         const res = await this.client.searchSessions({
           machineId,
@@ -2979,8 +3710,10 @@ export class HermeshEngine {
     projectId: string,
     agent: string,
     machineId: string,
+    statusFilter?: string,
   ): number {
     return countArchivedSearchMatches(this.worldState, query, {
+      status: statusFilter,
       projectId,
       agent,
       machineId,
@@ -3023,6 +3756,7 @@ export class HermeshEngine {
           sessionIds: allSessionIds,
           childCount: kids.length,
           uncommittedFiles: 0,
+          uncommittedTaskCount: 0,
           localFiles: [],
           hasWarning: false,
           timedOut: true,
@@ -3030,10 +3764,14 @@ export class HermeshEngine {
       }
 
       let uncommittedFiles = 0;
+      let uncommittedTaskCount = 0;
       const localFilesSet = new Set<string>();
       for (const resp of raced) {
         for (const c of resp.checks) {
           uncommittedFiles += c.uncommittedFiles;
+          if (c.uncommittedFiles > 0) {
+            uncommittedTaskCount += 1;
+          }
           for (const lf of c.localFiles) {
             if (lf) localFilesSet.add(lf);
           }
@@ -3044,6 +3782,7 @@ export class HermeshEngine {
         sessionIds: allSessionIds,
         childCount: kids.length,
         uncommittedFiles,
+        uncommittedTaskCount,
         localFiles,
         hasWarning: uncommittedFiles > 0 || localFiles.length > 0,
         timedOut: false,
@@ -3053,6 +3792,7 @@ export class HermeshEngine {
         sessionIds: allSessionIds,
         childCount: kids.length,
         uncommittedFiles: 0,
+        uncommittedTaskCount: 0,
         localFiles: [],
         hasWarning: false,
         timedOut: true,
@@ -3105,6 +3845,71 @@ export class HermeshEngine {
     return results[0]?.transitionApplied || sessionId;
   }
 
+  preflightSessionMigration(sessionId: string, targetMachineId: string): MigrationPreflightDto | null {
+    const sess = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+    if (!sess) return null;
+    const sourceMachine = this.worldState.machines.find((m) => m.machineId === sess.machineId);
+    const targetMachine = this.worldState.machines.find((m) => m.machineId === targetMachineId);
+    const pre = evaluateMigrationTarget(sess, targetMachine, sourceMachine, this.worldState.projects);
+    if (pre.level === "same") return { level: "same", reason: "", targetProjectId: "" };
+    if (pre.level === "blocked") {
+      return { level: "blocked", reason: pre.reason, targetProjectId: pre.projectId ?? "" };
+    }
+    if (pre.level === "resolve") {
+      return { level: "resolve", reason: "", targetProjectId: pre.targetProjectId };
+    }
+    return { level: "ready", reason: "", targetProjectId: pre.targetProjectId };
+  }
+
+  continueOnMenuState(sessionId: string): ContinueOnMenuStateDto {
+    const sess = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+    if (!sess) return { kind: "hidden", reason: "", targetMachineIds: [] };
+    const state = evaluateContinueOnMenu(sess, this.worldState.machines, this.worldState.projects);
+    if (state.kind === "hidden") return { kind: "hidden", reason: "", targetMachineIds: [] };
+    if (state.kind === "disabled") return { kind: "disabled", reason: state.reason, targetMachineIds: [] };
+    return {
+      kind: "submenu",
+      reason: "",
+      targetMachineIds: state.targets.map((t) => t.machine.machineId),
+    };
+  }
+
+  pickNewSessionMachine(askedMachineId: string, askedAgentId: string, lastMachineId: string): string {
+    return pickAgentMachine(this.worldState.machines, { askedMachineId, askedAgentId, lastMachineId })?.machineId ?? "";
+  }
+
+  private herModeWrite = Promise.resolve();
+
+  async composerHerMode(machineId: string): Promise<string> {
+    await this.herModeWrite;
+    const option = this.cachedProvidersByMachine.get(machineId)?.find((provider) => provider.instanceId === "her")
+      ?.workspaceOptions.find((opt) => opt.id === "permission_mode")?.currentValue?.kind;
+    let permission = this.her.composerPermission(machineId) || (option?.case === "stringValue" ? option.value : "");
+    if (!permission && !this.isDemo) {
+      const res = await this.client.getHerConversation(machineId);
+      if (res.snapshot.length) {
+        const kept = JSON.parse(new TextDecoder().decode(res.snapshot)) as { session?: { permission_mode?: string } };
+        permission = kept.session?.permission_mode ?? "";
+      }
+    }
+    return Object.keys(herPermissions).find((key) => herPermissions[key] === permission) ?? "";
+  }
+
+  setComposerHerMode(machineId: string, mode: string): Promise<void> {
+    const permissionMode = herPermissions[mode];
+    if (!permissionMode || this.isDemo) return Promise.resolve();
+    const write = this.herModeWrite.then(async () => {
+      await this.her.setComposerPermission(machineId, permissionMode);
+      const option = this.cachedProvidersByMachine.get(machineId)?.find((provider) => provider.instanceId === "her")
+        ?.workspaceOptions.find((opt) => opt.id === "permission_mode")?.currentValue;
+      if (option) option.kind = { case: "stringValue", value: permissionMode };
+    });
+    this.herModeWrite = write.catch(() => {
+      // The caller reports this failure. Keep subsequent mode changes ordered and runnable.
+    });
+    return write;
+  }
+
   async getComposerCatalog(
     machineId: string,
     projectId: string,
@@ -3115,7 +3920,10 @@ export class HermeshEngine {
     const resolvedMid = picked?.machineId ?? machineId;
     let providersResp: { providers: readonly ProviderInstance[]; maxRuntimeMode: RuntimeMode } | undefined;
 
-    if (resolvedMid && (picked?.online || picked?.local || !picked)) {
+    const cachedProviders = !refresh && resolvedMid ? this.cachedProvidersByMachine.get(resolvedMid) : undefined;
+    if (cachedProviders && cachedProviders.length > 0) {
+      providersResp = { providers: cachedProviders, maxRuntimeMode: RuntimeMode.UNSPECIFIED };
+    } else if (resolvedMid && (picked?.online || picked?.local || !picked)) {
       try {
         const res = await this.client.listProviders({
           machineId: resolvedMid,
@@ -3148,6 +3956,67 @@ export class HermeshEngine {
     };
   }
 
+  async loadProjectBranches(machineId: string, projectId: string): Promise<SessionBranchesDto | null> {
+    const p = this.worldState.projects.find(
+      (x) => x.machineId === machineId && x.projectId === projectId && x.repo && x.path.length > 0,
+    );
+    if (!p) return null;
+    try {
+      const res = await this.browseMachineFolders(machineId, p.path, false);
+      if (!res.isRepo) return null;
+      return {
+        current: res.branch,
+        defaultBranch: res.defaultBranch,
+        all: [...res.branches],
+        inWorktrees: [...res.worktreeBranches],
+        dirty: res.dirty,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async loadGroupBranches(
+    machineId: string,
+    projectId: string,
+    memberIds: string[],
+  ): Promise<GroupBranchDto[]> {
+    const group = this.worldState.projects.find(
+      (x) => x.machineId === machineId && x.projectId === projectId,
+    );
+    const ids =
+      memberIds.length > 0
+        ? memberIds
+        : (group?.members ?? []).filter((m) => !m.offByDefault).map((m) => m.projectId);
+    const got: Array<{ projectId: string; branches: string[] }> = [];
+    for (const id of ids) {
+      const mp = this.worldState.projects.find(
+        (x) => x.machineId === machineId && x.projectId === id,
+      );
+      if (!mp || !mp.path) {
+        got.push({ projectId: id, branches: [] });
+        continue;
+      }
+      try {
+        const res = await this.browseMachineFolders(machineId, mp.path, false);
+        if (!res.isRepo) {
+          got.push({ projectId: id, branches: [] });
+          continue;
+        }
+        got.push({
+          projectId: id,
+          branches: [res.branch, res.defaultBranch, ...res.branches].filter((b) => b.length > 0),
+        });
+      } catch {
+        got.push({ projectId: id, branches: [] });
+      }
+    }
+    return groupBranches(got).map((b) => ({
+      name: b.name,
+      memberProjectIds: b.has,
+    }));
+  }
+
   async startRichSession(params: StartRichSessionParamsDto): Promise<SessionCardDto> {
     const options: Record<string, ReturnType<typeof create<typeof OptionValueSchema>>> = {};
     if (params.reasoningEffort && params.reasoningEffort.trim().length > 0) {
@@ -3164,12 +4033,15 @@ export class HermeshEngine {
     const hasWorkspaceCfg =
       params.useWorktree !== undefined ||
       Boolean(params.baseRef) ||
-      Boolean(params.branch);
+      Boolean(params.branch) ||
+      params.fromRemote === true;
+    const isInPlace = params.useWorktree === false;
     const workspace = hasWorkspaceCfg
       ? create(WorkspaceStrategySchema, {
-          mode: params.useWorktree === false ? Workspace.IN_PLACE : Workspace.WORKTREE,
-          baseRef: params.baseRef ?? "",
-          branch: params.branch ?? "",
+          mode: isInPlace ? Workspace.IN_PLACE : Workspace.WORKTREE,
+          baseRef: isInPlace ? "" : (params.baseRef ?? ""),
+          branch: isInPlace ? (params.branch ?? "") : "",
+          fromRemote: isInPlace ? false : params.fromRemote === true,
         })
       : undefined;
     const attachments = (params.attachments ?? []).map((a) =>
@@ -3245,10 +4117,17 @@ export class HermeshEngine {
     }
   }
 
+  async cachedHerPrompt(machineId: string, sessionId: string): Promise<string> {
+    const { projection } = await this.client.getSession({ machineId, sessionId, cachedOnly: true });
+    const first = projection?.items.find((item) => item.kind === TurnItemKind.USER_MESSAGE);
+    return first?.text.trim() || projection?.runs[0]?.prompt.trim() || "";
+  }
+
   async loadRichSessionDetail(
     machineId: string,
     sessionId: string,
     beforeItemSeq?: string,
+    reading?: RichSessionDetailDto,
   ): Promise<RichSessionDetailDto> {
     const beforeSeq =
       beforeItemSeq && /^\d+$/.test(beforeItemSeq.trim()) ? BigInt(beforeItemSeq.trim()) : 0n;
@@ -3256,9 +4135,24 @@ export class HermeshEngine {
       machineId,
       sessionId,
       beforeItemSeq: beforeSeq,
-      itemLimit: 120,
+      compact: true,
+      itemLimit: SESSION_PAGE_ITEM_LIMIT,
     });
     const incoming = res.projection ?? create(SessionProjectionSchema, {});
+    // A replacement tail may have no overlap with the window being paged.
+    // Prepend to that window without writing disconnected history into the live cache.
+    const firstLive = this.cachedProjections.get(sessionId)?.items[0]?.seq;
+    if (reading && beforeSeq > 0n && firstLive !== undefined && beforeSeq < firstLive) {
+      const older = projectRichSessionDetail(incoming, this.worldState, this.cachedProvidersByMachine.get(machineId),
+        this.resolvedFilesBySession.get(sessionId));
+      const shown = new Set(reading.steps.map(step => step.id));
+      return {
+        ...reading,
+        earliestItemSeq: older.earliestItemSeq,
+        hasEarlierItems: older.hasEarlierItems,
+        steps: [...older.steps.filter(step => !shown.has(step.id)), ...reading.steps],
+      };
+    }
     const merged =
       beforeSeq > 0n
         ? mergeSessionProjectionPage(this.cachedProjections.get(sessionId), incoming, beforeSeq).projection
@@ -3267,34 +4161,150 @@ export class HermeshEngine {
 
     await this.resolveNewMarkdownFiles(machineId, sessionId, merged, false);
     return projectRichSessionDetail(
-      merged,
+      this.cachedProjections.get(sessionId) ?? merged,
       this.worldState,
       this.cachedProvidersByMachine.get(machineId),
       this.resolvedFilesBySession.get(sessionId),
     );
   }
 
+  sideChatInfo(parentId: string): SideChatInfoDto | null {
+    const parent = this.worldState.sessions.find((s) => s.sessionId === parentId)
+      ?? this.cachedProjections.get(parentId)?.session;
+    if (!parent || parent.offlineQueued || isHerConversation(parent) ||
+        this.worldState.sharing?.sharedWithMe.some((s) => s.sessionId === parentId)) return null;
+    const archived = parent.status === SessionStatus.ARCHIVED;
+    const turns = parent.sideChat?.turnCount ?? 0;
+    const ready = this.worldState.machines.find((m) => m.machineId === parent.machineId)
+      ?.status?.abilities.includes("side_chat") === true;
+    const providers = this.cachedProvidersByMachine.get(parent.machineId) ?? [];
+    const agent = providers.find((p) => p.instanceId === (parent.modelSelection?.instanceId || parent.agent));
+    if (archived ? !turns : ready && agent && !agent.capabilities?.sideChat) return null;
+    const project = this.worldState.projects.find(
+      (p) => p.machineId === parent.machineId && p.projectId === parent.projectId,
+    );
+    const allowedAgents = project?.agents ?? [];
+    const models = providers
+      .filter((p) => p.enabled && p.capabilities?.sideChat && (allowedAgents.length === 0 || allowedAgents.includes(p.instanceId)))
+      .flatMap((p) =>
+        p.models.map((m) => {
+          const rDesc = m.optionDescriptors.find((d) => d.role === "reasoning" && d.choices.length > 0);
+          const efforts = (rDesc?.choices ?? []).map((c) => c.id);
+          const defaultEffort =
+            rDesc?.currentValue?.kind.case === "stringValue"
+              ? rDesc.currentValue.kind.value
+              : (rDesc?.choices.find((c) => c.isDefault)?.id ?? efforts[0] ?? "");
+          return {
+            instanceId: p.instanceId,
+            model: m.slug,
+            label: m.name || m.slug,
+            reasoningEffort: defaultEffort || undefined,
+            efforts,
+            providerName: p.displayName || codingAgentTitle(p.instanceId),
+            agent: p.driver || p.instanceId,
+          };
+        }),
+      );
+    return { ready, archived, turns, id: parent.sideChat?.sessionId ?? "", unread: sideChatUnread(parent.sideChat), models };
+  }
+
+  async openSideChat(parentId: string): Promise<string> {
+    const info = this.sideChatInfo(parentId);
+    if (!info?.ready || info.archived) throw new Error(L("Side chat is unavailable for this session."));
+    const id = info.id || (await this.client.openSideChat(parentId)).session?.sessionId;
+    if (!id || id === parentId) throw new Error(L("Side chat is unavailable for this session."));
+    return id;
+  }
+
   subscribeRichSessionDetail(
     machineId: string,
     sessionId: string,
     onUpdate: (detail: RichSessionDetailDto) => void,
+    sideClosed?: (error?: string) => void,
   ): StreamHandle {
     let closed = false;
-    let currentProj: SessionProjection =
-      this.cachedProjections.get(sessionId) ?? create(SessionProjectionSchema, {});
+    const memCached = this.cachedProjections.get(sessionId);
+    let currentProj: SessionProjection = memCached ?? create(SessionProjectionSchema, {});
     let innerHandle: StreamHandle | null = null;
     let resolvingFiles = false;
+    let batchTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingEvents: SessionEvent[] = [];
+
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let reconciling = false;
+    let waitingFor = "";
+    const offlineIds = () => queuedRunsOf(currentProj).map(r => r.runId).filter(id => id.startsWith("offline_"));
+    let delay = 1000;
+    const reconcileOfflineQueue = async () => {
+      if (closed || reconciling) return;
+      const snapshot = offlineIds();
+      if (retry && waitingFor === snapshot.join("\n")) return;
+      clearTimeout(retry);
+      retry = undefined;
+      if (!snapshot.length) return;
+      reconciling = true;
+      try {
+        const outbox = await this.client.listOutbox({ machineId });
+        if (closed) return;
+        const pending = new Set(outbox.entries.map(e => "offline_" + e.commandId));
+        const expired = new Set(snapshot.filter(id => !pending.has(id)));
+        const latest = this.cachedProjections.get(sessionId) ?? currentProj;
+        const queued = new Set(queuedRunsOf(latest).map(r => r.runId));
+        const runs = latest.runs.filter(r => !queued.has(r.runId) || !expired.has(r.runId));
+        if (runs.length !== latest.runs.length) {
+          currentProj = { ...latest, runs };
+          this.cachedProjections.set(sessionId, currentProj);
+          emitCurrent();
+          delay = 1000;
+        }
+      } catch {
+        // A failed lookup says nothing about delivery.
+      } finally {
+        reconciling = false;
+      }
+      waitingFor = offlineIds().join("\n");
+      if (!closed && waitingFor) {
+        retry = setTimeout(() => {
+          retry = undefined;
+          void reconcileOfflineQueue();
+        }, delay);
+        delay = Math.min(15000, delay * 2);
+      } else delay = 1000;
+    };
+
+    // A side panel follows a second stream without taking the main session's read tracker.
+    let seen = 0;
+    const trackRead = () => {
+      const session = currentProj.session;
+      if (!sideClosed) return this.readTracker.beginViewing(session);
+      if (!session || !this.foreground) return;
+      const turns = finishedTurns(session);
+      if (turns <= Math.max(seen, session.seenTurns)) return;
+      seen = turns;
+      void this.client.markSessionsSeen({ sessions: [{ sessionId, turns }] }).catch(() => { seen = 0; });
+    };
+    if (sideClosed) this.markVisibleSideSeen = trackRead;
 
     const emitCurrent = () => {
       if (closed) return;
-      onUpdate(
-        projectRichSessionDetail(
-          currentProj,
-          this.worldState,
-          this.cachedProvidersByMachine.get(machineId),
-          this.resolvedFilesBySession.get(sessionId),
-        ),
-      );
+      void reconcileOfflineQueue();
+      // Reuse only a settled snapshot while its inputs and relative time labels are unchanged.
+      const providers = this.cachedProvidersByMachine.get(machineId);
+      const files = this.resolvedFilesBySession.get(sessionId);
+      const minute = Math.floor(Date.now() / 60000);
+      const language = currentLanguage();
+      const previous = this.lastDetail;
+      if (previous?.projection === currentProj && previous.world === this.worldState &&
+          previous.providers === providers && previous.files === files &&
+          previous.minute === minute && previous.language === language) {
+        onUpdate(previous.detail);
+        return;
+      }
+      const detail = projectRichSessionDetail(currentProj, this.worldState, providers, files);
+      this.lastDetail = currentProj.session?.status === SessionStatus.IDLE && !detail.pendingRequests.length
+        ? { projection: currentProj, world: this.worldState, providers, files, minute, language, detail }
+        : undefined;
+      onUpdate(detail);
     };
 
     const scheduleResolveFiles = (onlySettled: boolean) => {
@@ -3313,6 +4323,12 @@ export class HermeshEngine {
         });
     };
 
+    // Instant paint from in-memory projection cache when available (0ms open).
+    if (memCached && (memCached.session || memCached.items.length > 0)) {
+      trackRead();
+      emitCurrent();
+    }
+
     if (!this.cachedProvidersByMachine.has(machineId)) {
       void this.client
         .listProviders({ machineId, projectId: currentProj.session?.projectId ?? "" })
@@ -3328,47 +4344,130 @@ export class HermeshEngine {
         });
     }
 
-    void this.client
-      .getSession({ machineId, sessionId, itemLimit: 120 })
-      .then((res) => {
-        if (closed) return;
-        if (res.projection) {
-          currentProj = res.projection;
-          this.cachedProjections.set(sessionId, currentProj);
-          this.readTracker.beginViewing(currentProj.session);
-          emitCurrent();
+    const flushBatch = () => {
+      batchTimer = null;
+      if (closed || pendingEvents.length === 0) {
+        pendingEvents = [];
+        return;
+      }
+      const batch = pendingEvents;
+      pendingEvents = [];
+      let sawSession = false;
+      let sawSettledAssistant = false;
+      let base = this.cachedProjections.get(sessionId) ?? currentProj;
+      for (const ev of batch) {
+        base = applySessionEvent(base, ev);
+        if (ev.session) sawSession = true;
+        if (ev.item && !ev.item.streaming && ev.item.kind === TurnItemKind.ASSISTANT_MESSAGE) {
+          sawSettledAssistant = true;
+        }
+      }
+      currentProj = base;
+      this.cachedProjections.set(sessionId, currentProj);
+      if (sawSession) trackRead();
+      emitCurrent();
+      if (sawSettledAssistant) scheduleResolveFiles(true);
+    };
+
+    void (async () => {
+      try {
+        // Stage 1: local SQLite cache (<10ms) before any remote round-trip.
+        if (!currentProj.session || currentProj.items.length === 0) {
+          try {
+            const cachedRes = await this.client.getSession({
+              machineId,
+              sessionId,
+              cachedOnly: true,
+              compact: true,
+              itemLimit: SESSION_PAGE_ITEM_LIMIT,
+            });
+            if (closed) return;
+            if (cachedRes.projection && (cachedRes.projection.session || cachedRes.projection.items.length > 0)) {
+              currentProj = cachedRes.projection;
+              this.cachedProjections.set(sessionId, currentProj);
+              trackRead();
+              emitCurrent();
+            }
+          } catch {
+            // Cache miss falls through to remote GetSession
+          }
+        }
+
+        // Stage 2: skip remote GetSession when local cache already matches Watch's lastEventSeq and is settled.
+        const curSeq = currentProj.session?.progress?.lastEventSeq ?? 0n;
+        const listed = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+        const targetSeq = listed?.progress?.lastEventSeq ?? 0n;
+        const staleStream = currentProj.items.some((it) => it.streaming);
+        const worldCurrent = this.isDemo || (this.worldState.loaded && this.worldState.status?.relayConnected === true);
+        const needsSnapshot =
+          !currentProj.session ||
+          currentProj.items.length === 0 ||
+          !worldCurrent ||
+          targetSeq > curSeq ||
+          staleStream;
+
+        if (needsSnapshot) {
+          const res = await this.client.getSession({
+            machineId,
+            sessionId,
+            compact: true,
+            itemLimit: SESSION_PAGE_ITEM_LIMIT,
+          });
+          if (closed) return;
+          if (res.projection) {
+            currentProj = mergeSessionProjectionPage(
+              this.cachedProjections.get(sessionId) ?? currentProj,
+              res.projection,
+              0n,
+            ).projection;
+            this.cachedProjections.set(sessionId, currentProj);
+            trackRead();
+            emitCurrent();
+            scheduleResolveFiles(false);
+          }
+        } else {
           scheduleResolveFiles(false);
         }
-        const afterSeq = currentProj.session?.progress?.lastEventSeq ?? 0n;
+
+        if (closed) return;
+        const afterSeq = currentProj.items.length === 0 ? 0n : (currentProj.session?.progress?.lastEventSeq ?? 0n);
         innerHandle = this.client.subscribeSession(
           { machineId, sessionId, afterSeq },
           (ev: SessionEvent) => {
             if (closed) return;
-            currentProj = applySessionEvent(currentProj, ev);
-            this.cachedProjections.set(sessionId, currentProj);
-            if (ev.session) {
-              this.readTracker.beginViewing(currentProj.session);
-            }
-            emitCurrent();
-            if (ev.item && !ev.item.streaming && ev.item.kind === TurnItemKind.ASSISTANT_MESSAGE) {
-              scheduleResolveFiles(true);
+            pendingEvents.push(ev);
+            if (batchTimer === null) {
+              // Emit first burst promptly and pace subsequent bursts at 80ms (matching Android STREAM_PACE_MS).
+              if (pendingEvents.length === 1) {
+                flushBatch();
+                batchTimer = setTimeout(flushBatch, STREAM_BATCH_PACE_MS);
+              } else {
+                batchTimer = setTimeout(flushBatch, STREAM_BATCH_PACE_MS);
+              }
             }
           },
-          () => {
-            // Stream closed or interrupted
+          (err: string) => {
+            if (!closed) sideClosed?.(err);
           },
         );
-      })
-      .catch((err: unknown) => {
-        // Initial GetSession failure leaves cached projection if available
-        void err;
-      });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!closed) sideClosed?.(msg);
+      }
+    })();
 
     return {
       close: () => {
         if (closed) return;
         closed = true;
-        this.readTracker.stopViewing();
+        if (batchTimer !== null) {
+          clearTimeout(batchTimer);
+          batchTimer = null;
+        }
+        pendingEvents = [];
+        clearTimeout(retry);
+        if (!sideClosed) this.readTracker.stopViewing();
+        if (this.markVisibleSideSeen === trackRead) this.markVisibleSideSeen = undefined;
         innerHandle?.close();
         innerHandle = null;
       },
@@ -3383,7 +4482,16 @@ export class HermeshEngine {
     quotes?: MessageQuoteDto[],
     interactionMode?: string,
     runtimeMode?: string,
+    sideModel?: SideModelDto,
+    intent?: string,
   ): Promise<void> {
+    let dispatchIntent = DispatchIntent.UNSPECIFIED;
+    const normIntent = (intent ?? "").trim().toLowerCase();
+    if (normIntent === "queue") dispatchIntent = DispatchIntent.QUEUE;
+    else if (normIntent === "steer") dispatchIntent = DispatchIntent.STEER;
+    else if (normIntent === "fresh_context") dispatchIntent = DispatchIntent.FRESH_CONTEXT;
+    else if (normIntent === "start") dispatchIntent = DispatchIntent.START;
+    else if (normIntent === "auto") dispatchIntent = DispatchIntent.AUTO;
     const protoAtts = (attachments ?? []).map((a) =>
       create(AttachmentRefSchema, {
         blobSha256: a.blobSha256,
@@ -3400,21 +4508,41 @@ export class HermeshEngine {
         partial: q.partial,
         note: q.note,
         mark: q.mark,
+        side: q.side === true,
       }),
     );
+    const sideModelOptions: Record<string, ReturnType<typeof create<typeof OptionValueSchema>>> = {};
+    if (sideModel?.reasoningEffort && sideModel.reasoningEffort.length > 0) {
+      sideModelOptions.reasoning_effort = create(OptionValueSchema, {
+        kind: { case: "stringValue", value: sideModel.reasoningEffort },
+      });
+    }
     await this.client.dispatchMessage({
       machineId,
       sessionId,
       text,
       attachments: protoAtts,
+      ...(sideModel
+        ? {
+            modelSelection: {
+              instanceId: sideModel.instanceId,
+              model: sideModel.model,
+              ...(Object.keys(sideModelOptions).length > 0 ? { options: sideModelOptions } : {}),
+            },
+          }
+        : {}),
       quotes: protoQuotes,
       interactionMode: parseInteractionModeString(interactionMode),
       runtimeMode: parseRuntimeModeString(runtimeMode),
+      ...(dispatchIntent !== DispatchIntent.UNSPECIFIED ? { intent: dispatchIntent } : {}),
     });
   }
 
   async downloadBlobBytes(machineId: string, sessionId: string, blobSha256: string): Promise<Uint8Array> {
-    const res = await this.client.downloadBlob({ machineId, sessionId, blobSha256 });
+    const isShared = isSharedSession(this.worldState, sessionId);
+    const res = await wrapSessionFileAccess(isShared, () =>
+      this.client.downloadBlob({ machineId, sessionId, blobSha256 }),
+    );
     return res.data;
   }
 
@@ -3424,19 +4552,22 @@ export class HermeshEngine {
     runId: string,
     path: string,
   ): Promise<Uint8Array> {
+    const isShared = isSharedSession(this.worldState, sessionId);
     const chunkSize = 1024 * 1024;
     const maxBytes = 64 * 1024 * 1024;
     const chunks: Uint8Array[] = [];
     let offset = 0;
     while (offset < maxBytes) {
-      const res = await this.client.readFileBytes({
-        machineId,
-        sessionId,
-        runId,
-        path,
-        offset: BigInt(offset),
-        length: chunkSize,
-      });
+      const res = await wrapSessionFileAccess(isShared, () =>
+        this.client.readFileBytes({
+          machineId,
+          sessionId,
+          runId,
+          path,
+          offset: BigInt(offset),
+          length: chunkSize,
+        }),
+      );
       if (res.data.byteLength === 0) break;
       chunks.push(res.data);
       offset += res.data.byteLength;
@@ -3454,7 +4585,9 @@ export class HermeshEngine {
     runId: string,
     path: string,
   ): Promise<SessionFileDetailDto> {
-    const res = await this.client.readFile({ machineId, sessionId, runId, path });
+    const res = await wrapSessionFileAccess(isSharedSession(this.worldState, sessionId), () =>
+      this.client.readFile({ machineId, sessionId, runId, path }),
+    );
     let kind = "text";
     if (res.kind === FileContentKind.IMAGE) kind = "image";
     else if (res.kind === FileContentKind.BINARY) kind = "binary";
@@ -3488,12 +4621,9 @@ export class HermeshEngine {
     dir: string,
     runId?: string,
   ): Promise<SessionFolderViewDto> {
-    const res = await this.client.listFiles({
-      machineId,
-      sessionId,
-      dir,
-      runId: runId ?? "",
-    });
+    const res = await wrapSessionFileAccess(isSharedSession(this.worldState, sessionId), () =>
+      this.client.listFiles({ machineId, sessionId, dir, runId: runId ?? "" }),
+    );
     const baseDir = (res.dir || dir).replace(/\/+$/, "");
     const prefix = baseDir.length > 0 ? `${baseDir}/` : "";
     return {
@@ -3566,6 +4696,7 @@ export class HermeshEngine {
     runId?: string,
     beforeRunId?: string,
     text?: string,
+    attachments?: AttachmentRefDto[],
   ): Promise<void> {
     let op = QueueOperation.UNSPECIFIED;
     switch (operation.trim().toLowerCase()) {
@@ -3591,6 +4722,14 @@ export class HermeshEngine {
         op = QueueOperation.UNSPECIFIED;
         break;
     }
+    const protoAtts = (attachments ?? []).map((a) =>
+      create(AttachmentRefSchema, {
+        blobSha256: a.blobSha256,
+        name: a.name,
+        mimeType: a.mimeType,
+        sizeBytes: BigInt(Math.max(0, Math.trunc(a.sizeBytes))),
+      }),
+    );
     await this.client.manageQueue({
       machineId,
       sessionId,
@@ -3598,6 +4737,7 @@ export class HermeshEngine {
       runId: runId ?? "",
       beforeRunId: beforeRunId ?? "",
       text: text ?? "",
+      attachments: protoAtts,
     });
   }
 
@@ -3688,6 +4828,7 @@ export class HermeshEngine {
     modelSlug?: string,
     reasoningEffort?: string,
     runtimeMode?: string,
+    addMemberProjectIds?: string[],
   ): Promise<void> {
     let modelSelection: ReturnType<typeof create<typeof ModelSelectionSchema>> | undefined;
     if ((providerId && providerId.length > 0) || (modelSlug && modelSlug.length > 0)) {
@@ -3710,6 +4851,7 @@ export class HermeshEngine {
       ...(title !== undefined ? { title } : {}),
       ...(modelSelection ? { modelSelection } : {}),
       ...(rm !== RuntimeMode.UNSPECIFIED ? { runtimeMode: rm } : {}),
+      ...(addMemberProjectIds && addMemberProjectIds.length > 0 ? { addMemberProjectIds } : {}),
     });
   }
 
@@ -3906,8 +5048,27 @@ export class HermeshEngine {
     await this.client.dispatchMessage({ machineId, sessionId, text });
   }
 
-  async interruptSession(machineId: string, sessionId: string): Promise<void> {
-    await this.client.interruptSession({ machineId, sessionId });
+  async interruptSession(machineId: string, sessionId: string, force: boolean = false): Promise<void> {
+    await this.client.interruptSession({ machineId, sessionId, force });
+  }
+
+  async addSessionRepository(machineId: string, sessionId: string, projectId: string): Promise<void> {
+    await this.client.updateSession({
+      machineId,
+      sessionId,
+      addMemberProjectIds: [projectId],
+    });
+  }
+
+  getSessionAddableProjectIds(machineId: string, projectId: string, sessionId: string): string[] {
+    const session = this.worldState.sessions.find((s) => s.sessionId === sessionId);
+    if (!session) return [];
+    const have = new Set<string>((session.workspaceStrategy?.members ?? []).map((m) => m.projectId));
+    const group = this.worldState.projects.find(
+      (p) => p.machineId === machineId && p.projectId === projectId && isProjectGroup(p),
+    );
+    if (!group) return [];
+    return group.members.map((m) => m.projectId).filter((id) => id.length > 0 && !have.has(id));
   }
 
   async answerQuestion(
@@ -3960,11 +5121,31 @@ export class HermeshEngine {
 
   async deleteSession(machineId: string, sessionId: string): Promise<void> {
     await this.client.deleteSession(machineId, sessionId);
+    this.cachedProjections.delete(sessionId);
+    this.resolvedFilesBySession.delete(sessionId);
   }
 
   async loadSessionDiff(machineId: string, sessionId: string): Promise<DiffFile[]> {
     const res = await this.client.getDiff({ machineId, sessionId });
     return parseUnifiedDiff(res.diff);
+  }
+
+  async getCheckpointDiffStat(
+    machineId: string,
+    sessionId: string,
+    checkpointId: string,
+  ): Promise<CheckpointDiffStatDto> {
+    const res = await this.client.getDiff({
+      machineId,
+      sessionId,
+      checkpointId,
+      statOnly: true,
+    });
+    return {
+      filesChanged: res.stat?.filesChanged ?? 0,
+      insertions: res.stat?.insertions ?? 0,
+      deletions: res.stat?.deletions ?? 0,
+    };
   }
 
   async listWorkspaceFiles(machineId: string, sessionId: string, dir: string = ""): Promise<FileEntryDto[]> {
@@ -4026,21 +5207,43 @@ export class HermeshEngine {
     machineId: string,
     sessionId: string,
     command: string,
-    onOutput: (chunk: string, done: boolean, exitCode: number) => void,
+    onOutput: (ev: WorkspaceShellOutput) => void,
   ): StreamHandle {
     let exitCode = 0;
+    let timedOut = false;
+    let truncated = false;
+    let durationMs = 0;
     return this.client.runCommand(
       { machineId, sessionId, command },
       (ev) => {
         if (ev.outputDelta.length > 0) {
-          onOutput(ev.outputDelta, false, 0);
+          onOutput({
+            chunk: ev.outputDelta,
+            done: false,
+            exitCode: 0,
+            timedOut: false,
+            truncated: ev.truncated,
+            durationMs: 0,
+            errorMessage: "",
+          });
         }
         if (ev.done) {
           exitCode = ev.exitCode;
+          timedOut = ev.timedOut;
+          truncated = ev.truncated;
+          durationMs = Number(ev.durationMs);
         }
       },
-      () => {
-        onOutput("", true, exitCode);
+      (err) => {
+        onOutput({
+          chunk: "",
+          done: true,
+          exitCode,
+          timedOut,
+          truncated,
+          durationMs,
+          errorMessage: err,
+        });
       },
     );
   }
@@ -4201,30 +5404,42 @@ export class HermeshEngine {
     email: string,
     role: string,
   ): Promise<boolean> {
-    const res = await this.client.inviteShareByEmail({
-      machineId,
-      sessionId,
-      email: email.trim(),
-      role: parseShareRoleString(role),
-    });
-    return !res.already;
+    try {
+      const res = await this.client.inviteShareByEmail({
+        machineId,
+        sessionId,
+        email: email.trim(),
+        role: parseShareRoleString(role),
+      });
+      return !res.already;
+    } catch (err) {
+      throw mappedError(err, emailErrorText(err));
+    }
   }
 
   async previewShareInviteLink(link: string): Promise<ShareInvitePreviewDto> {
     const clean = link.trim();
-    const res = await this.client.previewShareInvite(clean);
-    return {
-      link: clean,
-      sharerOwnerId: res.sharer?.ownerId ?? "",
-      sharerName: res.sharer?.name || res.sharer?.accountHint || "",
-      sharerAvatarUrl: res.sharer?.avatarUrl ?? "",
-      expiresAtSec: Number(res.expiresAt?.seconds ?? 0n),
-    };
+    try {
+      const res = await this.client.previewShareInvite(clean);
+      return {
+        link: clean,
+        sharerOwnerId: res.sharer?.ownerId ?? "",
+        sharerName: res.sharer?.name || res.sharer?.accountHint || "",
+        sharerAvatarUrl: res.sharer?.avatarUrl ?? "",
+        expiresAtSec: Number(res.expiresAt?.seconds ?? 0n),
+      };
+    } catch (err) {
+      throw mappedError(err, inviteErrorText(err));
+    }
   }
 
   async acceptShareInviteLink(link: string): Promise<string> {
-    const res = await this.client.acceptShareInvite(link.trim());
-    return res.sharer?.name || res.sharer?.accountHint || res.sharerName || "";
+    try {
+      const res = await this.client.acceptShareInvite(link.trim());
+      return res.sharer?.name || res.sharer?.accountHint || res.sharerName || "";
+    } catch (err) {
+      throw mappedError(err, inviteErrorText(err));
+    }
   }
 
   async decideShareRequest(offerId: string, approve: boolean): Promise<void> {
@@ -4235,11 +5450,12 @@ export class HermeshEngine {
     }
   }
 
-  async changeCollaboratorRole(shareId: string, role: string): Promise<void> {
-    await this.client.changeShare({
+  async changeCollaboratorRole(shareId: string, role: string): Promise<boolean> {
+    const res = await this.client.changeShare({
       shareId,
       role: parseShareRoleString(role),
     });
+    return res.applied;
   }
 
   async revokeCollaboratorShare(shareId: string): Promise<void> {
@@ -4257,7 +5473,36 @@ export class HermeshEngine {
     revision: number,
     action: string,
     editedText?: string,
+    editedAttachments?: AttachmentRefDto[],
+    editedQuotes?: MessageQuoteDto[],
   ): Promise<void> {
+    const buildEdit = (
+      text: string,
+      attachments?: AttachmentRefDto[],
+      quotes?: MessageQuoteDto[],
+    ) =>
+      create(MessageEditSchema, {
+        text,
+        attachments: (attachments ?? []).map((a) =>
+          create(AttachmentRefSchema, {
+            blobSha256: a.blobSha256,
+            name: a.name,
+            mimeType: a.mimeType,
+            sizeBytes: BigInt(Math.max(0, Math.trunc(a.sizeBytes))),
+          }),
+        ),
+        quotes: (quotes ?? []).map((q) =>
+          create(MessageQuoteSchema, {
+            itemId: q.itemId,
+            own: q.own,
+            text: q.text,
+            partial: q.partial,
+            note: q.note,
+            mark: q.mark,
+            side: q.side === true,
+          }),
+        ),
+      });
     const norm = action.trim().toLowerCase();
     if (norm === "send" || norm === "approve") {
       let effectiveRev = revision;
@@ -4269,7 +5514,7 @@ export class HermeshEngine {
           revision,
           change: {
             case: "edit",
-            value: create(MessageEditSchema, { text: editedText }),
+            value: buildEdit(editedText, editedAttachments, editedQuotes),
           },
         });
         effectiveRev = edited.proposal?.revision ?? revision + 1;
@@ -4301,7 +5546,7 @@ export class HermeshEngine {
         revision,
         change: {
           case: "edit",
-          value: create(MessageEditSchema, { text: editedText ?? "" }),
+          value: buildEdit(editedText ?? "", editedAttachments, editedQuotes),
         },
       });
       return;
@@ -4331,35 +5576,59 @@ export class HermeshEngine {
     sessionId: string,
     publicMode: boolean,
   ): Promise<SessionPublishInfoDto | null> {
-    const res = await this.client.publishSession({
-      sessionId,
-      mode: publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
-    });
-    return mapPublishedSessionDto(res.session, this.worldState);
+    try {
+      const res = await this.client.publishSession({
+        sessionId,
+        mode: publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
+      });
+      return mapPublishedSessionDto(res.session, this.worldState);
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   async setWebPageVisibility(publishId: string, publicMode: boolean): Promise<void> {
-    await this.client.setPublishedSessionMode(
-      publishId,
-      publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
-    );
+    try {
+      await this.client.setPublishedSessionMode(
+        publishId,
+        publicMode ? PublishMode.PUBLIC : PublishMode.PEOPLE,
+      );
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   async addWebPageViewer(publishId: string, email: string): Promise<boolean> {
-    const res = await this.client.addPublishedSessionViewer(publishId, email.trim());
-    return !res.notMailed;
+    try {
+      const res = await this.client.addPublishedSessionViewer(publishId, email.trim());
+      return !res.notMailed;
+    } catch (err) {
+      throw publishError(err, true);
+    }
   }
 
   async removeWebPageViewer(publishId: string, viewerId: string): Promise<void> {
-    await this.client.removePublishedSessionViewer(publishId, viewerId);
+    try {
+      await this.client.removePublishedSessionViewer(publishId, viewerId);
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   async answerWebPageAccessAsk(publishId: string, viewerId: string, allow: boolean): Promise<void> {
-    await this.client.answerPublishedSessionRequest(publishId, viewerId, allow);
+    try {
+      await this.client.answerPublishedSessionRequest(publishId, viewerId, allow);
+    } catch (err) {
+      throw publishError(err, true);
+    }
   }
 
   async unpublishWebPage(publishId: string): Promise<void> {
-    await this.client.unpublishSession(publishId);
+    try {
+      await this.client.unpublishSession(publishId);
+    } catch (err) {
+      throw publishError(err, false);
+    }
   }
 
   // --- Environments, Providers, Proxy, Folders, Project Groups, Storage, Grants & Wakes ---
@@ -4369,14 +5638,29 @@ export class HermeshEngine {
     if (!m) return null;
     const st = m.status;
     const her = st?.her ?? m.her;
-    const maintByProv = new Map((st?.providerMaintenance ?? []).map((pm) => [pm.provider, pm]));
+    const last = st ?? (!m.online ? this.knownMachineStatus.get(machineId) : undefined);
+    const providerMaintenance = (last?.providerMaintenance ?? []).map((pm) => ({
+      provider: pm.provider, packageName: pm.package, targetVersion: pm.targetVersion,
+      managedVersion: pm.managedVersion, account: pm.account, native: pm.native, autoUpdate: pm.autoUpdate,
+    }));
+    const providerOperations = (last?.providerOperations ?? []).map((op) => ({
+      requestId: op.request?.requestId ?? "", provider: op.request?.provider ?? "",
+      action: op.request?.action ?? "", expectedVersion: op.request?.expectedVersion ?? "",
+      targetVersion: op.request?.targetVersion ?? "", phase: op.phase, detail: op.detail,
+      updatedUnixMs: Number(op.updatedUnixMs),
+    })).sort((a, b) => b.updatedUnixMs - a.updatedUnixMs);
+    const maintByProv = new Map(providerMaintenance.map((pm) => [pm.provider, pm]));
     const opByProv = new Map(
-      (st?.providerOperations ?? [])
+      (last?.providerOperations ?? [])
         .filter((op) => op.request?.provider)
         .map((op) => [op.request!.provider, op]),
     );
 
-    const providers: MachineProviderDetailDto[] = (st?.agents ?? []).map((a) => {
+    const agents = [...(last?.agents ?? [])];
+    for (const name of maintByProv.keys()) {
+      if (!agents.some((a) => a.name === name)) agents.push(create(AgentStatusSchema, { name }));
+    }
+    const providers: MachineProviderDetailDto[] = agents.map((a) => {
       const maint = maintByProv.get(a.name);
       const activeOp = opByProv.get(a.name);
       return {
@@ -4390,11 +5674,16 @@ export class HermeshEngine {
         binary: a.binary,
         detail: a.detail,
         problemKind: mapAgentProblemKind(a.problem),
-        defaultModel: a.defaults?.model || a.own?.model || "",
-        defaultEffort: a.defaults?.effort || a.own?.effort || "",
-        defaultSpeed: mapAgentSpeed(a.defaults?.speed || a.own?.speed),
-        models: a.models.map((mod) => mod.id),
-        efforts: a.models[0]?.efforts ?? [],
+        defaultModel: a.defaults?.model ?? "",
+        ownModel: a.own?.model ?? "",
+        defaultEffort: a.defaults?.effort ?? "",
+        ownEffort: a.own?.effort ?? "",
+        defaultSpeed: mapAgentSpeed(a.defaults?.speed),
+        ownSpeed: mapAgentSpeed(a.own?.speed),
+        models: a.models.map((mod) => ({ id: mod.id, name: mod.name, efforts: [...mod.efforts] })),
+        modelsState: a.modelsState,
+        packageName: maint?.packageName ?? "",
+        activeRequestId: activeOp?.request?.requestId ?? "",
         managedVersion: maint?.managedVersion ?? "",
         targetVersion: maint?.targetVersion ?? "",
         nativeInstaller: maint?.native === true,
@@ -4429,6 +5718,8 @@ export class HermeshEngine {
       defaultProxy: mapNetworkProxyView(st?.networkProxy, false),
       problems: (st?.problems ?? []).map((p) => machineProblem(p, m.machineName || st?.name || m.machineId.slice(0, 12))),
       providers,
+      providerMaintenance,
+      providerOperations,
       projects: this.worldState.projects.filter((p) => p.machineId === machineId).map(mapProject),
     };
   }
@@ -4503,6 +5794,28 @@ export class HermeshEngine {
     });
   }
 
+  async startHerProviderInstall(
+    machineId: string, agent: string, fix: boolean, docUrl: string, loginCmd: string,
+  ): Promise<SessionCardDto> {
+    const detail = this.getMachineDetail(machineId);
+    if (!detail?.machine.canAskHer) throw new Error(L("Offline"));
+    const p = detail.providers.find((item) => item.name === agent);
+    const locale = currentBcp47Locale();
+    const initialPrompt = herProviderInstallPrompt({
+      agent, machineName: detail.machine.name, docUrl, loginCmd, locale,
+      kind: fix ? (p?.packageName ? "fix_managed" : "fix_broken") : "install",
+      packageSpec: p?.packageName ? p.packageName + (p.targetVersion ? "@" + p.targetVersion : "") : "",
+      failureDetail: p?.activeOperationDetail || p?.detail,
+    });
+    const { session } = await this.client.startSession({
+      machineId, projectId: SCRATCH_PROJECT, commandId: newCommandId(), locale, initialPrompt,
+      modelSelection: create(ModelSelectionSchema, { instanceId: HER_AGENT }),
+    });
+    if (!session?.sessionId) throw new Error("StartSession returned empty session");
+    this.worldState = { ...this.worldState, sessions: mergeSessions(this.worldState.sessions, [session]) };
+    return mapSession(session, this.machineNames(), this.readTracker.unreadIds(this.worldState.sessions));
+  }
+
   async maintainAgentProvider(
     machineId: string,
     provider: string,
@@ -4511,6 +5824,7 @@ export class HermeshEngine {
     expectedVersion?: string,
     targetVersion?: string,
   ): Promise<void> {
+    if (action === "cancel" && !requestId) throw new Error("Missing provider operation ID");
     await this.client.maintainProvider({
       machineId,
       operation: create(MaintainProviderSchema, {
@@ -4520,6 +5834,13 @@ export class HermeshEngine {
         expectedVersion: expectedVersion ?? "",
         targetVersion: targetVersion ?? "",
       }),
+    });
+    this.cachedProvidersByMachine.delete(machineId);
+    await this.checkMachineAgents(machineId, false, true).catch(() => {
+      // Best-effort refresh: watch updates still deliver updated agent status if this call fails.
+    });
+    await this.getComposerCatalog(machineId, "", false, true).catch(() => {
+      // Best-effort catalog reload so open composers see newly installed or updated models promptly.
     });
   }
 
@@ -4626,8 +5947,8 @@ export class HermeshEngine {
     gitInit: boolean,
   ): Promise<string> {
     await this.client.createMachineFolder(machineId, parent, name, gitInit);
-    const cleanParent = parent.replace(/\/+$/, "");
-    return cleanParent.length > 0 ? `${cleanParent}/${name}` : name;
+    const cleanParent = parent.trim();
+    return cleanParent.length > 0 ? joinFolderPath(cleanParent, name) : name;
   }
 
   async addProject(machineId: string, path: string): Promise<void> {
@@ -4635,7 +5956,8 @@ export class HermeshEngine {
     const taken = this.worldState.projects
       .filter((p) => p.machineId === machineId)
       .map((p) => p.projectId);
-    const projectId = projectIdFromFolder(folderName, taken, true);
+    const machine = this.worldState.machines.find((m) => m.machineId === machineId);
+    const projectId = projectIdFromFolder(folderName, taken, namesInAnyScript(machine));
     await this.client.addProject({ machineId, projectId, path });
   }
 
@@ -4755,13 +6077,13 @@ export class HermeshEngine {
       machineIds: [...(c.spec?.machineIds ?? [])],
       projectIds: [...(c.spec?.projectIds ?? [])],
       agents: [...(c.spec?.agents ?? [])],
-      scope: projectGrantScope(c, this.worldState.projects),
+      scope: projectGrantScope(c, listedProjects(this.worldState.projects)),
     };
   }
 
   getGrantScopeEditor(grantId: string): GrantScopeEditorDto {
     const c = this.worldState.clients.find((x) => x.grantId === grantId || x.clientId === grantId);
-    return c ? projectGrantScope(c, this.worldState.projects) : defaultGrantScope();
+    return c ? projectGrantScope(c, listedProjects(this.worldState.projects)) : defaultGrantScope();
   }
 
   async saveGrantScope(grantId: string, choice: GrantScopeEditorDto): Promise<void> {
@@ -4856,6 +6178,7 @@ export class HermeshEngine {
 
   async leaveAccount(): Promise<void> {
     await this.client.leave();
+    this.stopSigningWatch();
   }
 
   async eraseEverything(): Promise<void> {
@@ -4944,10 +6267,43 @@ export class HermeshEngine {
     machineId: string,
     botId: string,
     path: string,
+    snapshotPath: string = "",
     localDir: string,
+    sha256: string = "",
+    cacheDir: string = "",
+    cacheHost?: HerFileCacheHost,
   ): Promise<string> {
-    const res = await this.client.herDownloadToLocalDir(machineId, botId, path, localDir);
-    return res.localPath;
+    const slash = path.replace(/\\/g, "/").lastIndexOf("/");
+    const name = slash >= 0 ? path.slice(slash + 1) : path;
+    const cachePath = herCacheFilePath(cacheDir, machineId, sha256, name);
+    if (cachePath && cacheHost && cacheHost.fileExists(cachePath)) {
+      return cachePath;
+    }
+    const downloadOne = async (target: string): Promise<string> => {
+      const res = await this.client.herDownloadToLocalDir(machineId, botId, target, localDir);
+      if (cachePath && cacheHost) {
+        try {
+          const parent = cachePath.slice(0, cachePath.lastIndexOf("/"));
+          cacheHost.makeDirectory(parent);
+          if (cacheHost.copyFile(res.localPath, cachePath)) {
+            return cachePath;
+          }
+        } catch {
+          // Keep the downloaded temporary copy when the disk cache cannot be written.
+        }
+      }
+      return res.localPath;
+    };
+    // The copy Her kept of a sent file comes first; when it has gone (its snapshot expired),
+    // fall back to where the file is now, as iOS does in HerChat.download(_:snapshot:sha256:).
+    if (snapshotPath.length > 0 && snapshotPath !== path) {
+      try {
+        return await downloadOne(snapshotPath);
+      } catch {
+        return await downloadOne(path);
+      }
+    }
+    return await downloadOne(path);
   }
 }
 
@@ -4999,32 +6355,122 @@ export function decodeScreenEventToDto(protoBytes: ArrayBuffer | Uint8Array): Sc
   }
 }
 
+export function memberProjectId(root: string, path: string, taken: string[], anyScript: boolean): string {
+  return coreMemberProjectId(root, path, new Set(taken), anyScript);
+}
+
 export function projectIdFromFolder(name: string, taken: string[], anyScript: boolean): string {
   return coreProjectIdFromFolder(name, new Set(taken), anyScript);
 }
 
+function isSharedSession(world: World, sessionId: string): boolean {
+  return world.sharing?.sharedWithMe.some((s) => s.sessionId === sessionId) === true;
+}
+
+/** Maps RPC permission/not-found errors on session files to user-facing messages matching iOS SessionFiles.swift. */
+async function wrapSessionFileAccess<T>(isShared: boolean, request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } catch (err) {
+    const msg = String(err);
+    if (/not[_ ]found/i.test(msg)) {
+      throw new Error(L("File not found"));
+    }
+    if (/permission[_ ]denied|forbidden/i.test(msg)) {
+      throw new Error(
+        isShared
+          ? L("This file isn’t part of the shared session and can’t be opened here")
+          : L("This file is outside the session’s folder and can’t be opened here"),
+      );
+    }
+    throw err;
+  }
+}
+
 /** Extracts the Base64 `hermesh.n` SealedNotice field from Huawei Push Kit RemoteNotificationInfo.data JSON. */
+// Match pkg/relay/huawei_push.go notifyIDForThread, independent of local notification IDs.
+export function relayNotices(raw: string): { id: number; thread: string; seq: number; retract: boolean }[] {
+  try {
+    const outer = JSON.parse(raw) as Record<string, unknown>;
+    const doc =
+      typeof outer.data === "string"
+        ? (JSON.parse(outer.data) as Record<string, unknown>)
+        : outer.data && typeof outer.data === "object"
+          ? (outer.data as Record<string, unknown>)
+          : outer;
+    const h = doc?.hermesh as Record<string, unknown> | undefined;
+    if (!h || typeof h !== "object") return [];
+    const entries = h.r && typeof h.r === "object" ? Object.entries(h.r as Record<string, unknown>) : [[h.t, h.s]];
+    return entries.flatMap(([thread, seq]) => {
+      if (typeof thread !== "string" || !thread || !Number.isSafeInteger(seq) || (seq as number) < 1) return [];
+      return [{ id: notifyIdForThread(thread), thread, seq: seq as number, retract: !!h.r }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function computeActivityAlerts(
+  osAlertsEnabled: boolean,
+  questions: boolean,
+  results: boolean,
+  herReplies: boolean,
+  herRequests: boolean,
+): boolean {
+  return osAlertsEnabled && questions && results && herReplies && herRequests;
+}
+
+export function extractPushEnvelopeKind(rawPayload: string): string {
+  if (rawPayload.length === 0) return "";
+  try {
+    const outer = JSON.parse(rawPayload) as Record<string, unknown>;
+    const doc =
+      typeof outer.data === "string"
+        ? (JSON.parse(outer.data) as Record<string, unknown>)
+        : outer.data && typeof outer.data === "object"
+          ? (outer.data as Record<string, unknown>)
+          : outer;
+    const h = doc?.hermesh as Record<string, unknown> | undefined;
+    return typeof h?.k === "string" ? h.k : "";
+  } catch {
+    return "";
+  }
+}
+
+function readSealedNoticeField(obj: unknown): string {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "";
+  const rec = obj as Record<string, unknown>;
+  const hermesh = rec.hermesh;
+  if (hermesh && typeof hermesh === "object" && !Array.isArray(hermesh)) {
+    const nested = (hermesh as Record<string, unknown>).n;
+    if (typeof nested === "string" && nested.length > 0) return nested;
+  }
+  if (typeof rec["hermesh.n"] === "string" && rec["hermesh.n"].length > 0) return rec["hermesh.n"];
+  if (typeof rec.hermesh_n === "string" && rec.hermesh_n.length > 0) return rec.hermesh_n;
+  return "";
+}
+
 export function extractSealedNoticeFromPushPayload(rawPayload: string): string {
   if (rawPayload.length === 0) return "";
-  let extraRaw = rawPayload;
   try {
     const outer = JSON.parse(rawPayload) as Record<string, unknown>;
     if (typeof outer.data === "string" && outer.data.length > 0) {
-      extraRaw = outer.data;
-    } else if (typeof outer["hermesh.n"] === "string") {
-      return outer["hermesh.n"];
+      try {
+        const inner = JSON.parse(outer.data) as unknown;
+        const fromInner = readSealedNoticeField(inner);
+        if (fromInner.length > 0) return fromInner;
+      } catch {
+        // Malformed extraData JSON; fall back to outer object
+      }
+    } else if (outer.data && typeof outer.data === "object") {
+      const fromInnerObj = readSealedNoticeField(outer.data);
+      if (fromInnerObj.length > 0) return fromInnerObj;
     }
+    return readSealedNoticeField(outer);
   } catch {
     // Payload was not a JSON object
+    return "";
   }
-  try {
-    const parsed = JSON.parse(extraRaw) as Record<string, unknown>;
-    if (typeof parsed["hermesh.n"] === "string") return parsed["hermesh.n"];
-    if (typeof parsed.hermesh_n === "string") return parsed.hermesh_n;
-  } catch {
-    // Malformed extraData JSON
-  }
-  return "";
 }
 
 /** Decrypts and formats a Base64-encoded SealedNotice in one step for RemoteNotificationExtensionAbility. */
@@ -5047,6 +6493,16 @@ export {
   createDemoController,
   // Controllers & Constants
   HerController,
+  browserInstallProgressText,
+  herChannelAccountLine,
+  herChannelPlaceLine,
+  herChannelStateText,
+  isHeadlessLinuxBrowser,
+  liveBrowserFrameMatches,
+  herReadPercent,
+  herReadingKey,
+  herThinkingForModel,
+  parseHerModelReference,
   HER_CURATED_CONNECTOR_CATALOG,
   SessionReadTracker,
   SCRATCH_PROJECT,
@@ -5105,6 +6561,7 @@ export {
   applyLanguage as useLanguage,
   currentLanguage,
   currentBcp47Locale,
+  mailLocale,
   formatSwiftString,
   translate,
   L,
@@ -5128,15 +6585,26 @@ export {
   isReissueBatch,
   signingAuthReason,
   codingAgentTitle,
-  // Notice HPKE
+  // Notice HPKE & Retraction / Badge
   deriveNoticeHpkeKeyNonce,
   openSealedNotice,
   formatNoticeContent,
   noticeExcerpt,
   noticeBrief,
   quickAnswerable,
+  notifyIdForThread,
+  noticeAvatarName,
+  buildNotificationWantParams,
+  noticeDeliveryRecordFromFormatted,
+  isNoticeDeliverySettled,
+  badgeItemsFromWorld,
+  applyNoticeToBadgeItems,
+  badgeItemForDelivery,
+  type NoticeDeliveryRecord,
   // Markdown & Terminal & Diff
   buildMarkdownBlocks,
+  decoratedPrompt,
+  decoratedRuns,
   liftMath,
   sanitizeStreamingMarkdown,
   unwrapCarousels,
@@ -5158,6 +6626,7 @@ export {
   encodeScreenText,
   encodeScreenClipboard,
   encodeScreenShowPointer,
+  encodeScreenView,
   decodeScreenEvent,
   // Crypto & Bytes
   sha256,
@@ -5188,6 +6657,18 @@ export {
   type ChangedRepoGroup,
   type SessionListOptionsDto,
   type SessionSearchFilterDto,
+  buildSidePanelTab,
+  closeSidePanelTab,
+  combineQueuedRunsPayload,
+  archiveKeptToastText,
+  archiveToastText,
+  formatSingleProjectBranches,
+  migrationBlockedMessage,
+  migrationShortReason,
+  openSidePanelTab,
+  resolveNewSessionWorkspace,
+  type SidePanelTabDto,
+  type SidePanelTabKind,
   type SessionTreeRowDto,
   type SessionSectionDto,
   type MarkSeenTriggerDto,
@@ -5198,9 +6679,16 @@ export {
   type ComposerProviderDto,
   type ComposerProjectMemberDto,
   type ComposerBranchDto,
+  type SessionBranchesDto,
+  type GroupBranchDto,
+  type BranchListItemDto,
+  type ResolvedWorkspaceDto,
+  type CombinedQueuePayloadDto,
   type ComposerProjectGroupSummaryDto,
   type ComposerCatalogDto,
   type MessageQuoteDto,
+  type ContinueOnMenuStateDto,
+  type MigrationPreflightDto,
   type AttachmentRefDto,
   type DeliverableItemDto,
   type ToolCallDetailDto,
@@ -5264,15 +6752,27 @@ export {
   type HerMachineOptionDto,
   type HerSkillSegmentDto,
   type HerInlineImageDto,
+  browserAllSitesEdits,
+  browserExtensionEdits,
+  browserSiteEdits,
+  browserSiteKey,
+  extractHerReturnedInput,
   type HerReplyQuoteDto,
+  type HerReturnedInputDto,
   type HerAttachmentFileDto,
   type HerSecureCardFieldDto,
   type HerSecureCardDto,
   type HerDelegatedSessionCardDto,
   type HerTeamWorkCardDto,
+  type HerWorkGroupDto,
   type HerRoutineEventDto,
   type HerRoutineSourceDto,
   type HerConversationRowDto,
+  type HerEditMessageDto,
+  type HerPictureInputDto,
+  type HerSendMessageOptionsDto,
+  type HerModelRefDto,
+  type HerThinkingFallbackDto,
   type HerApprovalDiffLineDto,
   type HerApprovalCardDto,
   type HerLiveBrowserFrameDto,
@@ -5335,4 +6835,47 @@ export {
   type OfficeReviewDto,
   type WorkbookCellDto,
   type WorkbookTileDto,
+  HARMONY_BEARER_CELLULAR,
+  HARMONY_BEARER_WIFI,
+  HARMONY_BEARER_BLUETOOTH,
+  HARMONY_BEARER_ETHERNET,
+  HARMONY_BEARER_VPN,
+  HARMONY_NET_CAP_INTERNET,
+  HARMONY_NET_CAP_VALIDATED,
+  HARMONY_NET_CAP_PORTAL,
+  NetworkMonitorTracker,
+  networkSignatureFromCapabilities,
+  isCellularOnlySignature,
+  type NetworkTransitionAction,
+  type NetworkTransitionResult,
 };
+
+export { privacyPolicyUrl } from "./strings.ts";
+
+export {
+  ROLE_SWIPE_SPACING,
+  ROLE_SWIPE_OVERSCROLL_LIMIT,
+  ROLE_SWIPE_VELOCITY_HORIZON,
+  ROLE_SWIPE_HAPTIC_DEADBAND,
+  roleSwipeRubberBand,
+  roleSwipeRawProgress,
+  roleSwipeDragProgress,
+  roleSwipeLandsOnHer,
+  roleSwipeInitialSpringVelocity,
+  roleSwipeHapticDetent,
+} from "./roleSwipe.ts";
+
+export function validEnvironmentName(name: string): boolean {
+  return name.length > 0 && !name.includes("/") && new TextEncoder().encode(name).length <= 64;
+}
+
+export function clampMenuWidth(width: number, screen: number, panel: boolean): number {
+  return Math.max(240, Math.min(width, 400, screen - 400 - (panel ? 380 : 0)));
+}
+
+export function sidebarFits(screen: number, menu: number, panel: boolean): boolean {
+  return screen >= 722 && screen >= menu + 400 + (panel ? 380 : 0);
+}
+
+export { AgentLimitsController } from "./agentLimitsController.ts";
+export type { AgentQuotaDto } from "./linksAndStats.ts";

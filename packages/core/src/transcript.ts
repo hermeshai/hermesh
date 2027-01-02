@@ -88,7 +88,7 @@ export type TranscriptItem =
    * (docs/collaboration-collaborator.md §3.4). actorKind/actorLabel keep the machine's Actor metadata so shared
    * sessions and disconnected grants don't lose who sent a turn.
    */
-  | { kind: "user"; seq: bigint; text: string; at: Date | undefined; asker: string; attachments?: AttachmentRef[]; runId?: string; turn?: number; quotes?: MessageQuote[]; itemId?: string; person?: string; approved?: boolean; actorKind?: TranscriptActorKind; actorLabel?: string }
+  | { kind: "user"; seq: bigint; text: string; at: Date | undefined; asker: string; attachments?: AttachmentRef[]; runId?: string; turn?: number; quotes?: MessageQuote[]; itemId?: string; person?: string; approved?: boolean; actorKind?: TranscriptActorKind; actorLabel?: string; steered?: boolean }
   /** runId: the turn it belongs to, whose files its links open as that turn left them (docs/session-files.md §6.2). */
   | { kind: "agent"; seq: bigint; text: string; at: Date | undefined; runId?: string; itemId?: string }
   | { kind: "tool"; seq: bigint; call: ToolCall; result: ToolResult | undefined; resultSeq?: bigint; running: boolean }
@@ -443,6 +443,7 @@ export function sessionTranscript(proj: SessionProjection | null | undefined): T
         if (isRootTurnPrompt && run) seenUserRuns.add(run.runId);
         const actor = it.actor ?? run?.author;
         const kind = transcriptActorKind(actor?.kind);
+        const steered = it.status === "steered" || it.status === "promoted_to_steer";
         out.push({
           kind: "user",
           seq,
@@ -456,6 +457,7 @@ export function sessionTranscript(proj: SessionProjection | null | undefined): T
           ...(actor?.label ? { actorLabel: actor.label } : {}),
           ...((it.actor ? it.approvedBy : run?.approvedBy) && { approved: true }),
           ...(it.quotes.length > 0 && { quotes: it.quotes }),
+          ...(steered ? { steered: true } : {}),
           ...(isRootTurnPrompt && run ? { runId: run.runId, turn: run.ordinal } : {}),
         });
         break;

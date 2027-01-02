@@ -12,7 +12,10 @@ import {
   ApprovalDecision,
   BackgroundTaskKind,
   BackgroundTaskStatus,
+  DispatchIntent,
   FailureKind,
+  GitState,
+  InteractionMode,
   OptionDescriptorType,
   ProposalStatus,
   PullRequestState,
@@ -34,6 +37,8 @@ import {
 import {
   SCRATCH_PROJECT,
   agentPresenceOf,
+  allReachableAgentsKnown,
+  hasAnyReadyAgent,
   busyInPlaceSession,
   crossProviderSwitchFrom,
   pickAgentMachine,
@@ -60,6 +65,7 @@ import {
   groupDefaultMembers,
   groupsWith,
   isProjectGroup,
+  listedProjects,
   machineCan,
 } from "@hermesh/core/groups";
 import { modelTitle } from "@hermesh/core/machines";
@@ -119,6 +125,7 @@ import {
   treeMark,
   treeStatus,
   updatedDate,
+  type GitMark,
   type SessionBucket,
   type SessionSection,
   type SessionView,
@@ -255,6 +262,7 @@ export {
 function resolveMachineName(world: Pick<World, "machines" | "sharing">, machineId: string): string {
   const hit = world.machines.find((m) => m.machineId === machineId);
   if (hit) {
+    if (hit.local) return sessionsL("Local");
     return hit.machineName || hit.status?.name || machineId.slice(0, 12);
   }
   const shared = world.sharing?.sharedWithMe.find((s) => s.machineId === machineId && s.machineName !== "");
@@ -279,17 +287,44 @@ function resolveSenderName(world: Pick<World, "clients" | "sharing">, senderId: 
 // --- 2. Sessions Hub & Drawer Grouping / Trees / Unread / Search ---
 
 export interface SessionListOptionsDto {
+  sectionLimits?: Record<string, number>;
+  sectionOrder?: Record<string, string[]>;
   grouping: string;
   sort: string;
   sortMode?: string;
   newestFirst?: boolean;
   nest: boolean;
   showArchived: boolean;
+  machineFilter?: string;
+  projectMachines?: Record<string, string>;
 }
 
 export type SessionRowStatusKind = "running" | "waiting" | "idle" | "failed" | "archived" | "unknown";
 
+export interface SessionPullRequestDto {
+  number: number;
+  state: string;
+  url: string;
+}
+
+export interface SessionGitMemberDto {
+  projectId: string;
+  branch: string;
+  targetRef: string;
+  state: string;
+  dirtyFiles: number;
+  commitsAhead: number;
+  headCommit: string;
+  headSubject: string;
+  repoUrl: string;
+  pullRequests: SessionPullRequestDto[];
+}
+
 export interface SessionTreeRowDto {
+  sharedPeople: number;
+  published: boolean;
+  cloud: boolean;
+  pullRequests: SessionPullRequestDto[];
   sessionId: string;
   machineId: string;
   machineName: string;
@@ -304,6 +339,10 @@ export interface SessionTreeRowDto {
   status: SessionRowStatusKind;
   isHer: boolean;
   isChannelPlace: boolean;
+  channelKind: string;
+  titleGenerating: boolean;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   unread: boolean;
   pinned: boolean;
   needsAttention: boolean;
@@ -312,6 +351,14 @@ export interface SessionTreeRowDto {
   isArchivable: boolean;
   pendingProposals: number;
   gitMarkKind: "" | "pr" | "branch";
+  /** The row's delivered-code mark, as iOS Session.gitMark reads it; "" when the session has none. */
+  gitMark: GitMark | "";
+  gitState: string;
+  gitRepoUrl: string;
+  workspaceMode: string;
+  archivedUncommittedFiles: number;
+  worktreeKept: boolean;
+  archiveCleanupPending: boolean;
   gitPrNumber: number;
   gitPrState: string;
   gitPrUrl: string;
@@ -322,11 +369,21 @@ export interface SessionTreeRowDto {
   indentLevel: 0 | 1;
   childCount: number;
   hiddenChildCount: number;
+  moreChildrenAfter?: number;
   parentSessionId: string;
   collapsedMark: "" | "waiting" | "failed" | "unread";
+  canShare: boolean;
+  canPublish: boolean;
+  headCommit: string;
+  headSubject: string;
+  gitTargetRef: string;
+  gitCommitsAhead: number;
+  gitMemberCount: number;
+  gitMembers: SessionGitMemberDto[];
 }
 
 export interface SessionSectionDto {
+  id: string;
   key: string;
   title: string;
   grouping: string;
@@ -338,6 +395,22 @@ export interface SessionSectionDto {
   targetProjectId: string;
   targetAgent: string;
   rows: SessionTreeRowDto[];
+}
+
+function mapGitStateValue(state: GitState | undefined): string {
+  switch (state ?? GitState.UNSPECIFIED) {
+    case GitState.DIRTY:
+      return "dirty";
+    case GitState.UNPUSHED:
+      return "unpushed";
+    case GitState.PUSHED:
+      return "pushed";
+    case GitState.MERGED:
+      return "merged";
+    case GitState.CLEAN:
+    case GitState.UNSPECIFIED:
+      return "";
+  }
 }
 
 function mapPullRequestState(state: PullRequestState): string {
@@ -437,7 +510,13 @@ function buildSessionTreeRow(
     branch: s.gitStatus?.branch || s.branch || "",
     status: mapRowStatus(s),
     isHer: her,
+    sharedPeople: new Set(world.sharing?.shares.filter((x) => x.sessionId === s.sessionId).map((x) => x.person?.ownerId)).size,
+    published: !!pageOf(world.published, s.sessionId),
     isChannelPlace: isChannelPlace(s),
+    channelKind: s.herSource?.channel ?? "",
+    titleGenerating: s.titleGenerating === true,
+    providerSessionRef: s.providerSessionRef ?? "",
+    offlineQueued: s.offlineQueued === true,
     unread: opts.unreadIds.has(s.sessionId),
     pinned: s.pinned,
     needsAttention: needsAttention(s),
@@ -446,6 +525,20 @@ function buildSessionTreeRow(
     isArchivable: isTreeArchivable(s, opts.allChildren),
     pendingProposals: s.pendingProposals,
     gitMarkKind,
+    gitMark: gitMark ?? "",
+    gitState: mapGitStateValue(s.gitStatus?.state),
+    gitRepoUrl: s.gitStatus?.repoUrl ?? "",
+    workspaceMode:
+      s.workspaceStrategy?.mode === Workspace.WORKTREE
+        ? "worktree"
+        : s.workspaceStrategy?.mode === Workspace.IN_PLACE
+          ? "in_place"
+          : "",
+    archivedUncommittedFiles: s.workspaceStrategy?.archivedUncommittedFiles ?? 0,
+    worktreeKept: s.workspaceStrategy?.worktreeKept === true,
+    archiveCleanupPending: s.workspaceStrategy?.archiveCleanupPending === true,
+    cloud: !!machine && !machine.local,
+    pullRequests: prs.map(pr => ({ number: pr.number, state: mapPullRequestState(pr.state), url: pr.url })),
     gitPrNumber: primaryPr && !untrackedBranch ? primaryPr.number : 0,
     gitPrState: primaryPr && !untrackedBranch ? mapPullRequestState(primaryPr.state) : "",
     gitPrUrl: primaryPr && !untrackedBranch ? primaryPr.url : "",
@@ -458,6 +551,33 @@ function buildSessionTreeRow(
     hiddenChildCount: opts.hiddenChildCount,
     parentSessionId: herParentOf(s) ?? "",
     collapsedMark: opts.collapsedMark,
+    canShare: (world.sharing?.available === true) || (world.status?.selfHosted === true),
+    canPublish: canPublish(world.published, s, world.status?.selfHosted === true),
+    headCommit: s.gitStatus?.headCommit ?? "",
+    headSubject: s.gitStatus?.headSubject ?? "",
+    gitTargetRef: s.gitStatus?.targetRef ?? "",
+    gitCommitsAhead: s.gitStatus?.commitsAhead ?? 0,
+    gitMemberCount: s.gitStatus?.members.length ?? 0,
+    gitMembers: (s.gitStatus?.members ?? []).map((m) => {
+      const ms = m.status;
+      const mPrs = ms ? sessionPullRequests(ms) : [];
+      return {
+        projectId: m.projectId,
+        branch: ms?.branch ?? "",
+        targetRef: ms?.targetRef ?? "",
+        state: mapGitStateValue(ms?.state),
+        dirtyFiles: ms?.dirtyFiles ?? 0,
+        commitsAhead: ms?.commitsAhead ?? 0,
+        headCommit: ms?.headCommit ?? "",
+        headSubject: ms?.headSubject ?? "",
+        repoUrl: ms?.repoUrl ?? "",
+        pullRequests: mPrs.map((pr) => ({
+          number: pr.number,
+          state: mapPullRequestState(pr.state),
+          url: pr.url,
+        })),
+      };
+    }),
   };
 }
 
@@ -530,24 +650,31 @@ export function projectSessionSections(
     nest: opts.nest,
   });
 
-  const sections = sessionSections(knownSessions, view, {
+  const filterMid = (opts.machineFilter ?? "").trim();
+  const scopedSessions = filterMid ? knownSessions.filter((s) => s.machineId === filterMid) : knownSessions;
+  const scopedMachines = filterMid ? [filterMid] : world.machines.map((m) => m.machineId);
+
+  const sections = sessionSections(scopedSessions, view, {
     archived: opts.showArchived,
     now: currentNow,
-    machines: world.machines.map((m) => m.machineId),
+    machines: scopedMachines,
     includeEmptyMachines: view.group === "machine",
     alwaysActive: true,
+    sectionOrder: opts.sectionOrder,
     her: world.clients.filter((c) => c.herMachineId !== "").map((c) => c.clientId),
   });
-  const allTrees = herChildren(knownSessions);
-  const nestedTrees = childrenOf(knownSessions, view);
+  const allTrees = herChildren(scopedSessions);
+  const nestedTrees = childrenOf(scopedSessions, view);
 
   return sections.map((sec) => {
     const compoundKey = `${sec.grouping}:${sec.key}`;
     const isSectionExpanded = expandedSections.has(compoundKey) || expandedSections.has(sec.key);
-    const limit = isSectionExpanded ? sec.sessions.length : SECTION_INITIAL_LIMIT;
+    const limit = isSectionExpanded ? sec.sessions.length : opts.sectionLimits?.[compoundKey] ?? SECTION_INITIAL_LIMIT;
     const slice = sliceSectionSessions(sec.sessions, sec.grouping, limit, selectedSessionId, allTrees);
     const target = sectionNewTarget(sec, {
-      projects: world.projects,
+      machineFilter: filterMid || undefined,
+      projectMachines: opts.projectMachines,
+      projects: listedProjects(world.projects),
       machines: world.machines,
     });
 
@@ -613,10 +740,16 @@ export function projectSessionSections(
           }),
         );
       }
+      // The drawer's "Show more" belongs after the last visible child, not
+      // on the parent (which also counts hidden children while collapsed).
+      if (childSlice.hiddenCount > 0 && childSlice.visible.length > 0) {
+        rows[rows.length - 1]!.moreChildrenAfter = childSlice.hiddenCount;
+      }
     }
 
     return {
-      key: compoundKey,
+      id: compoundKey,
+      key: sec.key,
       title: resolveSectionTitle(world, sec),
       grouping: sec.grouping,
       totalCount: sec.sessions.length,
@@ -661,7 +794,7 @@ function matchesStatusFilter(
       return s.status === SessionStatus.ARCHIVED;
     case "done":
     case "idle":
-      return !needsAttention(s) && !isActive(s) && (includeArchived || s.status !== SessionStatus.ARCHIVED);
+      return s.status === SessionStatus.IDLE && !isFailed(s);
     default:
       return includeArchived || s.status !== SessionStatus.ARCHIVED;
   }
@@ -690,8 +823,9 @@ export function countArchivedSearchMatches(
       s.gitStatus?.branch || s.branch,
       s.progress?.lastMessageExcerpt ?? "",
     ].join(" ");
+  const statusFilter = filter.status;
   return searchSessions(knownSessions, query, sf, searchableText).filter(
-    (s) => s.status === SessionStatus.ARCHIVED,
+    (s) => s.status === SessionStatus.ARCHIVED && matchesStatusFilter(s, statusFilter, true),
   ).length;
 }
 
@@ -894,6 +1028,10 @@ export class SessionReadTracker {
     }
   }
 
+  get viewingSessionId(): string | undefined {
+    return this.viewedSession?.sessionId;
+  }
+
   beginViewing(session: Session | undefined, nowMs: number = Date.now()): void {
     this.clearDwellTimer();
     this.viewedSession = session;
@@ -1020,6 +1158,221 @@ export interface ComposerBranchDto {
   memberProjectIds: string[];
 }
 
+export interface SessionBranchesDto {
+  current: string;
+  defaultBranch: string;
+  all: string[];
+  inWorktrees: string[];
+  dirty: boolean;
+}
+
+export interface GroupBranchDto {
+  name: string;
+  memberProjectIds: string[];
+}
+
+export interface BranchListItemDto {
+  name: string;
+  isCurrent: boolean;
+  isDefault: boolean;
+  inWorktree: boolean;
+}
+
+export interface ResolvedWorkspaceDto {
+  mode: "worktree" | "in_place";
+  baseRef: string;
+  branch: string;
+  fromRemote: boolean;
+}
+
+export interface CombinedQueuePayloadDto {
+  text: string;
+  attachments: AttachmentRefDto[];
+}
+
+export function formatSingleProjectBranches(
+  branches: SessionBranchesDto,
+  query: string = "",
+): BranchListItemDto[] {
+  const q = query.trim().toLowerCase();
+  const order = (n: string) => (n === branches.current ? 0 : n === branches.defaultBranch ? 1 : 2);
+  const seen = new Set<string>();
+  const raw = [branches.current, branches.defaultBranch, ...branches.all];
+  const filtered: string[] = [];
+  for (const name of raw) {
+    if (!name || name.startsWith("hermesh/") || seen.has(name)) continue;
+    seen.add(name);
+    if (q.length > 0 && !name.toLowerCase().includes(q)) continue;
+    filtered.push(name);
+  }
+  filtered.sort((a, b) => {
+    const oa = order(a);
+    const ob = order(b);
+    return oa !== ob ? oa - ob : a.localeCompare(b);
+  });
+  const wtSet = new Set(branches.inWorktrees);
+  return filtered.map((name) => ({
+    name,
+    isCurrent: name === branches.current,
+    isDefault: name === branches.defaultBranch,
+    inWorktree: wtSet.has(name),
+  }));
+}
+
+export function resolveNewSessionWorkspace(params: {
+  worktree: boolean;
+  base: string;
+  pendingCheckoutBranch: string;
+  fromRemote: boolean;
+  branches: SessionBranchesDto | null;
+  switchLocked: boolean;
+  isGroup?: boolean;
+  fallbackDefaultBranch?: string;
+}): ResolvedWorkspaceDto {
+  if (params.worktree) {
+    const defaultRef = params.isGroup
+      ? ""
+      : params.branches?.defaultBranch || params.fallbackDefaultBranch || "";
+    const baseRef = params.base.length > 0 ? params.base : defaultRef;
+    return {
+      mode: "worktree",
+      baseRef,
+      branch: "",
+      fromRemote: params.fromRemote === true,
+    };
+  }
+  const current = params.branches?.current ?? "";
+  const inWt = params.branches?.inWorktrees ?? [];
+  const canSwitch =
+    !params.switchLocked &&
+    params.pendingCheckoutBranch.length > 0 &&
+    params.pendingCheckoutBranch !== current &&
+    !inWt.includes(params.pendingCheckoutBranch);
+  return {
+    mode: "in_place",
+    baseRef: "",
+    branch: canSwitch ? params.pendingCheckoutBranch : "",
+    fromRemote: false,
+  };
+}
+
+export type SidePanelTabKind = "side" | "changes" | "files" | "file" | "attachment";
+
+export interface SidePanelTabDto {
+  id: string;
+  kind: SidePanelTabKind;
+  path: string;
+  turnId: string;
+  line: number;
+  endLine: number;
+  turnOrdinal: number;
+  attachment?: AttachmentRefDto;
+  title: string;
+  pageTitle: string;
+}
+
+export function buildSidePanelTab(params: {
+  kind: SidePanelTabKind;
+  path?: string;
+  turnId?: string;
+  line?: number;
+  endLine?: number;
+  turnOrdinal?: number;
+  attachment?: AttachmentRefDto;
+  title?: string;
+  pageTitle?: string;
+}): SidePanelTabDto {
+  const path = params.path ?? "";
+  const att = params.attachment;
+  let id: string = params.kind;
+  if (params.kind === "file") {
+    id = `file:${path}`;
+  } else if (params.kind === "attachment") {
+    id = `att:${att?.blobSha256 ?? path}`;
+  }
+  const baseName = (p: string): string => {
+    const clean = p.replace(/\/+$/, "");
+    const idx = clean.lastIndexOf("/");
+    return idx >= 0 ? clean.slice(idx + 1) : clean;
+  };
+  const title =
+    params.title ??
+    (params.kind === "file"
+      ? baseName(path)
+      : params.kind === "attachment"
+        ? baseName(att?.name ?? path)
+        : "");
+  return {
+    id,
+    kind: params.kind,
+    path,
+    turnId: params.turnId ?? "",
+    line: params.line ?? 0,
+    endLine: params.endLine ?? 0,
+    turnOrdinal: params.turnOrdinal ?? 0,
+    ...(att ? { attachment: att } : {}),
+    title,
+    pageTitle: params.pageTitle ?? "",
+  };
+}
+
+export function openSidePanelTab(
+  tabs: readonly SidePanelTabDto[],
+  nextTab: SidePanelTabDto,
+): { tabs: SidePanelTabDto[]; activeTabId: string } {
+  const idx = tabs.findIndex((t) => t.id === nextTab.id);
+  if (idx >= 0) {
+    const updated = tabs.slice();
+    updated[idx] = { ...tabs[idx], ...nextTab };
+    return { tabs: updated, activeTabId: nextTab.id };
+  }
+  return { tabs: [...tabs, nextTab], activeTabId: nextTab.id };
+}
+
+export function closeSidePanelTab(
+  tabs: readonly SidePanelTabDto[],
+  activeTabId: string,
+  closingId: string,
+): { tabs: SidePanelTabDto[]; activeTabId: string; panelOpen: boolean } {
+  const idx = tabs.findIndex((t) => t.id === closingId);
+  if (idx < 0) {
+    return { tabs: tabs.slice(), activeTabId, panelOpen: tabs.length > 0 };
+  }
+  const next = tabs.filter((t) => t.id !== closingId);
+  if (next.length === 0) {
+    return { tabs: [], activeTabId: "", panelOpen: false };
+  }
+  if (activeTabId === closingId) {
+    const fallbackIdx = Math.min(idx, next.length - 1);
+    return { tabs: next, activeTabId: next[fallbackIdx].id, panelOpen: true };
+  }
+  return { tabs: next, activeTabId, panelOpen: true };
+}
+
+export function combineQueuedRunsPayload(
+  runs: ReadonlyArray<Pick<QueuedRunDto, "text" | "attachments">>,
+): CombinedQueuePayloadDto {
+  const parts: string[] = [];
+  for (const r of runs) {
+    const clean = r.text.trim();
+    if (clean.length > 0) parts.push(clean);
+  }
+  const seen = new Set<string>();
+  const attachments: AttachmentRefDto[] = [];
+  for (const r of runs) {
+    for (const att of r.attachments) {
+      if (att.blobSha256 && !seen.has(att.blobSha256)) {
+        seen.add(att.blobSha256);
+        attachments.push(att);
+      }
+    }
+  }
+  return {
+    text: parts.join("\n"),
+    attachments,
+  };
+}
+
 export interface ComposerProjectGroupSummaryDto {
   projectId: string;
   description: string;
@@ -1058,6 +1411,8 @@ export interface ComposerCatalogDto {
   defaultBranch: string;
   busyInPlaceSessionId: string;
   busyInPlaceSessionTitle: string;
+  agentsKnown: boolean;
+  noReadyAgents: boolean;
   readyAgents: string[];
   signedOutAgents: string[];
   providers: ComposerProviderDto[];
@@ -1135,7 +1490,7 @@ export function projectComposerCatalog(
   const resolvedMachineId = machine?.machineId ?? machineId;
   const resolvedProjectId = roleIsHer
     ? ""
-    : projectOnMachine(world.projects, resolvedMachineId, projectId);
+    : projectOnMachine(listedProjects(world.projects), resolvedMachineId, projectId);
   const project = world.projects.find(
     (p) => p.machineId === resolvedMachineId && p.projectId === resolvedProjectId,
   );
@@ -1399,6 +1754,9 @@ export function projectComposerCatalog(
     defaultBranch,
     busyInPlaceSessionId: busy?.sessionId ?? "",
     busyInPlaceSessionTitle: busy ? displayTitle(busy) : "",
+    agentsKnown: presence.known,
+    noReadyAgents: allReachableAgentsKnown(world.machines, resolvedMachineId, presence) &&
+      !hasAnyReadyAgent(world.machines, resolvedMachineId, presence),
     readyAgents: presence.ready,
     signedOutAgents: presence.signedOut,
     providers: providerDtos,
@@ -1408,6 +1766,7 @@ export function projectComposerCatalog(
 // --- 4. Full SessionDetail Projection (projectRichSessionDetail) ---
 
 export interface MessageQuoteDto {
+  side?: boolean;
   itemId: string;
   own: boolean;
   text: string;
@@ -1496,6 +1855,7 @@ export interface RichTranscriptStepDto {
   isMine: boolean;
   person: string;
   approved: boolean;
+  steered: boolean;
   wakeReason: string;
   text: string;
   streaming: boolean;
@@ -1592,6 +1952,8 @@ export interface BackgroundTaskDto {
 }
 
 export interface QueuedRunDto {
+  authorId: string;
+  attachments: AttachmentRefDto[];
   runId: string;
   ordinal: number;
   queueOrder: number;
@@ -1599,7 +1961,10 @@ export interface QueuedRunDto {
   sender: string;
   attachmentsCount: number;
   quotesCount: number;
+  providerId: string;
   model: string;
+  runtimeMode: string;
+  interactionMode: string;
   createdAtSec: number;
 }
 
@@ -1671,9 +2036,16 @@ export interface MessageProposalDto {
   acknowledged: boolean;
   requestId: string;
   approvePlan: boolean;
+  attachments: AttachmentRefDto[];
+  quotes: MessageQuoteDto[];
   attachmentsCount: number;
   quotesCount: number;
+  intent: string;
+  interactionMode: string;
+  modelInstanceId: string;
+  model: string;
   createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface RichCheckpointDto {
@@ -1768,6 +2140,7 @@ export interface SessionPublishInfoDto {
   url: string;
   publishId: string;
   mode: "" | "people" | "public";
+  capturedAtSec: number;
   newerTurns: number | null;
   asks: PublishedViewerDto[];
   viewers: PublishedViewerDto[];
@@ -1785,6 +2158,81 @@ export interface MigrationTargetOptionDto {
   fallbackAgents: string[];
   isRunning: boolean;
   isWaitingInput: boolean;
+}
+
+export interface MigrationPreflightDto {
+  level: string;
+  reason: string;
+  targetProjectId: string;
+}
+
+export interface ContinueOnMenuStateDto {
+  kind: string;
+  reason: string;
+  targetMachineIds: string[];
+}
+
+export function archiveToastText(title: string, archived: boolean, childCount: number, keeps: boolean): string {
+  if (!archived) return L("Unarchived “%@”", title);
+  if (childCount === 1) return L("Archived “%@” and %lld task", title, childCount);
+  if (childCount > 1) return L("Archived “%@” and %lld tasks", title, childCount);
+  if (keeps) return L("Archived “%@”; local files kept", title);
+  return L("Archived “%@”", title);
+}
+
+export function archiveKeptToastText(title: string, childCount: number): string {
+  if (childCount === 1) return L("Archived “%@” and %lld task; local files kept", title, childCount);
+  if (childCount > 1) return L("Archived “%@” and %lld tasks; local files kept", title, childCount);
+  return L("Archived “%@”; local files kept", title);
+}
+
+export function migrationBlockedMessage(reason: string, targetName: string): string {
+  switch (reason) {
+    case "target_offline":
+    case "source_offline":
+    case "target_paused":
+      return L("“%@” is offline", targetName);
+    case "project_missing":
+      return L("“%@” doesn’t have this project", targetName);
+    case "no_ready_agent":
+      return L("No available agent on “%@”", targetName);
+    case "her_unsupported":
+      return L("Her conversations can’t be moved yet");
+    case "scratch_unsupported":
+      return L("Sessions without a project can’t be moved yet");
+    case "source_archived":
+      return L("Unarchive the session to move it");
+    case "target_outdated":
+    case "target_no_git":
+      return L("Update Hermesh on “%@” to move tasks", targetName);
+    case "target_disk_low":
+      return L("Not enough free space on “%@”", targetName);
+    default:
+      return "";
+  }
+}
+
+export function migrationShortReason(reason: string): string {
+  switch (reason) {
+    case "project_missing":
+      return L("No project");
+    case "no_ready_agent":
+      return L("No agent");
+    case "target_disk_low":
+      return L("Low disk");
+    case "target_outdated":
+    case "target_no_git":
+      return L("Needs update");
+    case "target_paused":
+      return L("Paused");
+    case "scratch_unsupported":
+      return L("Requires project");
+    case "source_offline":
+    case "target_offline":
+      return L("Offline");
+    default:
+      return "";
+  }
 }
 
 export interface ResolvedFileMetaDto {
@@ -1807,6 +2255,7 @@ export interface RichSessionDetailDto {
   earliestItemSeq: string;
   workState: "tool" | "thinking" | "replying" | "waiting" | "working";
   waitKind: "first_response" | "analyzing_results" | "generating_content";
+  quietSinceSec: number;
   focusText: string;
   reasoningText: string;
   todos: TodoStepView[];
@@ -1817,6 +2266,7 @@ export interface RichSessionDetailDto {
   transientRetry: TransientRetryDto | null;
   backgroundTasks: BackgroundTaskDto[];
   activeBackgroundCount: number;
+  resolvedFiles: string[];
   queuedRuns: QueuedRunDto[];
   queuePaused: boolean;
   pendingRequests: RichPendingRequestDto[];
@@ -1843,6 +2293,7 @@ function emptyRichStep(id: string, seq: bigint, kind: RichTranscriptStepKind): R
     isMine: false,
     person: "",
     approved: false,
+    steered: false,
     wakeReason: "",
     text: "",
     streaming: false,
@@ -1968,16 +2419,39 @@ function mapBackgroundTask(bt: BackgroundTask): BackgroundTaskDto {
   };
 }
 
+function mapQueuedRunRuntimeMode(mode: RuntimeMode): string {
+  switch (mode) {
+    case RuntimeMode.SUPERVISED:
+      return "supervised";
+    case RuntimeMode.AUTO_EDITS:
+      return "auto_edits";
+    case RuntimeMode.AUTO:
+      return "auto";
+    case RuntimeMode.FULL_ACCESS:
+      return "full_access";
+    case RuntimeMode.UNSPECIFIED:
+    default:
+      return "";
+  }
+}
+
 function mapQueuedRun(proj: SessionProjection, run: Run): QueuedRunDto {
   return {
     runId: run.runId,
     ordinal: run.ordinal,
     queueOrder: run.queueOrder,
+    authorId: run.author?.id ?? "",
+    attachments: run.attachments.map(a => ({
+      blobSha256: a.blobSha256, name: a.name, mimeType: a.mimeType, sizeBytes: Number(a.sizeBytes),
+    })),
     text: queuedRunText(proj, run),
     sender: queuedRunSender(proj, run) ?? "",
     attachmentsCount: run.attachments.length,
     quotesCount: run.quotes.length,
+    providerId: run.modelSelection?.instanceId ?? "",
     model: run.modelSelection?.model ?? "",
+    runtimeMode: mapQueuedRunRuntimeMode(run.runtimeMode),
+    interactionMode: mapProposalInteractionMode(run.interactionMode),
     createdAtSec: Number(run.createdAt?.seconds ?? 0n),
   };
 }
@@ -2129,7 +2603,52 @@ function mapProposalStatus(st: ProposalStatus): MessageProposalDto["status"] {
   }
 }
 
+function mapProposalIntent(intent: DispatchIntent): string {
+  switch (intent) {
+    case DispatchIntent.AUTO:
+      return "auto";
+    case DispatchIntent.START:
+      return "start";
+    case DispatchIntent.STEER:
+      return "steer";
+    case DispatchIntent.QUEUE:
+      return "queue";
+    case DispatchIntent.FRESH_CONTEXT:
+      return "fresh_context";
+    case DispatchIntent.UNSPECIFIED:
+    default:
+      return "";
+  }
+}
+
+function mapProposalInteractionMode(mode: InteractionMode): string {
+  switch (mode) {
+    case InteractionMode.PLAN:
+      return "plan";
+    case InteractionMode.CODE:
+      return "code";
+    case InteractionMode.UNSPECIFIED:
+    default:
+      return "";
+  }
+}
+
 function mapProposal(p: MessageProposal): MessageProposalDto {
+  const attachments: AttachmentRefDto[] = p.attachments.map((a) => ({
+    blobSha256: a.blobSha256,
+    name: a.name,
+    mimeType: a.mimeType,
+    sizeBytes: Number(a.sizeBytes),
+  }));
+  const quotes: MessageQuoteDto[] = p.quotes.map((q) => ({
+    side: q.side === true,
+    itemId: q.itemId,
+    own: q.own,
+    text: q.text,
+    partial: q.partial,
+    note: q.note,
+    mark: q.mark,
+  }));
   return {
     proposalId: p.proposalId,
     revision: p.revision,
@@ -2140,9 +2659,16 @@ function mapProposal(p: MessageProposal): MessageProposalDto {
     acknowledged: p.acknowledged,
     requestId: p.requestId,
     approvePlan: p.approvePlan,
-    attachmentsCount: p.attachments.length,
-    quotesCount: p.quotes.length,
+    attachments,
+    quotes,
+    attachmentsCount: attachments.length,
+    quotesCount: quotes.length,
+    intent: mapProposalIntent(p.intent),
+    interactionMode: mapProposalInteractionMode(p.interactionMode),
+    modelInstanceId: p.modelSelection?.instanceId ?? "",
+    model: p.modelSelection?.model ?? "",
     createdAtSec: Number(p.createdAt?.seconds ?? 0n),
+    updatedAtSec: Number(p.updatedAt?.seconds ?? 0n),
   };
 }
 
@@ -2337,6 +2863,7 @@ export function projectRichSessionDetail(
         dto.actorKind = st.actorKind ?? (!st.person && st.asker === "owner" ? "owner" : "");
         dto.person = st.person ?? "";
         dto.approved = st.approved === true;
+        dto.steered = st.steered === true;
         dto.actorLabel = st.person || st.actorLabel || resolveSenderName(world, st.asker);
         dto.isMine = dto.actorKind === "owner" && !isSharedWithMe;
         dto.text = st.text;
@@ -2347,6 +2874,7 @@ export function projectRichSessionDetail(
           partial: q.partial,
           note: q.note,
           mark: q.mark,
+          side: q.side,
         }));
         dto.attachments = (st.attachments ?? []).map((a) => ({
           blobSha256: a.blobSha256,
@@ -2712,6 +3240,7 @@ export function projectRichSessionDetail(
         : pubPage?.mode === PublishMode.PEOPLE
           ? "people"
           : "",
+    capturedAtSec: Number(pubPage?.capturedAt?.seconds ?? 0n),
     newerTurns: pubPage && sess ? (newerTurns(pubPage, sess) ?? null) : null,
     asks: asksOf(pubPage).map(mapPublishedViewer),
     viewers: pubPage ? addedTo(pubPage).map(mapPublishedViewer) : [],
@@ -2797,6 +3326,7 @@ export function projectRichSessionDetail(
     earliestItemSeq: proj.items[0] ? proj.items[0].seq.toString() : "0",
     workState,
     waitKind,
+    quietSinceSec: Number(sess?.progress?.quietSince?.seconds ?? 0n),
     focusText,
     reasoningText,
     todos,
@@ -2807,6 +3337,9 @@ export function projectRichSessionDetail(
     transientRetry: extractTransientRetry(proj),
     backgroundTasks,
     activeBackgroundCount,
+    resolvedFiles: Object.entries(resolvedFilesMap ?? {})
+      .filter(([, meta]) => meta === true || typeof meta === "string" || (typeof meta === "object" && meta.exists))
+      .map(([path]) => path),
     queuedRuns,
     queuePaused,
     pendingRequests,

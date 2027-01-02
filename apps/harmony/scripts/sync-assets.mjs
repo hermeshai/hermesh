@@ -10,6 +10,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
@@ -31,26 +32,162 @@ function copyDir(src, dst) {
   }
 }
 
-// 1. App icon
-const appIconCandidates = [
-  path.join(repoRoot, "apps/ios/Hermesh/Assets.xcassets/AppIcon.appiconset"),
-  path.join(repoRoot, "apps/desktop/resources"),
-];
-let iconCopied = false;
-for (const dir of appIconCandidates) {
-  if (!fs.existsSync(dir)) continue;
-  const png = fs.readdirSync(dir).find((f) => f.endsWith(".png"));
-  if (png) {
-    for (const target of [
-      path.join(appDir, "AppScope/resources/base/media/app_icon.png"),
-      path.join(appDir, "entry/src/main/resources/base/media/app_icon.png"),
-    ]) {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(path.join(dir, png), target);
-    }
-    iconCopied = true;
-    break;
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
   }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, "ascii");
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+// Composites an 8-bit non-interlaced RGBA PNG over an opaque RGB background (#0F0F14).
+function compositeRgbaPngOverSolid(pngBytes, bgR, bgG, bgB) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (!pngBytes.subarray(0, 8).equals(sig)) throw new Error("Not a PNG");
+  let pos = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idatParts = [];
+  while (pos + 8 <= pngBytes.length) {
+    const len = pngBytes.readUInt32BE(pos);
+    const type = pngBytes.subarray(pos + 4, pos + 8).toString("ascii");
+    const data = pngBytes.subarray(pos + 8, pos + 8 + len);
+    pos += 12 + len;
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === "IDAT") {
+      idatParts.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+  }
+  if (bitDepth !== 8 || colorType !== 6 || width <= 0 || height <= 0) {
+    return pngBytes;
+  }
+  const bpp = 4;
+  const stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idatParts));
+  const out = Buffer.alloc(height * (1 + stride));
+  const prevRow = Buffer.alloc(stride);
+  const curRow = Buffer.alloc(stride);
+  for (let y = 0; y < height; y++) {
+    const srcOff = y * (1 + stride);
+    const filter = raw[srcOff];
+    for (let i = 0; i < stride; i++) {
+      const x = raw[srcOff + 1 + i];
+      const a = i >= bpp ? curRow[i - bpp] : 0;
+      const b = prevRow[i];
+      const c = i >= bpp ? prevRow[i - bpp] : 0;
+      let val = x;
+      if (filter === 1) val = (x + a) & 0xff;
+      else if (filter === 2) val = (x + b) & 0xff;
+      else if (filter === 3) val = (x + ((a + b) >> 1)) & 0xff;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+        val = (x + pr) & 0xff;
+      }
+      curRow[i] = val;
+    }
+    const dstOff = y * (1 + stride);
+    out[dstOff] = 0;
+    for (let i = 0; i < stride; i += 4) {
+      const alpha = curRow[i + 3];
+      const inv = 255 - alpha;
+      out[dstOff + 1 + i] = Math.round((curRow[i] * alpha + bgR * inv) / 255);
+      out[dstOff + 1 + i + 1] = Math.round((curRow[i + 1] * alpha + bgG * inv) / 255);
+      out[dstOff + 1 + i + 2] = Math.round((curRow[i + 2] * alpha + bgB * inv) / 255);
+      out[dstOff + 1 + i + 3] = 255;
+    }
+    curRow.copy(prevRow);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const idat = zlib.deflateSync(out, { level: 9 });
+  return Buffer.concat([sig, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+function makeSolidPng(width, height, bgR, bgG, bgB) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const stride = width * 4;
+  const out = Buffer.alloc(height * (1 + stride));
+  for (let y = 0; y < height; y++) {
+    const off = y * (1 + stride);
+    out[off] = 0;
+    for (let i = 0; i < stride; i += 4) {
+      out[off + 1 + i] = bgR;
+      out[off + 1 + i + 1] = bgG;
+      out[off + 1 + i + 2] = bgB;
+      out[off + 1 + i + 3] = 255;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const idat = zlib.deflateSync(out, { level: 9 });
+  return Buffer.concat([sig, pngChunk("IHDR", ihdr), pngChunk("IDAT", idat), pngChunk("IEND", Buffer.alloc(0))]);
+}
+
+// 1. App icon (iOS AppIcon.icon/Assets/mark.png or Android xxxhdpi foreground composited on #0F0F14,
+// plus HarmonyOS layered_image foreground/background pair for adaptive launcher icon)
+const appIconCandidates = [
+  path.join(repoRoot, "apps/ios/Hermesh/AppIcon.icon/Assets/mark.png"),
+  path.join(repoRoot, "apps/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png"),
+];
+const layeredImageJson =
+  JSON.stringify(
+    {
+      "layered-image": {
+        background: "$media:icon_background",
+        foreground: "$media:icon_foreground",
+      },
+    },
+    null,
+    2,
+  ) + "\n";
+let iconCopied = false;
+for (const srcIcon of appIconCandidates) {
+  if (!fs.existsSync(srcIcon)) continue;
+  const rawIconBytes = fs.readFileSync(srcIcon);
+  const composited = compositeRgbaPngOverSolid(rawIconBytes, 0x0f, 0x0f, 0x14);
+  const bgW = rawIconBytes.length >= 24 ? rawIconBytes.readUInt32BE(16) : 512;
+  const bgH = rawIconBytes.length >= 24 ? rawIconBytes.readUInt32BE(20) : 512;
+  const bgSolid = makeSolidPng(bgW > 0 ? bgW : 512, bgH > 0 ? bgH : 512, 0x0f, 0x0f, 0x14);
+  for (const mediaDir of [
+    path.join(appDir, "AppScope/resources/base/media"),
+    path.join(appDir, "entry/src/main/resources/base/media"),
+  ]) {
+    fs.mkdirSync(mediaDir, { recursive: true });
+    fs.writeFileSync(path.join(mediaDir, "app_icon.png"), composited);
+    fs.writeFileSync(path.join(mediaDir, "icon_foreground.png"), rawIconBytes);
+    fs.writeFileSync(path.join(mediaDir, "icon_background.png"), bgSolid);
+    fs.writeFileSync(path.join(mediaDir, "layered_image.json"), layeredImageJson);
+  }
+  iconCopied = true;
+  break;
 }
 if (!iconCopied) {
   // Minimal valid 1x1 dark PNG fallback so Hvigor resource compiler never fails.
@@ -58,12 +195,15 @@ if (!iconCopied) {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     "base64",
   );
-  for (const target of [
-    path.join(appDir, "AppScope/resources/base/media/app_icon.png"),
-    path.join(appDir, "entry/src/main/resources/base/media/app_icon.png"),
+  for (const mediaDir of [
+    path.join(appDir, "AppScope/resources/base/media"),
+    path.join(appDir, "entry/src/main/resources/base/media"),
   ]) {
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, minPng);
+    fs.mkdirSync(mediaDir, { recursive: true });
+    fs.writeFileSync(path.join(mediaDir, "app_icon.png"), minPng);
+    fs.writeFileSync(path.join(mediaDir, "icon_foreground.png"), minPng);
+    fs.writeFileSync(path.join(mediaDir, "icon_background.png"), minPng);
+    fs.writeFileSync(path.join(mediaDir, "layered_image.json"), layeredImageJson);
   }
 }
 
@@ -244,6 +384,27 @@ function flattenSvgForArkUI(rawSvg) {
     },
   );
   out = out.replace(/currentColor/g, "#18181B");
+  // Normalize root <svg> with non-zero viewBox origin (e.g. wordmark.svg) and ensure width/height for ArkUI.
+  out = out.replace(/^(\s*<svg\b)([^>]*)>([\s\S]*)<\/svg>(\s*)$/i, (full, open, attrs, inner, tail) => {
+    const vbMatch = /\bviewBox=["']([^"']+)["']/i.exec(attrs);
+    if (!vbMatch) return full;
+    const vb = vbMatch[1].trim().split(/[\s,]+/).map(Number.parseFloat);
+    if (vb.length !== 4 || !vb.every(Number.isFinite) || vb[2] <= 0 || vb[3] <= 0) return full;
+    const [vx, vy, vw, vh] = vb;
+    let nextAttrs = attrs;
+    let nextInner = inner;
+    if (Math.abs(vx) > 1e-6 || Math.abs(vy) > 1e-6) {
+      nextAttrs = nextAttrs.replace(/\bviewBox=["'][^"']+["']/i, `viewBox="0 0 ${vw} ${vh}"`);
+      nextInner = `<g transform="translate(${(-vx).toFixed(3)} ${(-vy).toFixed(3)})">${inner}</g>`;
+    }
+    if (!/\bwidth=/i.test(nextAttrs)) {
+      nextAttrs += ` width="${vw}"`;
+    }
+    if (!/\bheight=/i.test(nextAttrs)) {
+      nextAttrs += ` height="${vh}"`;
+    }
+    return `${open}${nextAttrs}>${nextInner}</svg>${tail}`;
+  });
   return out;
 }
 
@@ -277,6 +438,17 @@ if (fs.existsSync(xcassets)) {
         iconCount++;
       }
     }
+  }
+}
+
+// 5b. Notification character avatars (shared with iOS NoticeAvatars: Her moods, coding agents, pairing shield)
+const noticeAvatarsSrc = path.join(repoRoot, "packages/HermeshKit/Sources/HermeshSessions/Resources/NoticeAvatars");
+const noticeAvatarsOut = path.join(rawDir, "notice_avatars");
+fs.rmSync(noticeAvatarsOut, { recursive: true, force: true });
+if (fs.existsSync(noticeAvatarsSrc)) {
+  fs.mkdirSync(noticeAvatarsOut, { recursive: true });
+  for (const file of fs.readdirSync(noticeAvatarsSrc).filter((f) => f.toLowerCase().endsWith(".png"))) {
+    fs.copyFileSync(path.join(noticeAvatarsSrc, file), path.join(noticeAvatarsOut, file.toLowerCase()));
   }
 }
 

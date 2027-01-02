@@ -3,6 +3,7 @@
 // dual HerOpen streams (env + conv with resume_epoch & after_seq), exponential backoff,
 // secure cards, approvals, abilities/settings, and Office/Workbook NAPI preview coordination.
 
+import { turnTimeLine } from "@hermesh/core/steps";
 import { create } from "@bufbuild/protobuf";
 import {
   CallRequestSchema as HerProtoCallRequestSchema,
@@ -16,12 +17,14 @@ import {
   HerCallRequestSchema,
   HerPictureSchema,
   HerReplySchema,
+  type Client,
   type HerWaiting,
   type Machine,
 } from "@hermesh/proto/local";
-import { SessionStatus, type Session } from "@hermesh/proto/session";
-import { displayTitle, isActive, isFailed, updatedDate } from "@hermesh/core/sessions";
-import { conversationTasks } from "@hermesh/core/team";
+import { ApprovalDecision as ProtoApprovalDecision, QuestionAnswerSchema, SessionStatus, type Session } from "@hermesh/proto/session";
+import { createdDate, displayTitle, isActive, isFailed, pendingQuestion, updatedDate } from "@hermesh/core/sessions";
+import { conversationTasks, quickChoice } from "@hermesh/core/team";
+import { parseHerChannelMessage, type HerChannelMessageDto } from "./herParity.ts";
 import type {
   ApprovalDecision,
   BotSummary,
@@ -50,6 +53,7 @@ import {
   agentState,
   agentTitles,
   agentTokens,
+  totals,
   applyEvent,
   applyEvents,
   approvalPreview,
@@ -71,6 +75,7 @@ import {
   onlyDeliveries,
   pendingApproval,
   progressGroups,
+  replyOf,
   routineDot,
   routineErrorHint,
   routineGroups,
@@ -115,10 +120,12 @@ export type HerStatusPhase = "ready" | "starting" | "offline" | "failed" | "noMo
 export interface HerMachineOptionDto {
   machineId: string;
   machineName: string;
+  platform: string;
   online: boolean;
   herEnabled: boolean;
   herRunning: boolean;
   modelReady: boolean;
+  herData: boolean;
   unreadCount: number;
   canEnable: boolean;
   unavailableReason: string;
@@ -141,6 +148,49 @@ export interface HerReplyQuoteDto {
   partial: boolean;
   note: string;
   mark: boolean;
+}
+
+export interface HerReturnedInputDto {
+  seq: number;
+  texts: string[];
+  quotes: HerReplyQuoteDto[];
+}
+
+export function extractHerReturnedInput(event: Event): HerReturnedInputDto | null {
+  if (event.type !== "task_failed" && event.type !== "task_interrupted") {
+    return null;
+  }
+  const returned = event.returned_input ?? [];
+  if (returned.length === 0) return null;
+  const texts: string[] = [];
+  const quotes: HerReplyQuoteDto[] = [];
+  for (const msg of returned) {
+    const lineParts: string[] = [];
+    for (const block of msg.content ?? []) {
+      if (block.type !== "text") continue;
+      const rep = replyOf(block.text);
+      if (rep) {
+        quotes.push({
+          ref: rep.ref,
+          own: rep.own,
+          text: rep.text,
+          partial: rep.partial,
+          note: rep.note ?? "",
+          mark: rep.mark === true,
+        });
+      } else if (block.text.length > 0) {
+        lineParts.push(block.text);
+      }
+    }
+    const joined = lineParts.join("\n");
+    if (joined.length > 0) texts.push(joined);
+  }
+  if (texts.length === 0 && quotes.length === 0) return null;
+  return {
+    seq: event.seq ?? 0,
+    texts,
+    quotes,
+  };
 }
 
 export interface HerAttachmentFileDto {
@@ -199,8 +249,18 @@ export interface HerDelegatedSessionCardDto {
   agent: string;
   agentTitle: string;
   machine: string;
+  machineId: string;
   status: string;
   timeText: string;
+  currentTool: string;
+  turnStartedAtSec: number;
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+  questionText: string;
+  questionId: string;
+  questionItemId: string;
+  quickOptions: string[];
 }
 
 export interface HerTeamWorkCardDto {
@@ -212,8 +272,14 @@ export interface HerTeamWorkCardDto {
   tokens: number;
   tokensLabel: string;
   buckets: number[];
-  topAgents: string[];
-  topSenders: string[];
+  topAgents: HerWorkGroupDto[];
+  topSenders: HerWorkGroupDto[];
+}
+
+export interface HerWorkGroupDto {
+  id: string;
+  title: string;
+  sessions: number;
 }
 
 export interface HerRoutineEventDto {
@@ -259,6 +325,7 @@ export interface HerConversationRowDto {
   questionOptions: string[];
   questionOpen: boolean;
   secureCard: HerSecureCardDto | null;
+  channel: HerChannelMessageDto | null;
   delegatedSession: HerDelegatedSessionCardDto | null;
   workSummaryCard: HerTeamWorkCardDto | null;
   routineEvent: HerRoutineEventDto | null;
@@ -273,6 +340,7 @@ export interface HerApprovalDiffLineDto {
 }
 
 export interface HerApprovalCardDto {
+  waiting: number;
   callId: string;
   agentId: string;
   agentName: string;
@@ -300,6 +368,34 @@ export interface HerLiveBrowserFrameDto {
   title: string;
 }
 
+export function liveBrowserFrameMatches(
+  frame: HerLiveBrowserFrameDto | null,
+  sessionId: string,
+  activeTab: string,
+): boolean {
+  if (frame === null || frame.jpegBase64.length === 0) return false;
+  if (sessionId.length > 0 && frame.sessionId !== sessionId) return false;
+  if (activeTab.length > 0 && frame.tab !== activeTab) return false;
+  return true;
+}
+
+export function isHeadlessLinuxBrowser(
+  os: string,
+  showWindow: boolean,
+  systemProgram: string,
+  yoursState: string,
+): boolean {
+  return os === "linux" && !showWindow && systemProgram.length === 0 && yoursState === "off";
+}
+
+export function browserInstallProgressText(receivedBytes: number, totalBytes: number): string {
+  const mb = Math.floor(Math.max(0, receivedBytes) / 1048576);
+  if (totalBytes > 0) {
+    return herL("Installing… %lld / %lld MB", mb, Math.floor(totalBytes / 1048576));
+  }
+  return herL("Installing… %lld MB", mb);
+}
+
 export interface HerDelegatedTaskRowDto {
   sessionId: string;
   title: string;
@@ -307,23 +403,36 @@ export interface HerDelegatedTaskRowDto {
   agentTitle: string;
   status: "waiting" | "failed" | "running" | "done";
   timeText: string;
+  turnStartedAtSec: number;
+  createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface HerMainStateDto {
+  missingMethods?: string[];
+  settingsChangedRev?: number;
+  connectorsChangedRev?: number;
   machineId: string;
   machineName: string;
+  conversationId: string;
+  awaitingConversation: boolean;
   availableMachines: HerMachineOptionDto[];
   hasHerMachine: boolean;
   statusPhase: HerStatusPhase;
   statusDetail: string;
+  convUp: boolean;
+  reconnecting: boolean;
+  convError: string;
   botId: string;
   botName: string;
+  botSessionId: string;
   muted: boolean;
   capsuleText: string;
   capsuleKind: "offline" | "status" | "waiting" | "needYou" | "failed" | "working" | "quiet";
   capsuleTasks: HerDelegatedTaskRowDto[];
   busyText: string;
   busyAgentIds: string[];
+  busyAgentNames: string[];
   rows: HerConversationRowDto[];
   pendingApproval: HerApprovalCardDto | null;
   onboardingNeeded: boolean;
@@ -333,6 +442,8 @@ export interface HerMainStateDto {
   currentThinking: string;
   permissionMode: string;
   newDeliveriesCount: number;
+  deliveriesLatest: number;
+  botReadingLatest: number;
   routinesDot: "" | "failed" | "running";
   liveBrowserFrame: HerLiveBrowserFrameDto | null;
 }
@@ -358,12 +469,14 @@ export interface HerProgressPostDto {
   originKind: "user" | "routine" | "earlier";
   originLabel: string;
   originSaid: string;
+  routineId: string;
+  runId: string;
   canOpen: boolean;
 }
 
 export interface HerStepRowDto {
   key: string;
-  kind: "text" | "thinking" | "tool" | "workSummary" | "end";
+  kind: "text" | "said" | "thinking" | "tool" | "workSummary" | "end";
   title: string;
   detail: string;
   inputText: string;
@@ -402,6 +515,7 @@ export interface HerRoutineItemDto {
   subtitleKind: "running" | "failed" | "next" | "when";
   subtitle: string;
   hasUnseenFailure: boolean;
+  runningSinceMs: number;
 }
 
 export interface HerRoutineGroupDto {
@@ -431,12 +545,14 @@ export interface HerRoutineDetailDto {
   state: string;
   enabled: boolean;
   running: boolean;
+  runningSinceMs: number;
   when: string;
   prompt: string;
   upcomingRunsText: string;
   runs: HerRoutineRunRowDto[];
   hasMoreRuns: boolean;
   lastRunId: string;
+  gone: boolean;
 }
 
 export interface HerRoutineRunDetailDto {
@@ -459,6 +575,7 @@ export interface HerRoutineRunDetailDto {
   errorHintText: string;
   deliveredInChat: boolean;
   steps: HerStepRowDto[];
+  gone: boolean;
 }
 
 export interface HerDeliveryVersionDto {
@@ -696,6 +813,7 @@ export interface HerConnectorDetailDto {
 
 export interface HerConnectorProbeSaveResultDto {
   saved: boolean;
+  cancelled: boolean;
   suggestedName: string;
   connectWay: "open" | "account" | "token";
   tokenReason: "" | "noAccountSignIn" | "registeredAppsOnly";
@@ -765,6 +883,29 @@ export interface HerChannelAccountDetailDto {
   account: HerChannelAccountDto | null;
   claimCode: string;
   places: HerChannelPlaceDto[];
+}
+
+export function herChannelStateText(look: string, reason: string): string {
+  if (look === "claim") return herL("Waiting to Be Claimed");
+  if (look === "unauthorized") return herL("Credentials No Longer Valid");
+  if (look === "failed") return reason.length > 0 ? reason : herL("Can’t Connect");
+  if (look === "connected") return herL("Connected");
+  return herL("Connecting…");
+}
+
+export function herChannelAccountLine(a: HerChannelAccountDto, handle: boolean): string {
+  const parts: string[] = [herChannelStateText(a.look, a.reason)];
+  if (handle && a.username.length > 0) parts.unshift(`@${a.username}`);
+  if (a.claimed && !a.warns) parts.push(herL("%lld places", a.placesCount));
+  return parts.join(" · ");
+}
+
+export function herChannelPlaceLine(p: HerChannelPlaceDto): string {
+  if (p.isMain) return herL("Direct Chat · Main Conversation");
+  const parts: string[] = [p.isGroup ? herL("Group Chat") : herL("Direct Chat")];
+  if (p.gone) parts.push(herL("No Longer in the Group"));
+  if (p.paused) parts.push(herL("Paused"));
+  return parts.join(" · ");
 }
 
 export interface HerWebSearchSourceDto {
@@ -1501,20 +1642,134 @@ interface OutgoingMessageDraft {
   id: string;
   text: string;
   files: string[];
+  localPaths: string[];
   images: HerInlineImageDto[];
+  pictures: Array<{ name: string; data: Uint8Array }>;
   replies: HerReplyQuoteDto[];
   ts: number;
   delivered: boolean;
   error: string;
 }
 
+export interface HerPictureInputDto {
+  name: string;
+  data: Uint8Array;
+}
+
+export interface HerSendMessageOptionsDto {
+  localPaths?: string[];
+  pictures?: HerPictureInputDto[];
+  quotes?: HerReplyQuoteDto[];
+}
+
+export interface HerEditMessageDto {
+  text: string;
+  options: HerSendMessageOptionsDto;
+}
+
+export interface HerModelRefDto {
+  providerId: string;
+  modelSlug: string;
+}
+
+export function parseHerModelReference(ref: string): HerModelRefDto {
+  const clean = ref.trim();
+  if (clean.length === 0) return { providerId: "", modelSlug: "" };
+  const slash = clean.indexOf("/");
+  if (slash > 0) {
+    return { providerId: clean.slice(0, slash), modelSlug: clean.slice(slash + 1) };
+  }
+  return { providerId: "", modelSlug: clean };
+}
+
+export interface HerThinkingFallbackDto {
+  thinking: string;
+  changed: boolean;
+}
+
+/** The thinking level that goes with a model, and whether it changed from the current one. */
+export function herThinkingForModel(
+  modelId: string,
+  current: string,
+  groups: HerModelGroupDto[],
+): HerThinkingFallbackDto {
+  let levels: string[] = [];
+  for (let g = 0; g < groups.length; g++) {
+    const grp = groups[g];
+    for (let m = 0; m < grp.models.length; m++) {
+      if (grp.models[m].id === modelId) {
+        levels = grp.models[m].thinkingLevels;
+        break;
+      }
+    }
+    if (levels.length > 0) break;
+  }
+  let next = "default";
+  if (current !== "default" && levels.includes(current)) next = current;
+  else if (levels.includes("off")) next = "off";
+  return { thinking: next, changed: next !== current };
+}
+
+export function herReadingKey(path: string, sha256: string): string {
+  return sha256.length > 0 ? `sha256:${sha256}` : `path:${path}`;
+}
+
+/** A whole percentage of a place for a file row: 0 when not begun or read to its end. */
+export function herReadPercent(at: number): number {
+  if (!Number.isFinite(at) || at <= 0) return 0;
+  const pct = Math.round(at / 100);
+  return pct > 0 && pct < 100 ? pct : 0;
+}
+
+/** The model picker shows only available models whose switch is on. */
+export function visibleModelGroups(groups: HerModelGroupDto[]): HerModelGroupDto[] {
+  const out: HerModelGroupDto[] = [];
+  for (const group of groups) {
+    const models = group.models.filter((m) => m.available && m.shown);
+    if (models.length > 0) out.push({ providerId: group.providerId, providerName: group.providerName, models });
+  }
+  return out;
+}
+
 // --- HerController ---
+
+export function browserSiteKey(origin: string): string {
+  return `browser.sites.${JSON.stringify(origin)}`;
+}
+
+export function browserAllSitesEdits(
+  level: string,
+): Array<{ keyPath: string; value: boolean | string | null }> {
+  return [{ keyPath: browserSiteKey("*"), value: level === "ask" ? null : level }];
+}
+
+export function browserSiteEdits(
+  origin: string,
+  level: string | null,
+): Array<{ keyPath: string; value: boolean | string | null }> {
+  return [{ keyPath: browserSiteKey(origin), value: level }];
+}
+
+export function browserExtensionEdits(
+  on: boolean,
+  legacyBackend: boolean,
+): Array<{ keyPath: string; value: boolean | string | null }> {
+  const edits: Array<{ keyPath: string; value: boolean | string | null }> = [
+    { keyPath: "browser.extension", value: on },
+  ];
+  if (legacyBackend) {
+    edits.push({ keyPath: "browser.backend", value: null });
+  }
+  return edits;
+}
 
 export class HerController {
   readonly client: HarmonyClient;
 
   private machines: Machine[] = [];
   private worldSessions: Session[] = [];
+  private worldClients: Client[] = [];
+  private missingMethods = new Set<string>();
   private selectedMachineId: string = "";
   private conversationId: string = "";
   private pausedState: boolean = false;
@@ -1528,10 +1783,15 @@ export class HerController {
   private keptBot: BotSummary | null = null;
   private keptView: SessionView | null = null;
   private keptDeliveries: DeliveriesListResult | null = null;
+  private deliverablesPages: DeliveriesListResult[] = [];
+  private deliverablesQueryKey = "";
+  private pendingReturnedInput: HerReturnedInputDto | null = null;
   private waitingList: HerWaiting[] = [];
   private sendingList: OutgoingMessageDraft[] = [];
   private answeredCards = new Map<string, { state: string; note: string }>();
   private seenRoutineFailures: Record<string, string> = {};
+  private inlineImageCache = new Map<string, HerInlineImageDto | null>();
+  private inlineImageLoading = new Set<string>();
   private unfoldedQuietRuns = new Set<string>();
 
   // Stream & retry management
@@ -1539,15 +1799,110 @@ export class HerController {
   private convHandle: { rpc: RpcClient; close: () => void } | null = null;
   private envConnectionId: string = "";
   private convConnectionId: string = "";
+  private settingsChangedRev: number = 0;
+  private connectorsChangedRev: number = 0;
   private openedSessionId: string = "";
   private resumeEpoch: string = "";
   private noModelState: boolean = false;
   private convErrorText: string = "";
   private envTimer: ReturnType<typeof setTimeout> | null = null;
   private convTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryStatusTimer: ReturnType<typeof setTimeout> | null = null;
   private envFailures: number = 0;
   private convFailures: number = 0;
   private streamEpoch: number = 0;
+  private convEpoch: number = 0;
+  private activeChatGptLoginId: string = "";
+  private readonly canceledOAuthKinds: Set<string> = new Set<string>();
+  private awaitingConversationRef: boolean = false;
+  private boundHerSessionId: string = "";
+
+  // Per-(machineId, conversationId) cache matching Android HerPlace.kt so switching conversations is instant
+  // without tearing down live streams or dropping in-flight outgoing messages.
+  private readonly convCache = new Map<
+    string,
+    {
+      liveView: SessionView | null;
+      openedSessionId: string;
+      resumeEpoch: string;
+      sendingList: OutgoingMessageDraft[];
+      convHandle: { rpc: RpcClient; close: () => void } | null;
+      convConnectionId: string;
+      convFailures: number;
+      noModelState: boolean;
+      convErrorText: string;
+      latestLiveFrame: HerLiveBrowserFrameDto | null;
+    }
+  >();
+
+  private convCacheKey(machineId: string, conversationId: string): string {
+    return `${machineId}\0${conversationId}`;
+  }
+
+  private stashActiveConversation(): void {
+    if (!this.selectedMachineId || this.awaitingConversationRef) return;
+    const key = this.convCacheKey(this.selectedMachineId, this.conversationId);
+    if (this.convTimer !== null) {
+      clearTimeout(this.convTimer);
+      this.convTimer = null;
+    }
+    if (!this.convConnectionId || !this.liveView) this.closeConvStream();
+    if (!this.liveView) return;
+    this.convCache.delete(key);
+    this.convCache.set(key, {
+      liveView: this.liveView,
+      openedSessionId: this.openedSessionId,
+      resumeEpoch: this.resumeEpoch,
+      sendingList: this.sendingList,
+      convHandle: this.convHandle,
+      convConnectionId: this.convConnectionId,
+      convFailures: this.convFailures,
+      noModelState: this.noModelState,
+      convErrorText: this.convErrorText,
+      latestLiveFrame: this.latestLiveFrame,
+    });
+    // Detach active pointers without closing the stashed handle.
+    this.convHandle = null;
+    this.convConnectionId = "";
+    if (this.convCache.size > 12) {
+      const oldestKey = this.convCache.keys().next().value;
+      if (oldestKey !== undefined && oldestKey !== key) {
+        const evicted = this.convCache.get(oldestKey);
+        this.convCache.delete(oldestKey);
+        evicted?.convHandle?.close();
+      }
+    }
+  }
+
+  private restoreCachedConversation(machineId: string, conversationId: string): boolean {
+    const key = this.convCacheKey(machineId, conversationId);
+    const hit = this.convCache.get(key);
+    if (!hit) return false;
+    this.convCache.delete(key);
+    this.liveView = hit.liveView;
+    this.openedSessionId = hit.openedSessionId;
+    this.resumeEpoch = hit.resumeEpoch;
+    this.sendingList = hit.sendingList;
+    this.convHandle = hit.convHandle;
+    this.convConnectionId = hit.convConnectionId;
+    this.convFailures = hit.convFailures;
+    this.noModelState = hit.noModelState;
+    this.convErrorText = hit.convErrorText;
+    this.latestLiveFrame = hit.latestLiveFrame;
+    this.convEpoch += 1;
+    this.loadingHistoryState = false;
+    this.loadingAgentHistoryIds.clear();
+    this.scheduleRetryStatusFlip();
+    void this.markBotReadIfNeeded();
+    return true;
+  }
+
+  private clearAllCachedConversations(): void {
+    for (const entry of this.convCache.values()) {
+      entry.convHandle?.close();
+    }
+    this.convCache.clear();
+  }
 
   // Paging & live browser state
   private loadingHistoryState: boolean = false;
@@ -1576,10 +1931,20 @@ export class HerController {
     }
   }
 
-  updateWorld(machines: readonly Machine[], sessions?: readonly Session[]): void {
+  updateWorld(machines: readonly Machine[], sessions?: readonly Session[], clients?: readonly Client[]): void {
+    const before = this.activeMachine();
     this.machines = [...machines];
+    const after = this.activeMachine();
+    const oldHer = before?.status?.her ?? before?.her;
+    const newHer = after?.status?.her ?? after?.her;
+    if (oldHer?.version !== newHer?.version || oldHer?.methods.join() !== newHer?.methods.join()) {
+      this.missingMethods.clear();
+    }
     if (sessions !== undefined) {
       this.worldSessions = [...sessions];
+    }
+    if (clients !== undefined) {
+      this.worldClients = [...clients];
     }
 
     const herMachines = this.herEnabledMachines();
@@ -1589,9 +1954,19 @@ export class HerController {
     }
 
     if (this.selectedMachineId !== prevId) {
+      this.conversationId = "";
+      this.awaitingConversationRef = false;
+      this.boundHerSessionId = "";
       this.resetMachineSessionState();
       if (this.selectedMachineId) {
         void this.hydrateOfflineState(this.selectedMachineId);
+      }
+    } else if (this.awaitingConversationRef && this.boundHerSessionId) {
+      const bound = this.worldSessions.find((s) => s.sessionId === this.boundHerSessionId);
+      if (bound && bound.providerSessionRef) {
+        this.conversationId = bound.providerSessionRef;
+        this.awaitingConversationRef = false;
+        this.resetConversationState();
       }
     }
 
@@ -1600,26 +1975,74 @@ export class HerController {
   }
 
   selectMachine(machineId: string): void {
-    if (machineId === this.selectedMachineId) return;
-    this.selectedMachineId = machineId;
-    this.resetMachineSessionState();
-    if (machineId) {
-      void this.hydrateOfflineState(machineId);
+    if (
+      machineId === this.selectedMachineId &&
+      this.conversationId === "" &&
+      !this.awaitingConversationRef &&
+      this.boundHerSessionId === ""
+    ) {
+      return;
+    }
+    if (machineId !== this.selectedMachineId) {
+      this.selectedMachineId = machineId;
+      this.conversationId = "";
+      this.awaitingConversationRef = false;
+      this.boundHerSessionId = "";
+      this.resetMachineSessionState();
+      if (machineId) {
+        void this.hydrateOfflineState(machineId);
+      }
+      this.ensureStreams();
+      this.emit();
+      return;
+    }
+    this.setConversation("", false, "");
+  }
+
+  setConversation(conversation?: string, awaitingRef: boolean = false, sessionId: string = ""): void {
+    const next = conversation ?? "";
+    const nextAwaiting = awaitingRef && next.length === 0;
+    if (
+      next === this.conversationId &&
+      nextAwaiting === this.awaitingConversationRef &&
+      sessionId === this.boundHerSessionId
+    ) {
+      return;
+    }
+    this.stashActiveConversation();
+    this.conversationId = next;
+    this.awaitingConversationRef = nextAwaiting;
+    this.boundHerSessionId = sessionId;
+    if (nextAwaiting || !this.restoreCachedConversation(this.selectedMachineId, next)) {
+      this.resetConversationState();
     }
     this.ensureStreams();
     this.emit();
   }
 
-  setConversation(conversation?: string): void {
-    const next = conversation ?? "";
-    if (next === this.conversationId) return;
-    this.conversationId = next;
-    this.closeConvStream();
-    this.liveView = null;
-    this.openedSessionId = "";
-    this.resumeEpoch = "";
-    this.ensureStreams();
-    this.emit();
+  openConversation(
+    machineId: string,
+    conversationId: string,
+    awaitingRef: boolean = false,
+    sessionId: string = "",
+  ): void {
+    const nextAwaiting = awaitingRef && conversationId.length === 0;
+    if (machineId && machineId !== this.selectedMachineId) {
+      this.stashActiveConversation();
+      this.selectedMachineId = machineId;
+      this.conversationId = conversationId;
+      this.awaitingConversationRef = nextAwaiting;
+      this.boundHerSessionId = sessionId;
+      this.resetMachineSessionState(false);
+      if (!nextAwaiting) {
+        this.restoreCachedConversation(machineId, conversationId);
+      }
+      void this.hydrateOfflineState(machineId);
+      this.ensureStreams();
+      this.emit();
+      return;
+    }
+    this.setConversation(conversationId, nextAwaiting, sessionId);
   }
 
   async enableHerOnMachine(machineId: string): Promise<void> {
@@ -1644,6 +2067,7 @@ export class HerController {
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    this.clearAllCachedConversations();
     this.emit();
   }
 
@@ -1662,6 +2086,29 @@ export class HerController {
     this.emit();
   }
 
+  /**
+   * Wakes exponential backoff retry timers immediately after network recovery
+   * or relay reconnection (aligned with iOS HerChat.wakeRetry).
+   */
+  wakeRetries(): void {
+    if (this.pausedState || this.stoppedState) return;
+    const hadPendingRetry = this.envTimer !== null || this.convTimer !== null || !this.envHandle || !this.convHandle;
+    this.envFailures = 0;
+    this.convFailures = 0;
+    if (this.envTimer !== null) {
+      clearTimeout(this.envTimer);
+      this.envTimer = null;
+    }
+    if (this.convTimer !== null) {
+      clearTimeout(this.convTimer);
+      this.convTimer = null;
+    }
+    if (hadPendingRetry) {
+      this.ensureStreams();
+      this.emit();
+    }
+  }
+
   reconnectNow(): void {
     this.stoppedState = false;
     this.pausedState = false;
@@ -1671,6 +2118,7 @@ export class HerController {
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    this.clearAllCachedConversations();
     this.ensureStreams();
     this.emit();
   }
@@ -1680,13 +2128,42 @@ export class HerController {
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    this.clearAllCachedConversations();
   }
 
-  private resetMachineSessionState(): void {
+  private resetConversationState(): void {
+    this.convEpoch += 1;
+    if (this.convTimer !== null) {
+      clearTimeout(this.convTimer);
+      this.convTimer = null;
+    }
+    if (this.retryStatusTimer !== null) {
+      clearTimeout(this.retryStatusTimer);
+      this.retryStatusTimer = null;
+    }
+    this.closeConvStream();
+    this.liveView = null;
+    this.sendingList = [];
+    this.openedSessionId = "";
+    this.resumeEpoch = "";
+    this.noModelState = false;
+    this.convErrorText = "";
+    this.convFailures = 0;
+    this.loadingHistoryState = false;
+    this.loadingAgentHistoryIds.clear();
+    this.latestLiveFrame = null;
+  }
+
+  private resetMachineSessionState(clearCache: boolean = true): void {
+    this.missingMethods.clear();
     this.streamEpoch += 1;
+    this.convEpoch += 1;
     this.clearTimers();
     this.closeEnvStream();
     this.closeConvStream();
+    if (clearCache) {
+      this.clearAllCachedConversations();
+    }
     this.botsList = [];
     this.modelsResult = { models: [], providers: [] };
     this.liveView = null;
@@ -1702,6 +2179,8 @@ export class HerController {
     this.convErrorText = "";
     this.envFailures = 0;
     this.convFailures = 0;
+    this.loadingHistoryState = false;
+    this.loadingAgentHistoryIds.clear();
     this.latestLiveFrame = null;
   }
 
@@ -1714,6 +2193,25 @@ export class HerController {
       clearTimeout(this.convTimer);
       this.convTimer = null;
     }
+    if (this.retryStatusTimer !== null) {
+      clearTimeout(this.retryStatusTimer);
+      this.retryStatusTimer = null;
+    }
+  }
+
+  private scheduleRetryStatusFlip(): void {
+    if (this.retryStatusTimer !== null) {
+      clearTimeout(this.retryStatusTimer);
+      this.retryStatusTimer = null;
+    }
+    const retry = this.liveView?.live?.retry;
+    if (!retry) return;
+    const wait = retry.at + 10_000 - Date.now();
+    if (wait <= 0) return;
+    this.retryStatusTimer = setTimeout(() => {
+      this.retryStatusTimer = null;
+      this.emit();
+    }, wait + 15);
   }
 
   private closeEnvStream(): void {
@@ -1743,10 +2241,30 @@ export class HerController {
   private activeBot(): BotSummary | null {
     const fromEnv = this.botsList.find((b) => b.default === true) ?? this.botsList[0];
     if (fromEnv) return fromEnv;
-    return this.conversationId === "" ? this.keptBot : null;
+    return this.conversationId === "" && !this.awaitingConversationRef ? this.keptBot : null;
+  }
+
+  composerPermission(machineId: string): string {
+    return this.selectedMachineId === machineId ? this.activeSessionView()?.info.permission_mode ?? "" : "";
+  }
+
+  async setComposerPermission(machineId: string, permissionMode: PermissionMode): Promise<void> {
+    const botId = this.selectedMachineId === machineId ? this.activeBot()?.id ?? "" : "";
+    await this.client.setHerAssistantMode({ machineId, botId, permissionMode });
+    if (this.selectedMachineId !== machineId || (this.activeBot()?.id ?? "") !== botId) return;
+    const view = this.activeSessionView();
+    if (view) {
+      const updated = { ...view, info: { ...view.info, permission_mode: permissionMode } };
+      if (view === this.liveView) this.liveView = updated;
+      else this.keptView = updated;
+      this.emit();
+    }
   }
 
   private activeSessionView(): SessionView | null {
+    if (this.awaitingConversationRef) {
+      return null;
+    }
     if (!this.liveView) {
       return this.conversationId === "" ? this.keptView : null;
     }
@@ -1837,7 +2355,7 @@ export class HerController {
     }
 
     const bot = this.activeBot();
-    if (bot && !this.convHandle && this.convTimer === null) {
+    if (bot && !this.awaitingConversationRef && !this.convHandle && this.convTimer === null) {
       if (!this.noModelState || m.her?.modelReady === true || m.status?.her?.modelReady === true) {
         this.openConvStream(m.machineId, bot.id);
       }
@@ -1847,6 +2365,26 @@ export class HerController {
   private backoffMs(failures: number): number {
     const sec = Math.min(30, 1 << Math.min(5, Math.max(0, failures - 1)));
     return sec * 1000;
+  }
+
+  // HerView.Following tracks the main session separately from the bot. A clear can
+  // replace that session while a secondary conversation is on screen.
+  private updateBots(bots: BotSummary[]): void {
+    const previous = this.activeBot();
+    this.botsList = bots;
+    const next = this.activeBot();
+    const changedBot = previous && next && previous.id !== next.id;
+    const main = next?.session_id;
+    const key = this.convCacheKey(this.selectedMachineId, "");
+    const cached = this.convCache.get(key);
+    if (cached && (changedBot || (main && main !== cached.openedSessionId))) {
+      this.convCache.delete(key);
+      cached.convHandle?.close();
+    }
+    if (changedBot || (!this.conversationId && main && this.openedSessionId && main !== this.openedSessionId)) {
+      this.resetConversationState();
+    }
+    this.ensureStreams();
   }
 
   private openEnvStream(machineId: string): void {
@@ -1869,7 +2407,7 @@ export class HerController {
         this.envConnectionId = connectionId;
         const botsRes = asRecord(first.result);
         if (botsRes && Array.isArray(botsRes.bots)) {
-          this.botsList = botsRes.bots as BotSummary[];
+          this.updateBots(botsRes.bots as BotSummary[]);
         }
         const second = responses[1];
         if (second && "result" in second && asRecord(second.result)) {
@@ -1885,17 +2423,8 @@ export class HerController {
 
     handle.rpc.on("bots/changed", (p) => {
       if (epoch !== this.streamEpoch) return;
-      const prevBotId = this.activeBot()?.id ?? "";
-      this.botsList = mergeBots(this.botsList, p.bots ?? [], p.deleted ?? []);
-      const nextBotId = this.activeBot()?.id ?? "";
-      if (nextBotId && nextBotId !== prevBotId) {
-        this.closeConvStream();
-        this.liveView = null;
-        this.resumeEpoch = "";
-        this.ensureStreams();
-      } else if (nextBotId && !this.convHandle) {
-        this.ensureStreams();
-      }
+      this.updateBots(mergeBots(this.botsList, p.bots ?? [], p.deleted ?? []));
+      void this.markBotReadIfNeeded();
       this.emit();
     });
 
@@ -1906,7 +2435,27 @@ export class HerController {
 
     handle.rpc.on("skills/changed", () => {
       if (epoch !== this.streamEpoch) return;
+      this.settingsChangedRev++;
       void this.refreshKnownSkills();
+    });
+
+    handle.rpc.on("mcp/changed", () => {
+      if (epoch !== this.streamEpoch) return;
+      this.connectorsChangedRev++;
+      this.settingsChangedRev++;
+      this.emit();
+    });
+
+    handle.rpc.on("config/changed", () => {
+      if (epoch !== this.streamEpoch) return;
+      this.settingsChangedRev++;
+      this.emit();
+    });
+
+    handle.rpc.on("browser/changed", () => {
+      if (epoch !== this.streamEpoch) return;
+      this.settingsChangedRev++;
+      this.emit();
     });
 
     handle.rpc.on("browser/live_frame", (frame: BrowserLiveFrame) => {
@@ -1978,6 +2527,8 @@ export class HerController {
 
   private openConvStream(machineId: string, botId: string): void {
     const epoch = this.streamEpoch;
+    const cEpoch = this.convEpoch;
+    const key = this.convCacheKey(machineId, this.conversationId);
     let didOpen = false;
 
     const openParams: JsonRecord = {
@@ -1999,7 +2550,7 @@ export class HerController {
     const handle = this.client.openHerRpcClient(machineId, {
       setup: [{ method: "bots/open", params: openParams }],
       onOpened: (responses: CallResult[], connectionId: string) => {
-        if (epoch !== this.streamEpoch || machineId !== this.selectedMachineId) return;
+        if (epoch !== this.streamEpoch || cEpoch !== this.convEpoch || machineId !== this.selectedMachineId) return;
         const first = responses[0];
         if (!first) return;
         if ("error" in first) {
@@ -2045,6 +2596,7 @@ export class HerController {
           void this.refreshWaitingList();
         }
         void this.markBotReadIfNeeded();
+        this.scheduleRetryStatusFlip();
         this.emit();
       },
     });
@@ -2052,15 +2604,46 @@ export class HerController {
     this.convHandle = handle;
 
     handle.rpc.on("session/event", (p) => {
-      if (epoch !== this.streamEpoch) return;
+      if (this.convHandle !== handle) {
+        const cached = this.convCache.get(key);
+        if (cached?.convHandle === handle && cached.liveView && cached.openedSessionId === p.session_id) {
+          cached.liveView = applyEvent(cached.liveView, p.event);
+        }
+        return;
+      }
       if (!this.liveView || p.session_id !== this.openedSessionId) return;
+      const fresh = (p.event.seq ?? 0) > (this.liveView.lastSeq ?? Number.MAX_SAFE_INTEGER);
+      const returned = fresh ? extractHerReturnedInput(p.event) : null;
       this.liveView = applyEvent(this.liveView, p.event);
+      if (returned) {
+        if (this.pendingReturnedInput) {
+          this.pendingReturnedInput = {
+            seq: returned.seq,
+            texts: [...this.pendingReturnedInput.texts, ...returned.texts],
+            quotes:
+              this.pendingReturnedInput.quotes.length > 0
+                ? this.pendingReturnedInput.quotes
+                : returned.quotes,
+          };
+        } else {
+          this.pendingReturnedInput = returned;
+        }
+      }
       this.settleSendingQueue(false);
+      this.scheduleRetryStatusFlip();
       this.emit();
     });
 
     handle.rpc.on("session/detached", (p) => {
-      if (epoch !== this.streamEpoch) return;
+      if (this.convHandle !== handle) {
+        const cached = this.convCache.get(key);
+        if (cached?.convHandle === handle && cached.openedSessionId === p.session_id) {
+          cached.convHandle = null;
+          cached.convConnectionId = "";
+          handle.close();
+        }
+        return;
+      }
       if (p.session_id === this.openedSessionId) {
         this.closeConvStream();
         this.ensureStreams();
@@ -2068,10 +2651,17 @@ export class HerController {
     });
 
     handle.rpc.onClose(() => {
-      if (this.convHandle !== handle) return;
+      if (this.convHandle !== handle) {
+        const cached = this.convCache.get(key);
+        if (cached?.convHandle === handle) {
+          cached.convHandle = null;
+          cached.convConnectionId = "";
+        }
+        return;
+      }
       this.convHandle = null;
       this.convConnectionId = "";
-      if (epoch !== this.streamEpoch || this.pausedState || this.stoppedState) return;
+      if (this.pausedState || this.stoppedState) return;
       if (this.noModelState) {
         this.emit();
         return;
@@ -2086,7 +2676,21 @@ export class HerController {
     });
   }
 
+  private conversationVisible = false;
+  private backgrounded = false;
+
+  setConversationVisible(visible: boolean): void {
+    this.conversationVisible = visible;
+    if (visible) void this.markBotReadIfNeeded();
+  }
+
+  setBackgrounded(value: boolean): void {
+    this.backgrounded = value;
+    if (!value) void this.markBotReadIfNeeded();
+  }
+
   private async markBotReadIfNeeded(): Promise<void> {
+    if (!this.conversationVisible || this.backgrounded || this.pausedState || !this.convConnectionId) return;
     if (this.conversationId !== "" || !this.envConnectionId) return;
     const bot = this.activeBot();
     if (!bot || (bot.unread ?? 0) <= 0) return;
@@ -2116,14 +2720,103 @@ export class HerController {
         params: params !== undefined ? enc.encode(JSON.stringify(params)) : new Uint8Array(0),
       }),
     });
-    const resp = await this.client.call(
-      "HerCall",
-      HerCallRequestSchema,
-      HerProtoCallResponseSchema,
-      { machineId, call: callProto },
-      timeoutMs,
-    );
-    return decodeProtoHerResponse(resp.response);
+    try {
+      const resp = await this.client.call(
+        "HerCall",
+        HerCallRequestSchema,
+        HerProtoCallResponseSchema,
+        { machineId, call: callProto },
+        timeoutMs,
+      );
+      return decodeProtoHerResponse(resp.response);
+    } catch (err) {
+      if (machineId === this.selectedMachineId && err instanceof Error &&
+          ((err instanceof HerRpcCallError && (err.kind === "method_not_found" || err.code === -32601)) ||
+           /^unimplemented(?::|$)/i.test(err.message)) && !this.missingMethods.has(method)) {
+        this.missingMethods.add(method);
+        this.emit();
+      }
+      throw err;
+    }
+  }
+
+  private readonly pendingPlaces = new Map<
+    string,
+    { machineId: string; bot: string; path: string; sha: string; at: number }
+  >();
+
+  private placeKey(bot: string, path: string, sha: string): string {
+    return JSON.stringify([this.selectedMachineId, bot, sha || path]);
+  }
+
+  async readingPlace(bot: string, path: string, sha: string): Promise<number> {
+    const key = this.placeKey(bot, path, sha);
+    const pending = this.pendingPlaces.get(key);
+    if (pending !== undefined) {
+      void this.leavePlace(bot, path, sha, pending.at);
+      return pending.at;
+    }
+    const list = asRecord(await this.callEnvOrAlone("reading/list", { bot_id: bot }));
+    for (const item of asArray(list?.places)) {
+      const p = asRecord(item);
+      if (p && (sha ? p.sha256 === sha : !p.sha256 && p.path === path)) {
+        return Math.min(10000, Math.max(0, asNumber(p.at)));
+      }
+    }
+    return 0;
+  }
+
+  async loadReadingPlaces(bot: string): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    if (!bot) return out;
+    const pendingEntries = [...this.pendingPlaces.entries()];
+    for (const [key, p] of pendingEntries) {
+      try {
+        await this.callEnvOrAlone("reading/set", {
+          bot_id: p.bot,
+          path: p.path,
+          sha256: p.sha || undefined,
+          at: p.at,
+        });
+        if (this.pendingPlaces.get(key) === p) this.pendingPlaces.delete(key);
+      } catch {
+        // Still offline: merge it below so the local position stays.
+      }
+    }
+    let list: JsonRecord | null = null;
+    try {
+      list = asRecord(await this.callEnvOrAlone("reading/list", { bot_id: bot }));
+    } catch (err) {
+      if (this.pendingPlaces.size === 0) throw err;
+    }
+    if (list !== null) {
+      const places = asArray(list.places);
+      for (let i = places.length - 1; i >= 0; i--) {
+        const p = asRecord(places[i]);
+        if (!p) continue;
+        const path = asString(p.path);
+        const at = asNumber(p.at);
+        if (!path && !asString(p.sha256)) continue;
+        out[herReadingKey(path, asString(p.sha256))] = Math.min(10000, Math.max(0, at));
+      }
+    }
+    for (const p of this.pendingPlaces.values()) {
+      if (p.bot !== bot || p.machineId !== this.selectedMachineId) continue;
+      out[herReadingKey(p.path, p.sha)] = Math.min(10000, Math.max(0, p.at));
+    }
+    return out;
+  }
+
+  async leavePlace(bot: string, path: string, sha: string, at: number): Promise<void> {
+    const key = this.placeKey(bot, path, sha);
+    const entry = { machineId: this.selectedMachineId, bot, path, sha, at };
+    this.pendingPlaces.set(key, entry);
+    try {
+      await this.callEnvOrAlone("reading/set", { bot_id: bot, path, sha256: sha || undefined, at });
+      if (this.pendingPlaces.get(key) === entry) this.pendingPlaces.delete(key);
+    } catch {
+      // Retry on reopen, without losing the local position while offline.
+    }
   }
 
   private callEnvOrAlone(method: string, params: unknown = {}, timeoutMs: number = 60000): Promise<unknown> {
@@ -2171,10 +2864,12 @@ export class HerController {
       return {
         machineId: m.machineId,
         machineName: m.machineName || m.status?.name || m.machineId.slice(0, 12),
+        platform: m.status?.platform ?? "",
         online: m.online || m.local,
         herEnabled: enabled,
         herRunning: running,
         modelReady,
+        herData: (m.status?.her?.data ?? m.her?.data) === true,
         unreadCount: m.her?.unread ?? 0,
         canEnable: !enabled && unavailableReason === "",
         unavailableReason,
@@ -2274,6 +2969,8 @@ export class HerController {
               ? "running"
               : "done";
       const updSec = Math.trunc(updatedDate(s).getTime() / 1000);
+      const createdSec = Math.trunc(createdDate(s).getTime() / 1000);
+      const startedSec = Number(s.progress?.turnStartedAt?.seconds ?? 0n);
       return {
         sessionId: s.sessionId,
         title: displayTitle(s),
@@ -2281,6 +2978,9 @@ export class HerController {
         agentTitle: codingAgentTitle(s.agent),
         status: st,
         timeText: updSec > 0 ? formatDateTime(updSec) : "",
+        turnStartedAtSec: startedSec,
+        createdAtSec: createdSec,
+        updatedAtSec: updSec,
       };
     });
 
@@ -2304,27 +3004,39 @@ export class HerController {
     return {
       machineId: this.selectedMachineId,
       machineName,
+      conversationId: this.conversationId,
+      awaitingConversation: this.awaitingConversationRef,
       availableMachines,
       hasHerMachine: herMachines.length > 0,
+      missingMethods: [...this.missingMethods],
+      settingsChangedRev: this.settingsChangedRev,
+      connectorsChangedRev: this.connectorsChangedRev,
       statusPhase,
       statusDetail,
+      convUp: this.convConnectionId !== "",
+      reconnecting: this.convConnectionId === "" && this.convFailures > 0,
+      convError: this.convErrorText,
       botId,
       botName,
+      botSessionId: bot?.session_id ?? "",
       muted,
       capsuleText,
       capsuleKind,
       capsuleTasks,
       busyText,
       busyAgentIds,
+      busyAgentNames: busy?.agents.map((agent) => agent.name) ?? [],
       rows,
       pendingApproval: approval,
       onboardingNeeded: statusPhase === "noModel" || statusPhase === "firstRun",
       hasMoreHistory: Boolean(this.liveView?.before),
       loadingHistory: this.loadingHistoryState,
       currentModel: view?.info.model ?? this.modelsResult.defaults?.model ?? "",
-      currentThinking: view?.info.thinking ?? "default",
+      currentThinking: view?.info.thinking ?? this.modelsResult.defaults?.thinking ?? "default",
       permissionMode: view?.info.permission_mode ?? "auto",
       newDeliveriesCount: bot?.new_deliveries ?? 0,
+      deliveriesLatest: Number(bot?.deliveries_latest ?? 0),
+      botReadingLatest: Number(bot?.reading_latest ?? 0),
       routinesDot: dot ?? "",
       liveBrowserFrame: this.latestLiveFrame,
     };
@@ -2339,9 +3051,8 @@ export class HerController {
   }
 
   private emptyRow(init: Partial<HerConversationRowDto> & Pick<HerConversationRowDto, "key" | "kind" | "ts">): HerConversationRowDto {
-    const sec = Math.trunc(init.ts / 1000);
     return {
-      timeText: sec > 0 ? formatDateTime(sec) : "",
+      timeText: "",
       text: "",
       segments: [],
       queued: false,
@@ -2352,6 +3063,7 @@ export class HerController {
       questionOptions: [],
       questionOpen: false,
       secureCard: null,
+      channel: null,
       delegatedSession: null,
       workSummaryCard: null,
       routineEvent: null,
@@ -2360,6 +3072,45 @@ export class HerController {
       failureCanRetry: false,
       ...init,
     };
+  }
+
+  private inlineImageKey(sessionId: string, file: HerAttachmentFileDto): string {
+    return JSON.stringify([sessionId, file.path, file.snapshotPath]);
+  }
+
+  private requestAttachmentImage(sessionId: string, file: HerAttachmentFileDto, imageKey: string): void {
+    if (this.inlineImageLoading.has(imageKey)) return;
+    this.inlineImageLoading.add(imageKey);
+    void (async () => {
+      try {
+        const paths =
+          file.snapshotPath.length > 0 && file.snapshotPath !== file.path
+            ? [file.snapshotPath, file.path]
+            : [file.path];
+        for (const targetPath of paths) {
+          const raw = asRecord(
+            await this.callHer(this.convConnectionId, "files/read", {
+              session_id: sessionId,
+              path: targetPath,
+            }),
+          );
+          const image = asRecord(raw?.image);
+          const data = asString(image?.data);
+          const mime = asString(image?.mime_type, "image/png");
+          if (data.length > 0) {
+            this.inlineImageCache.set(imageKey, { mimeType: mime, base64Data: data });
+            this.inlineImageLoading.delete(imageKey);
+            this.emit();
+            return;
+          }
+        }
+        this.inlineImageCache.set(imageKey, null);
+      } catch {
+        this.inlineImageCache.set(imageKey, null);
+      } finally {
+        this.inlineImageLoading.delete(imageKey);
+      }
+    })();
   }
 
   private mapBotFile(f: BotFile, sessionId: string): HerAttachmentFileDto {
@@ -2380,6 +3131,19 @@ export class HerController {
       isLiveWorkbook: office.isLiveWorkbook,
       officeSessionId: sessionId,
     };
+  }
+
+  private clientLabel(clientId: string): string {
+    const c = this.worldClients.find((x) => x.clientId === clientId);
+    if (!c) return L("Disconnected agent");
+    return c.label || c.spec?.label || c.clientId.slice(0, 12);
+  }
+
+  private senderName(clientId: string): string {
+    if (clientId === "owner") return L("You");
+    const c = this.worldClients.find((x) => x.clientId === clientId);
+    if (c && (c.herMachineId ?? "").length > 0) return "Her";
+    return this.clientLabel(clientId);
   }
 
   private projectSecureCard(rawCard: unknown, view: SessionView, machineName: string): HerSecureCardDto | null {
@@ -2583,7 +3347,8 @@ export class HerController {
           : null;
 
       switch (item.kind) {
-        case "user":
+        case "user": {
+          const channel = parseHerChannelMessage(item.text);
           out.push(
             this.emptyRow({
               key: item.key,
@@ -2592,6 +3357,7 @@ export class HerController {
               text: item.text,
               segments: this.toSegments(item.text),
               queued: item.queued,
+              channel,
               files: item.files.map((p) =>
                 this.mapBotFile({ path: p, name: baseName(p), size: 0, image: false }, sessionId),
               ),
@@ -2607,6 +3373,7 @@ export class HerController {
             }),
           );
           break;
+        }
         case "bot":
           out.push(
             this.emptyRow({
@@ -2619,7 +3386,26 @@ export class HerController {
             }),
           );
           break;
-        case "attachment":
+        case "attachment": {
+          const mappedFiles = item.files.map((f) => this.mapBotFile(f, sessionId));
+          const inlineImages: HerInlineImageDto[] = [];
+          const remainingFiles: HerAttachmentFileDto[] = [];
+          for (const file of mappedFiles) {
+            if (!file.isImage) {
+              remainingFiles.push(file);
+              continue;
+            }
+            const imageKey = this.inlineImageKey(sessionId, file);
+            if (this.inlineImageCache.has(imageKey)) {
+              const cached = this.inlineImageCache.get(imageKey) ?? null;
+              if (cached) inlineImages.push(cached);
+              else remainingFiles.push(file);
+            } else {
+              // Keep the file card until files/read succeeds; on failure it stays as the card.
+              remainingFiles.push(file);
+              if (sessionId.length > 0) this.requestAttachmentImage(sessionId, file, imageKey);
+            }
+          }
           out.push(
             this.emptyRow({
               key: item.key,
@@ -2627,11 +3413,13 @@ export class HerController {
               ts: item.ts,
               text: item.text ?? "",
               segments: this.toSegments(item.text ?? ""),
-              files: item.files.map((f) => this.mapBotFile(f, sessionId)),
+              files: remainingFiles,
+              images: inlineImages,
               routineSource: sourceDto,
             }),
           );
           break;
+        }
         case "question":
           out.push(
             this.emptyRow({
@@ -2672,6 +3460,10 @@ export class HerController {
                 : isActive(liveSess)
                   ? "running"
                   : "done";
+          const q = liveSess ? pendingQuestion(liveSess) : undefined;
+          const choice = q ? quickChoice(q) : undefined;
+          const firstItem = choice ?? q?.items[0];
+          const progress = liveSess?.progress;
           out.push(
             this.emptyRow({
               key: item.key,
@@ -2683,8 +3475,18 @@ export class HerController {
                 agent: liveSess?.agent || item.started.agent,
                 agentTitle: codingAgentTitle(liveSess?.agent || item.started.agent),
                 machine: item.started.machine || machineName,
+                machineId: liveSess?.machineId ?? this.selectedMachineId,
                 status: sessStatus,
                 timeText: liveSess ? formatDateTime(Math.trunc(updatedDate(liveSess).getTime() / 1000)) : "",
+                currentTool: progress?.currentTool ?? "",
+                turnStartedAtSec: Number(progress?.turnStartedAt?.seconds ?? 0n),
+                filesChanged: progress?.diffStat?.filesChanged ?? 0,
+                insertions: progress?.diffStat?.insertions ?? 0,
+                deletions: progress?.diffStat?.deletions ?? 0,
+                questionText: firstItem ? firstItem.text || firstItem.header : "",
+                questionId: q?.questionId ?? liveSess?.pendingRequestId ?? "",
+                questionItemId: choice?.id ?? firstItem?.id ?? "",
+                quickOptions: choice ? choice.options.map((o) => o.label) : [],
               },
             }),
           );
@@ -2705,8 +3507,16 @@ export class HerController {
                 tokens: item.work.tokens,
                 tokensLabel: tokensText(item.work.tokens, lang),
                 buckets: [...item.work.buckets],
-                topAgents: item.work.agents.slice(0, 3).map((a) => codingAgentTitle(a.id)),
-                topSenders: item.work.senders.slice(0, 3).map((s) => (s.id === "owner" ? L("You") : s.id)),
+                topAgents: item.work.agents.slice(0, 3).map((a) => ({
+                  id: a.id,
+                  title: codingAgentTitle(a.id),
+                  sessions: a.sessions,
+                })),
+                topSenders: item.work.senders.slice(0, 3).map((s) => ({
+                  id: s.id,
+                  title: this.senderName(s.id),
+                  sessions: s.sessions,
+                })),
               },
             }),
           );
@@ -2812,6 +3622,14 @@ export class HerController {
       );
     }
 
+    const now = new Date();
+    let previous: Date | undefined;
+    for (const row of out) {
+      if (row.ts <= 0) continue;
+      const at = new Date(row.ts);
+      row.timeText = turnTimeLine(at, previous, now) ?? "";
+      previous = at;
+    }
     return out;
   }
 
@@ -2876,6 +3694,7 @@ export class HerController {
     }
 
     return {
+      waiting: (agent?.view ?? view).live?.approvals.length ?? 0,
       callId: approval.call_id,
       agentId: agent?.id ?? "",
       agentName: agent ? agent.description || agent.name : "",
@@ -2904,13 +3723,14 @@ export class HerController {
       quotes?: readonly HerReplyQuoteDto[];
     },
   ): Promise<boolean> {
+    if (this.awaitingConversationRef) return false;
     const machineId = this.selectedMachineId;
     const bot = this.activeBot();
     const localPaths = [...(options?.localPaths ?? [])];
     const pictures = options?.pictures ?? [];
     const quotes = [...(options?.quotes ?? [])];
     if (!machineId || !bot) return false;
-    if (!text.trim() && localPaths.length === 0 && pictures.length === 0 && quotes.length === 0) {
+    if (!text.trim() && localPaths.length === 0 && pictures.length === 0 && !quotes.some((q) => q.mark)) {
       return false;
     }
 
@@ -2919,7 +3739,9 @@ export class HerController {
       id: msgId,
       text: text.trim(),
       files: localPaths.map(baseName),
+      localPaths: [...localPaths],
       images: pictures.map((p) => ({ mimeType: "image/jpeg", base64Data: base64Encode(p.data) })),
+      pictures: pictures.map((p) => ({ name: p.name, data: p.data })),
       replies: quotes,
       ts: Date.now(),
       delivered: false,
@@ -2965,7 +3787,9 @@ export class HerController {
       this.settleSendingQueue(false);
       this.emit();
       setTimeout(() => {
-        this.settleSendingQueue(true);
+        // Like HerChat.deliver, expire only this unacknowledged echo while the stream is up.
+        if (!this.convConnectionId || !this.sendingList.some((m) => m.id === msgId)) return;
+        this.sendingList = this.sendingList.filter((m) => m.id !== msgId);
         this.emit();
       }, 5000);
       return true;
@@ -2980,6 +3804,33 @@ export class HerController {
       this.emit();
       return false;
     }
+  }
+
+  async retrySending(id: string): Promise<boolean> {
+    const draft = this.sendingList.find((m) => m.id === id);
+    if (!draft) return false;
+    this.sendingList = this.sendingList.filter((m) => m.id !== id);
+    this.emit();
+    return await this.sendMessage(draft.text, {
+      localPaths: draft.localPaths,
+      pictures: draft.pictures,
+      quotes: draft.replies,
+    });
+  }
+
+  editSending(id: string): HerEditMessageDto | null {
+    const draft = this.sendingList.find((m) => m.id === id);
+    if (!draft) return null;
+    this.sendingList = this.sendingList.filter((m) => m.id !== id);
+    this.emit();
+    return {
+      text: draft.text,
+      options: {
+        localPaths: draft.localPaths,
+        pictures: draft.pictures,
+        quotes: draft.replies,
+      },
+    };
   }
 
   async discardWaiting(id: string): Promise<void> {
@@ -3033,7 +3884,7 @@ export class HerController {
       if (this.liveView && this.liveView.info.session_id === sessionId && this.liveView.before === cursor) {
         this.liveView = withHistory(this.liveView, page);
         for (const subId of agentsToRead(this.liveView)) {
-          void this.loadEarlierHistory(subId);
+          void this.loadEarlierHistory(subId).catch(() => console.warn("[HerProgress] History unavailable"));
         }
       }
     } finally {
@@ -3068,10 +3919,38 @@ export class HerController {
     return this.sendMessage(label);
   }
 
-  async decideApproval(scope: "once" | "always" | "fullAccess" | "deny"): Promise<boolean> {
+  async answerDelegatedQuestion(
+    sessionId: string,
+    requestId: string,
+    itemId: string,
+    optionLabel: string,
+  ): Promise<boolean> {
+    const session = this.worldSessions.find((s) => s.sessionId === sessionId);
+    if (!session) return false;
+    const q = pendingQuestion(session);
+    const effectiveRequestId = requestId || session.pendingRequestId || q?.questionId || "";
+    const machineId = session.machineId || this.selectedMachineId;
+    if (!machineId || !effectiveRequestId || !itemId) return false;
+    const answers: Record<string, ReturnType<typeof create<typeof QuestionAnswerSchema>>> = {
+      [itemId]: create(QuestionAnswerSchema, {
+        selectedOptions: [optionLabel],
+        customText: "",
+      }),
+    };
+    await this.client.respondRuntimeRequest({
+      machineId,
+      sessionId,
+      requestId: effectiveRequestId,
+      decision: ProtoApprovalDecision.ACCEPT_ONCE,
+      answers,
+    });
+    return true;
+  }
+
+  async decideApproval(scope: "once" | "always" | "fullAccess" | "deny", callId: string): Promise<boolean> {
     if (!this.liveView) return false;
     const found = pendingApproval(this.liveView);
-    if (!found) return false;
+    if (!found || found.approval.call_id !== callId) return false;
     const { approval, agent } = found;
 
     let decision: ApprovalDecision;
@@ -3157,15 +4036,18 @@ export class HerController {
       const prevState = this.liveView.cards[cardId]?.state ?? this.answeredCards.get(cardId)?.state ?? "open";
       const isRetrying = prevState === "retry";
       if (conn && conn.command && !conn.reconnect && !isRetrying && this.selectedMachineId) {
-        await this.client.setHerCommandConnector({
-          machineId: this.selectedMachineId,
-          connector: {
-            name: conn.name,
-            command: conn.command,
-            args: conn.args,
-            env: conn.env,
+        await this.client.setHerCommandConnector(
+          {
+            machineId: this.selectedMachineId,
+            connector: {
+              name: conn.name,
+              command: conn.command,
+              args: conn.args,
+              env: conn.env,
+            },
           },
-        });
+          parsed?.askedBy === "owner",
+        );
       }
       answerPayload = {
         decision: "approve",
@@ -3207,6 +4089,49 @@ export class HerController {
     kind: string,
     consoleFetcher?: HerConsoleLoopbackFetcher,
   ): Promise<HerOAuthResultDto> {
+    return this.startOAuthFlow(kind, consoleFetcher, null);
+  }
+
+  /** Signs in to an already added MCP connector in the browser. */
+  async signInConnector(
+    name: string,
+    consoleFetcher?: HerConsoleLoopbackFetcher,
+  ): Promise<HerOAuthResultDto> {
+    return this.startProviderOAuth(`mcp:${name}`, consoleFetcher);
+  }
+
+  /** Cancels an in-flight provider OAuth sign-in (ChatGPT or MCP connector loopback sign-in). */
+  cancelProviderOAuth(kind: string): void {
+    if (kind === "chatgpt") {
+      this.canceledOAuthKinds.add("chatgpt");
+      const loginId = this.activeChatGptLoginId;
+      if (loginId.length > 0) {
+        void this.callHer("", "chatgpt/cancel", { login_id: loginId }).catch(() => {
+          // Best-effort cancellation; the polling loop still stops when the flow notices the flag.
+        });
+      }
+      return;
+    }
+    if (kind.startsWith("mcp:")) {
+      this.canceledOAuthKinds.add(kind);
+      const name = kind.slice(4);
+      if (name.length > 0) {
+        void this.callHer("", "mcp/login_cancel", { name }).catch(() => {
+          // Best-effort cancellation; the polling loop still stops when the flow notices the flag.
+        });
+      }
+    }
+  }
+
+  private async startOAuthFlow(
+    kind: string,
+    consoleFetcher?: HerConsoleLoopbackFetcher,
+    server?: JsonRecord | null,
+  ): Promise<HerOAuthResultDto> {
+    this.canceledOAuthKinds.delete(kind);
+    if (kind === "chatgpt") {
+      this.activeChatGptLoginId = "";
+    }
     if (kind === "opencode") {
       const raw = asRecord(await this.callEnvOrAlone("opencode/login", {}));
       const authorizeUrl = asString(raw?.authorize_url);
@@ -3260,7 +4185,9 @@ export class HerController {
         isChatGpt ? "chatgpt/login" : "mcp/login",
         isChatGpt
           ? { redirect_uri: redirectUri }
-          : { name: connectorName, redirect_uri: redirectUri },
+          : server
+            ? { name: connectorName, redirect_uri: redirectUri, server }
+            : { name: connectorName, redirect_uri: redirectUri },
       ),
     );
     const authorizeUrl = asString(loginRes?.authorize_url);
@@ -3276,11 +4203,17 @@ export class HerController {
       };
     }
 
+    if (isChatGpt) this.activeChatGptLoginId = loginId;
     await consoleFetcher.openExternalUrl(authorizeUrl);
 
     // Poll loopback catcher for redirect code
     let caught: JsonRecord | null = null;
+    let cancelled = false;
     for (let attempt = 0; attempt < 180; attempt++) {
+      if (this.canceledOAuthKinds.has(kind)) {
+        cancelled = true;
+        break;
+      }
       const pollRes = await consoleFetcher.request(`${baseUrl}signin/${catcherId}`, "GET");
       if (pollRes.status !== 200) {
         await delayMs(1000);
@@ -3294,15 +4227,43 @@ export class HerController {
       await delayMs(1000);
     }
 
+    if (cancelled) {
+      try {
+        if (isChatGpt) {
+          await this.callHer("", "chatgpt/cancel", { login_id: loginId });
+        } else if (connectorName) {
+          await this.callHer("", "mcp/login_cancel", { name: connectorName });
+        }
+      } catch {
+        // Ignore cancellation cleanup failure
+      }
+      if (isChatGpt) {
+        this.activeChatGptLoginId = "";
+      }
+      this.canceledOAuthKinds.delete(kind);
+      return {
+        state: "cancelled",
+        account: "",
+        authorizeUrl,
+        userCode: "",
+        loginId,
+        errorMessage: "",
+      };
+    }
+
     if (!caught || asString(caught.error)) {
       try {
         await this.callHer(
           "",
-          isChatGpt ? "chatgpt/cancel" : "mcp/login_cancel",
+          isChatGpt ? "chatgpt/cancel" : server ? "mcp/logout" : "mcp/login_cancel",
           isChatGpt ? { login_id: loginId } : { name: connectorName },
         );
       } catch {
         // Ignore cancellation cleanup failure
+      }
+      if (isChatGpt) {
+        this.activeChatGptLoginId = "";
+        this.canceledOAuthKinds.delete("chatgpt");
       }
       return {
         state: "failed",
@@ -3323,6 +4284,8 @@ export class HerController {
           client_id: caught.client_id,
         }),
       );
+      this.activeChatGptLoginId = "";
+      this.canceledOAuthKinds.delete("chatgpt");
       await this.refreshEnvModels();
       if (this.noModelState) {
         this.noModelState = false;
@@ -3386,6 +4349,43 @@ export class HerController {
 
   // --- Progress Sub-page ---
 
+  private herWorkKindLabel(kind: string, count: number): string {
+    switch (kind) {
+      case "read": return count === 1 ? herL("Read 1 file") : herL("Read %lld files", count);
+      case "edit": return count === 1 ? herL("Edited 1 file") : herL("Edited %lld files", count);
+      case "delete": return count === 1 ? herL("Deleted 1 file") : herL("Deleted %lld files", count);
+      case "move": return count === 1 ? herL("Moved 1 file") : herL("Moved %lld files", count);
+      case "search": return count === 1 ? herL("Searched once") : herL("Searched %lld times", count);
+      case "execute": return count === 1 ? herL("Ran 1 command") : herL("Ran %lld commands", count);
+      case "fetch": return count === 1 ? herL("Fetched 1 page") : herL("Fetched %lld pages", count);
+      case "denied": return count === 1 ? herL("Denied 1 action") : herL("Denied %lld actions", count);
+      case "thinking": return count === 1 ? herL("Thought once") : herL("Thought %lld times", count);
+      default: return count === 1 ? herL("Called 1 tool") : herL("Called %lld tools", count);
+    }
+  }
+
+  private herStepVerbLabel(category: string, state: string, live: boolean): string {
+    if (state === "denied") return herL("Denied");
+    if (state === "cancelled") return herL("Not run");
+    if (state === "awaiting_approval") return herL("Needs your approval");
+    switch (category) {
+      case "read": return live ? herL("Reading") : herL("Read");
+      case "edit": return live ? herL("Editing") : herL("Edited");
+      case "delete": return live ? herL("Deleting") : herL("Deleted");
+      case "move": return live ? herL("Moving") : herL("Moved");
+      case "search": return live ? herL("Searching") : herL("Searched");
+      case "execute": return live ? herL("Running") : herL("Ran");
+      case "fetch": return live ? herL("Fetching") : herL("Fetched");
+      default: return live ? herL("Calling") : herL("Called");
+    }
+  }
+
+  private endOutcomeLabel(outcome: string): string {
+    if (outcome === "failed") return herL("It failed, and stopped here");
+    if (outcome === "interrupted") return herL("This round was interrupted");
+    return herL("Done");
+  }
+
   private mapStepsToRows(steps: readonly Step[]): HerStepRowDto[] {
     const rows: HerStepRowDto[] = [];
     for (const s of steps) {
@@ -3395,17 +4395,30 @@ export class HerController {
             key: s.key,
             kind: "text",
             title: "",
-            detail: s.text,
+            detail: s.text ?? "",
             inputText: "",
             outputText: "",
             state: s.live ? "running" : "done",
             live: s.live,
           });
           break;
+        case "user":
+          // What Her told the agent after it began (a follow-up question) stays in the record.
+          rows.push({
+            key: s.key,
+            kind: "said",
+            title: "",
+            detail: s.text ?? "",
+            inputText: "",
+            outputText: "",
+            state: "done",
+            live: false,
+          });
+          break;
         case "work": {
           const summary = workSummary(s.items)
-            .map((w) => `${w.kind} (${w.count})`)
-            .join(", ");
+            .map((w) => this.herWorkKindLabel(w.kind, w.count))
+            .join(" · ");
           rows.push({
             key: `sum:${s.key}`,
             kind: "workSummary",
@@ -3421,23 +4434,24 @@ export class HerController {
               rows.push({
                 key: it.key,
                 kind: "thinking",
-                title: herL("Thinking"),
-                detail: it.text,
+                title: herL("Thought"),
+                detail: it.redacted ? herL("The provider keeps this reasoning private") : it.text ?? "",
                 inputText: "",
                 outputText: "",
                 state: it.live ? "running" : "done",
                 live: it.live,
               });
             } else {
+              const live = ["streaming", "pending", "awaiting_approval", "running"].includes(it.tool.state);
               rows.push({
                 key: it.key,
                 kind: "tool",
-                title: it.tool.title,
+                title: this.herStepVerbLabel(it.tool.category, it.tool.state, live),
                 detail: toolObject(it.tool),
-                inputText: toolInput(it.tool),
-                outputText: toolOutput(it.tool),
+                inputText: it.tool.args ? toolInput(it.tool) : "",
+                outputText: it.tool.result && !Array.isArray(it.tool.result.content) ? "" : toolOutput(it.tool),
                 state: it.tool.state,
-                live: ["streaming", "pending", "awaiting_approval", "running"].includes(it.tool.state),
+                live,
               });
             }
           }
@@ -3447,7 +4461,7 @@ export class HerController {
           rows.push({
             key: s.key,
             kind: "end",
-            title: s.end.outcome,
+            title: this.endOutcomeLabel(s.end.outcome),
             detail: s.end.error?.message ?? "",
             inputText: "",
             outputText: "",
@@ -3455,7 +4469,6 @@ export class HerController {
             live: false,
           });
           break;
-        case "user":
         case "agents":
         case "report":
         case "agent_message":
@@ -3483,7 +4496,20 @@ export class HerController {
     }
   }
 
+  hasConversationSnapshot(): boolean {
+    return this.activeSessionView() !== null;
+  }
+
   getProgressPosts(): HerProgressPostDto[] {
+    try {
+      return this.projectProgressPosts();
+    } catch (error) {
+      console.warn("[HerProgress] getProgressPosts failed", error instanceof Error ? error.name : "invalid snapshot");
+      return [];
+    }
+  }
+
+  private projectProgressPosts(): HerProgressPostDto[] {
     const view = this.activeSessionView();
     if (!view) return [];
     const nowMs = Date.now();
@@ -3496,6 +4522,8 @@ export class HerController {
       let originKind: HerProgressPostDto["originKind"] = "earlier";
       let originLabel = herL("Asked earlier");
       let parentTs = 0;
+      let routineId = "";
+      let runId = "";
       if (g.parent.kind === "user") {
         originKind = "user";
         originLabel = g.parent.text;
@@ -3504,10 +4532,14 @@ export class HerController {
         originKind = "routine";
         originLabel = g.parent.name;
         parentTs = g.parent.ts;
+        routineId = g.parent.routineId;
+        runId = g.parent.runId;
       }
 
       for (const task of g.tasks) {
         const launch = task.launch;
+        // A partial agent snapshot must not hide its healthy siblings.
+        if (launch.agent && !Array.isArray(launch.agent.view?.entries)) continue;
         const st = agentState(launch);
         const post = agentPost(launch);
         const agent = launch.agent;
@@ -3539,6 +4571,8 @@ export class HerController {
           originKind,
           originLabel,
           originSaid: g.said ?? "",
+          routineId,
+          runId,
           canOpen: agent !== undefined,
           sortTime: agent?.since ?? parentTs,
         });
@@ -3554,6 +4588,15 @@ export class HerController {
   }
 
   getProgressAgentDetail(agentId: string): HerProgressAgentDetailDto | null {
+    try {
+      return this.projectProgressAgentDetail(agentId);
+    } catch (error) {
+      console.warn("[HerProgress] getProgressAgentDetail failed", error instanceof Error ? error.name : "invalid snapshot");
+      return null;
+    }
+  }
+
+  private projectProgressAgentDetail(agentId: string): HerProgressAgentDetailDto | null {
     const view = this.activeSessionView();
     if (!view) return null;
     const groups = progressGroups(view);
@@ -3563,14 +4606,11 @@ export class HerController {
     const { group, task } = found;
     const launch = task.launch;
     const agent = launch.agent!;
+    if (!Array.isArray(agent.view?.entries)) return null;
     const titles = agentTitles(group.tasks);
     const st = agentState(launch);
     const tok = agentTokens(agent);
     const lang = currentLanguage();
-
-    if (agent.view.entries.length === 0 && agentHistoryCursor(agent)) {
-      void this.loadEarlierHistory(agent.id);
-    }
 
     const originLabel =
       group.parent.kind === "user"
@@ -3585,7 +4625,7 @@ export class HerController {
       title: titles.get(launch.call_id) ?? (launch.description || launch.name),
       state: st,
       stateLabel: this.formatAgentStateLabel(st),
-      brief: launch.task,
+      brief: launch.task ?? "",
       callsCount: agentCalls(agent),
       tokensCount: tok,
       tokensLabel: tok > 0 ? tokensText(tok, lang) : "",
@@ -3635,6 +4675,7 @@ export class HerController {
       subtitleKind: line.kind,
       subtitle,
       hasUnseenFailure: line.kind === "failed",
+      runningSinceMs: line.kind === "running" && line.since ? line.since.getTime() : 0,
     };
   }
 
@@ -3686,15 +4727,38 @@ export class HerController {
     const bot = this.activeBot();
     if (!bot) throw new Error(herL("Her isn’t on"));
     const pageLimit = 20;
-    const [detailRaw, runsRaw] = await Promise.all([
-      this.callEnvOrAlone("bots/routine", { bot_id: bot.id, routine_id: routineId }),
-      this.callEnvOrAlone("bots/routine_runs", {
-        bot_id: bot.id,
-        routine_id: routineId,
-        limit: pageLimit,
-        ...(beforeRunId ? { before: beforeRunId } : {}),
-      }),
-    ]);
+    let detailRaw: unknown;
+    let runsRaw: unknown;
+    try {
+      [detailRaw, runsRaw] = await Promise.all([
+        this.callEnvOrAlone("bots/routine", { bot_id: bot.id, routine_id: routineId }),
+        this.callEnvOrAlone("bots/routine_runs", {
+          bot_id: bot.id,
+          routine_id: routineId,
+          limit: pageLimit,
+          ...(beforeRunId ? { before: beforeRunId } : {}),
+        }),
+      ]);
+    } catch (err) {
+      if (err instanceof HerRpcCallError && err.kind === "routine_not_found") {
+        return {
+          id: routineId,
+          name: "",
+          state: "",
+          enabled: false,
+          running: false,
+          runningSinceMs: 0,
+          when: "",
+          prompt: "",
+          upcomingRunsText: "",
+          runs: [],
+          hasMoreRuns: false,
+          lastRunId: "",
+          gone: true,
+        };
+      }
+      throw err;
+    }
 
     const routineObj = asRecord(asRecord(detailRaw)?.routine);
     const rawRuns = asArray(asRecord(runsRaw)?.runs) as RoutineRunInfo[];
@@ -3749,6 +4813,18 @@ export class HerController {
     });
 
     const summary = bot.routines?.find((r) => r.id === routineId);
+    const summaryRecord = asRecord(routineObj?.summary);
+    const running =
+      summary !== undefined ? summary.running === true : asBool(summaryRecord?.running);
+    let runningSinceMs = 0;
+    if (summary !== undefined) {
+      const line = routineLine(summary, this.seenRoutineFailures);
+      if (line.kind === "running" && line.since) runningSinceMs = line.since.getTime();
+    } else if (running) {
+      const lastRun = asRecord(summaryRecord?.last_run);
+      const started = asString(lastRun?.started);
+      if (started.length > 0) runningSinceMs = Date.parse(started);
+    }
     const upcoming = asArray(routineObj?.upcoming)
       .filter((x): x is string => typeof x === "string")
       .map((iso) => formatDateTime(Math.trunc(Date.parse(iso) / 1000)))
@@ -3757,16 +4833,18 @@ export class HerController {
 
     return {
       id: routineId,
-      name: asString(routineObj?.name, summary?.name ?? ""),
-      state: asString(routineObj?.state, summary?.state ?? "active"),
-      enabled: asString(routineObj?.state, summary?.state ?? "active") === "active",
-      running: summary?.running === true,
-      when: asString(routineObj?.when, summary?.when ?? ""),
+      name: asString(summaryRecord?.name, summary?.name ?? ""),
+      state: asString(summaryRecord?.state, summary?.state ?? "active"),
+      enabled: asString(summaryRecord?.state, summary?.state ?? "active") === "active",
+      running,
+      runningSinceMs,
+      when: asString(summaryRecord?.when, summary?.when ?? ""),
       prompt: asString(routineObj?.prompt),
       upcomingRunsText: upcoming,
       runs: mappedRuns,
       hasMoreRuns: rawRuns.length === pageLimit,
       lastRunId: rawRuns.at(-1)?.id ?? "",
+      gone: false,
     };
   }
 
@@ -3795,13 +4873,42 @@ export class HerController {
   async loadRoutineRunDetail(routineId: string, runId: string): Promise<HerRoutineRunDetailDto> {
     const bot = this.activeBot();
     if (!bot) throw new Error(herL("Her isn’t on"));
-    const raw = asRecord(
-      await this.callEnvOrAlone("bots/routine_run", {
-        bot_id: bot.id,
-        routine_id: routineId,
-        run_id: runId,
-      }),
-    );
+    let raw: JsonRecord | null;
+    try {
+      raw = asRecord(
+        await this.callEnvOrAlone("bots/routine_run", {
+          bot_id: bot.id,
+          routine_id: routineId,
+          run_id: runId,
+        }),
+      );
+    } catch (err) {
+      if (err instanceof HerRpcCallError && err.kind === "routine_not_found") {
+        return {
+          routineId,
+          routineName: "",
+          routineDeleted: true,
+          runId,
+          outcome: "",
+          statusLabel: "",
+          isWarning: false,
+          startedText: "—",
+          scheduledText: "—",
+          durationMs: 0,
+          lateMs: 0,
+          tokensCount: 0,
+          tokensLabel: "",
+          note: "",
+          report: "",
+          errorHintKind: "",
+          errorHintText: "",
+          deliveredInChat: false,
+          steps: [],
+          gone: true,
+        };
+      }
+      throw err;
+    }
     const run = (asRecord(raw?.run) ?? { id: runId, scheduled: new Date().toISOString() }) as RoutineRunInfo;
     const transcript = asArray(raw?.transcript) as TranscriptItem[];
 
@@ -3835,7 +4942,7 @@ export class HerController {
               ? herL("Couldn’t reach the service. Check that the computer is online.")
               : "";
 
-    const tok = asNumber((run as JsonRecord).tokens);
+    const tok = run.usage ? totals(run.usage).tokens : 0;
     return {
       routineId,
       routineName: asString(raw?.routine_name),
@@ -3856,6 +4963,7 @@ export class HerController {
       errorHintText: hintText,
       deliveredInChat: Boolean(run.delivered),
       steps: this.mapStepsToRows(conversation(runView)),
+      gone: false,
     };
   }
 
@@ -3914,7 +5022,26 @@ export class HerController {
       ]);
 
       const fetched = onlyDeliveries(rawList as DeliveriesListResult, mediaParam);
-      page = previousPages && previousPages.length > 0 ? joinDeliveries([...previousPages, fetched]) : fetched;
+      const qKey = `${bot.id}|${trimmedQuery}|${filterKind}|${sourceKey ?? ""}`;
+      if (beforeSeq !== undefined) {
+        if (previousPages && previousPages.length > 0) {
+          const pages = [...previousPages, fetched];
+          this.deliverablesQueryKey = qKey;
+          this.deliverablesPages = pages;
+          page = joinDeliveries(pages);
+        } else if (this.deliverablesQueryKey === qKey && this.deliverablesPages.length > 0) {
+          this.deliverablesPages = [...this.deliverablesPages, fetched];
+          page = joinDeliveries(this.deliverablesPages);
+        } else {
+          this.deliverablesQueryKey = qKey;
+          this.deliverablesPages = [fetched];
+          page = fetched;
+        }
+      } else {
+        this.deliverablesQueryKey = qKey;
+        this.deliverablesPages = [fetched];
+        page = fetched;
+      }
 
       const srcRec = asRecord(rawSources);
       if (srcRec) {
@@ -4028,6 +5155,12 @@ export class HerController {
     };
   }
 
+  consumeReturnedInput(): HerReturnedInputDto | null {
+    const ret = this.pendingReturnedInput;
+    this.pendingReturnedInput = null;
+    return ret;
+  }
+
   async markDeliverablesSeen(seq: number): Promise<void> {
     const bot = this.activeBot();
     if (!bot || seq <= 0) return;
@@ -4079,7 +5212,7 @@ export class HerController {
         credential,
         credentialSource: asString(pr.credential_source),
         isPlan: plan !== null,
-        keyUrl: asString(plan?.key_url),
+        keyUrl: asString(plan?.key_url) || asString(pr.key_url),
         modelsCount: asNumber(listing?.models),
         shownCount: asNumber(listing?.shown),
         refreshing: asBool(listing?.refreshing),
@@ -4120,16 +5253,9 @@ export class HerController {
       ];
     });
 
-    const grouped = modelGroups(
-      rawModels.filter((m) => m.available && m.shown),
-      providerHeaders,
-      query,
-    );
-
-    const cg = asRecord(chatGptRaw);
-    const cgConn = asString(asRecord(cg?.connection)?.state);
-    const oc = asRecord(openCodeRaw);
-    const ocConn = asString(asRecord(oc?.connection)?.state);
+    // The provider page manages shown/hidden switches, so the DTO keeps every model
+    // of every provider; the model menu filters with visibleModelGroups().
+    const grouped = modelGroups(rawModels, providerHeaders, query);
 
     const subAgent = this.activeBot()?.sub_agent;
     const subAgentItem = rawModels.find((m) => m.id === subAgent?.model);
@@ -4152,7 +5278,7 @@ export class HerController {
     const view = this.activeSessionView();
     return {
       currentModel: view?.info.model ?? asString(asRecord((modelsDoc as JsonRecord).defaults)?.model),
-      currentThinking: view?.info.thinking ?? "default",
+      currentThinking: view?.info.thinking ?? modelsDoc.defaults?.thinking ?? "default",
       subAgentModel: subAgent?.model ?? "",
       subAgentThinking: subAgent?.thinking ?? "default",
       subAgentThinkingLevels: subAgentItem?.thinkingLevels ?? [],
@@ -4164,30 +5290,8 @@ export class HerController {
         providerName: g.name,
         models: g.models.map(({ provider: _p, ...item }) => item),
       })),
-      chatGpt: {
-        kind: "chatgpt",
-        state: asString(cg?.state, "idle"),
-        ready: cgConn === "ready",
-        expired: cgConn === "needs_login",
-        pending: asString(cg?.state) === "pending",
-        account: asString(cg?.account),
-        authorizeUrl: "",
-        userCode: "",
-        loginId: "",
-        message: asString(cg?.message),
-      },
-      openCode: {
-        kind: "opencode",
-        state: asString(oc?.state, "idle"),
-        ready: ocConn === "ready",
-        expired: ocConn === "needs_login",
-        pending: asString(oc?.state) === "pending",
-        account: "",
-        authorizeUrl: asString(oc?.authorize_url),
-        userCode: asString(oc?.user_code),
-        loginId: asString(oc?.login_id),
-        message: asString(oc?.message),
-      },
+      chatGpt: this.mapChatGptStatus(chatGptRaw),
+      openCode: this.mapOpenCodeStatus(openCodeRaw),
       addedPlans: plans.filter((p) => p.credential !== "missing"),
       availablePlans: plans.filter((p) => p.credential === "missing"),
       configuredProviders: providerRows.filter(
@@ -4202,6 +5306,58 @@ export class HerController {
           p.id !== "deepseek-anthropic",
       ),
     };
+  }
+
+  private mapChatGptStatus(raw: unknown): HerSubscriptionStatusDto {
+    const cg = asRecord(raw);
+    const cgConn = asString(asRecord(cg?.connection)?.state);
+    return {
+      kind: "chatgpt",
+      state: asString(cg?.state, "idle"),
+      ready: cgConn === "ready",
+      expired: cgConn === "needs_login",
+      pending: asString(cg?.state) === "pending",
+      account: asString(cg?.account),
+      authorizeUrl: "",
+      userCode: "",
+      loginId: "",
+      message: asString(cg?.message),
+    };
+  }
+
+  private mapOpenCodeStatus(raw: unknown): HerSubscriptionStatusDto {
+    const oc = asRecord(raw);
+    const ocConn = asString(asRecord(oc?.connection)?.state);
+    return {
+      kind: "opencode",
+      state: asString(oc?.state, "idle"),
+      ready: ocConn === "ready",
+      expired: ocConn === "needs_login",
+      pending: asString(oc?.state) === "pending",
+      account: "",
+      authorizeUrl: asString(oc?.authorize_url),
+      userCode: asString(oc?.user_code),
+      loginId: asString(oc?.login_id),
+      message: asString(oc?.message),
+    };
+  }
+
+  async loadOpenCodeStatus(): Promise<HerSubscriptionStatusDto> {
+    const raw = await this.callEnvOrAlone("opencode/status", {});
+    const status = this.mapOpenCodeStatus(raw);
+    if (status.ready) {
+      await this.refreshEnvModels();
+      if (this.noModelState) {
+        this.noModelState = false;
+        this.reconnectNow();
+      }
+    }
+    return status;
+  }
+
+  async cancelOpenCodeLogin(loginId: string): Promise<HerSubscriptionStatusDto> {
+    const raw = await this.callEnvOrAlone("opencode/cancel", { login_id: loginId });
+    return this.mapOpenCodeStatus(raw);
   }
 
   async setModelAndThinking(modelId: string, thinking: string): Promise<void> {
@@ -4556,6 +5712,7 @@ export class HerController {
     if (params.mode === "probeOnly" || probeError) {
       return {
         saved: false,
+        cancelled: false,
         suggestedName: resolvedName,
         connectWay,
         tokenReason,
@@ -4591,6 +5748,7 @@ export class HerController {
         }
         return {
           saved: false,
+          cancelled: false,
           suggestedName: resolvedName,
           connectWay: "token",
           tokenReason,
@@ -4601,6 +5759,26 @@ export class HerController {
       }
     } else if (params.mode === "oauth") {
       serverCfg = { url: cleanUrl, auth: "oauth" };
+    }
+
+    if (params.mode === "oauth" && params.consoleFetcher) {
+      // Sign in before writing the connector: cancelling or failing leaves no configuration behind.
+      const oauthRes = await this.startOAuthFlow(`mcp:${resolvedName}`, params.consoleFetcher, {
+        ...serverCfg,
+        name: resolvedName,
+      });
+      if (oauthRes.state !== "connected") {
+        return {
+          saved: false,
+          cancelled: oauthRes.state === "cancelled",
+          suggestedName: resolvedName,
+          connectWay: "account",
+          tokenReason: "",
+          requiresAuth: true,
+          tools: [],
+          errorMessage: oauthRes.errorMessage,
+        };
+      }
     }
 
     await this.callEnvOrAlone("config/write", {
@@ -4614,24 +5792,10 @@ export class HerController {
       ],
     });
 
-    if (params.mode === "oauth" && params.consoleFetcher) {
-      const oauthRes = await this.startProviderOAuth(`mcp:${resolvedName}`, params.consoleFetcher);
-      if (oauthRes.state !== "connected") {
-        return {
-          saved: true,
-          suggestedName: resolvedName,
-          connectWay: "account",
-          tokenReason: "",
-          requiresAuth: true,
-          tools: [],
-          errorMessage: oauthRes.errorMessage,
-        };
-      }
-    }
-
     const checked = await this.checkConnector(resolvedName);
     return {
       saved: true,
+      cancelled: false,
       suggestedName: resolvedName,
       connectWay,
       tokenReason,
@@ -4818,21 +5982,22 @@ export class HerController {
     };
   }
 
-  async loadChannelAccount(accountId: string): Promise<HerChannelAccountDetailDto> {
-    const [channelsView, placesRaw] = await Promise.all([
-      this.loadChannels(),
-      this.callEnvOrAlone("channels/places", { account_id: accountId }),
-    ]);
-    const account = channelsView.accounts.find((a) => a.id === accountId) ?? null;
-    let claimCode = "";
-    if (account && !account.claimed) {
-      try {
-        const claimRaw = asRecord(await this.callEnvOrAlone("channels/claim_code", { account_id: accountId }));
-        claimCode = asString(claimRaw?.code);
-      } catch {
-        claimCode = "";
-      }
+  async fetchChannelClaimCode(accountId: string): Promise<string> {
+    try {
+      const claimRaw = asRecord(await this.callEnvOrAlone("channels/claim_code", { account_id: accountId }));
+      return asString(claimRaw?.code);
+    } catch {
+      return "";
     }
+  }
+
+  async loadChannelAccount(accountId: string): Promise<HerChannelAccountDetailDto> {
+    const channelsView = await this.loadChannels();
+    const account = channelsView.accounts.find((a) => a.id === accountId) ?? null;
+    if (!account || !account.claimed) {
+      return { account, claimCode: "", places: [] };
+    }
+    const placesRaw = await this.callEnvOrAlone("channels/places", { account_id: accountId });
 
     const places: HerChannelPlaceDto[] = asArray(asRecord(placesRaw)?.places).flatMap((p) => {
       const pr = asRecord(p);
@@ -4873,7 +6038,7 @@ export class HerController {
       ];
     });
 
-    return { account, claimCode, places };
+    return { account, claimCode: "", places };
   }
 
   async removeChannelAccount(accountId: string): Promise<void> {
@@ -4962,6 +6127,13 @@ export class HerController {
     await this.callEnvOrAlone("config/write", {
       layer: "user",
       edits: [{ key_path: "web_search.disabled", value: orderedOff }],
+    });
+  }
+
+  async setWebSearchOrder(order: readonly string[]): Promise<void> {
+    await this.callEnvOrAlone("config/write", {
+      layer: "user",
+      edits: [{ key_path: "web_search.order", value: [...order] }],
     });
   }
 
@@ -5119,19 +6291,23 @@ export class HerController {
     });
   }
 
-  async stopLiveBrowser(sessionId: string, tab?: string): Promise<void> {
+  async stopLiveBrowser(sessionId: string, tab?: string): Promise<boolean> {
+    let ok = false;
     if (this.envConnectionId) {
       try {
         await this.callHer(this.envConnectionId, "browser/live_stop", {
           session_id: sessionId,
           ...(tab ? { tab } : {}),
         });
+        ok = true;
       } catch {
-        // Ignore teardown race if live browser already stopped
+        // A teardown race means the browser already stopped; Done treats it as lost.
+        ok = false;
       }
     }
     this.latestLiveFrame = null;
     this.emit();
+    return ok;
   }
 
   // 8. Storage Usage
@@ -5643,7 +6819,12 @@ export class HerController {
     return JSON.stringify(draft);
   }
 
-  async syncOfflineWorkbook(sessionId: string, path: string, draftJson: string): Promise<void> {
+  async syncOfflineWorkbook(
+    sessionId: string,
+    path: string,
+    draftJson: string,
+    persistSealed?: (sealedDraftJson: string) => void,
+  ): Promise<void> {
     const copy = asRecord(JSON.parse(draftJson));
     const branch = asRecord(copy?.branch);
     const edits = asArray(branch?.edits);
@@ -5671,6 +6852,10 @@ export class HerController {
       epoch: opened.epoch,
       base_revision: asNumber(asRecord(opened.info)?.revision),
     };
+    // Persist the sealed draft before merging so a reconnect while the merge is in
+    // flight cannot reopen and overwrite the branch that was just sent.
+    const sealedJson = JSON.stringify({ ...copy, sealed: true });
+    persistSealed?.(sealedJson);
     await this.callEnvOrAlone("xlsx/merge", {
       version,
       branch,

@@ -92,17 +92,18 @@ func (p *Provider) usageWait() time.Duration {
 // ReadLimits asks the official unmodified agy CLI for its account's quota
 // (`agy usage --json`, falling back to `agy -p /usage --output-format json` on
 // older CLI versions), only when the owner opens Limits. Concurrent calls
-// serialize and repeated calls within agyUsageCooldown return nil so the
+// serialize and repeated calls within agyUsageCooldown return nil, nil so the
 // machine keeps its recent snapshot without re-running the CLI. Non-Antigravity
-// agents and the standalone ACP archive return nil.
-func (p *Provider) ReadLimits(ctx context.Context) *runtime.Limits {
+// agents and the standalone ACP archive return nil, nil; a failed query returns
+// its reason so the caller can say why the limits stayed stale.
+func (p *Provider) ReadLimits(ctx context.Context) (*runtime.Limits, error) {
 	if p.Name() != "antigravity" {
-		return nil
+		return nil, nil
 	}
 	env := p.probeEnv()
 	chosen := p.resolveAntigravityStart(ctx, env)
 	if chosen.mode != antigravityCLI || chosen.bin == "" || chosen.probeErr != nil {
-		return nil
+		return nil, nil
 	}
 	probeEnv := append(env[:len(env):len(env)], chosen.env...)
 	key := modelContext(chosen.bin, probeEnv)
@@ -110,35 +111,232 @@ func (p *Provider) ReadLimits(ctx context.Context) *runtime.Limits {
 	p.usageMu.Lock()
 	defer p.usageMu.Unlock()
 	if p.usageKey == key && !p.usageAt.IsZero() && p.usageNow().Sub(p.usageAt) < p.usageWait() {
-		return nil
+		return nil, nil
 	}
-	lim := agyUsage(ctx, probeEnv, chosen.bin)
+	lim, err := agyUsage(ctx, probeEnv, chosen)
 	if ctx.Err() == nil {
 		p.usageKey = key
 		p.usageAt = p.usageNow()
 	}
-	return lim
+	return lim, err
 }
 
-// agyUsage asks the official agy CLI for its account's quota without starting
-// a conversation (`agy usage --json`, added in agy 1.5.22; falling back to
-// `agy -p /usage --output-format json` when an older CLI rejects the `usage`
-// subcommand); nil when it says none (an API key: exits 2) or fails.
-func agyUsage(ctx context.Context, env []string, bin string) *runtime.Limits {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
+// agyUsage asks agy for its account's quota without starting a conversation:
+// first the CLI's structured `agy usage --json` (or `agy -p /usage
+// --output-format json` on older CLIs), then the `/usage` slash command over
+// ACP. agy 1.6.4 rejects the CLI quota query for some eligible accounts with
+// a location check, while ACP sessions and `/usage` still work there.
+func agyUsage(ctx context.Context, env []string, cmd launch) (*runtime.Limits, error) {
+	cliCtx, cancelCLI := context.WithTimeout(ctx, 20*time.Second)
+	lim, cliErr := agyUsageCLI(cliCtx, env, cmd.bin)
+	cancelCLI()
+	if cliErr == nil {
+		return lim, nil
+	}
+	if ctx.Err() != nil {
+		return nil, cliErr
+	}
+	acpCtx, cancelACP := context.WithTimeout(ctx, 20*time.Second)
+	defer cancelACP()
+	lim, acpErr := agyUsageACP(acpCtx, env, cmd)
+	if acpErr == nil {
+		return lim, nil
+	}
+	return nil, fmt.Errorf("%v; /usage fallback: %w", cliErr, acpErr)
+}
+
+// agyUsageCLI asks the official agy CLI for its account's quota without
+// starting a conversation (`agy usage --json`, added in agy 1.5.22; falling
+// back to `agy -p /usage --output-format json` when an older CLI rejects the
+// `usage` subcommand). It returns the reason when the CLI fails or says no
+// windows.
+func agyUsageCLI(ctx context.Context, env []string, bin string) (*runtime.Limits, error) {
 	out, problem, detail := runtime.Probe(ctx, env, bin, "usage", "--json")
 	if problem == runtime.ProblemNone {
-		return usageFrom(out)
+		lim := usageFrom(out)
+		if lim == nil {
+			return nil, errors.New("agy usage --json: answer has no quota windows")
+		}
+		return lim, nil
 	}
 	if !isUnknownSubcommand(detail) {
-		return nil
+		if detail == "" {
+			detail = "agy usage --json failed"
+		}
+		return nil, errors.New(detail)
 	}
-	out, problem, _ = runtime.Probe(ctx, env, bin, "-p", "/usage", "--output-format", "json")
+	out, problem, detail = runtime.Probe(ctx, env, bin, "-p", "/usage", "--output-format", "json")
 	if problem != runtime.ProblemNone {
+		if detail == "" {
+			detail = "agy -p /usage failed"
+		}
+		return nil, errors.New(detail)
+	}
+	lim := usageFrom(out)
+	if lim == nil {
+		return nil, errors.New("agy -p /usage: answer has no quota windows")
+	}
+	return lim, nil
+}
+
+// agyUsageACP asks the same quota through a throwaway ACP session's `/usage`
+// slash command. That path does not run the CLI's location eligibility check.
+func agyUsageACP(ctx context.Context, env []string, cmd launch) (*runtime.Limits, error) {
+	dir, err := os.MkdirTemp("", "hermesh-agy-usage-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	proc, err := runtime.StartProc(ctx, cmd.bin, cmd.acpArgs(), dir, env)
+	if err != nil {
+		return nil, err
+	}
+	defer proc.Stop(time.Second)
+	s := newProbeSession(proc, ctx)
+	go s.readLoop()
+
+	res, err := s.call(ctx, "initialize", map[string]any{
+		"protocolVersion":    1,
+		"clientCapabilities": map[string]any{},
+		"clientInfo":         map[string]any{"name": "hermesh", "version": "2.0.0"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var init struct {
+		AuthMethods []acpAuthMethod `json:"authMethods"`
+	}
+	_ = json.Unmarshal(res, &init)
+	if authID := selectAuthMethod("antigravity", nil, init.AuthMethods, env); authID != "" {
+		if _, err := s.call(ctx, "authenticate", map[string]any{"methodId": authID}); err != nil {
+			return nil, err
+		}
+	}
+	res, err = s.call(ctx, "session/new", map[string]any{"cwd": dir, "mcpServers": []any{}})
+	if err != nil {
+		return nil, err
+	}
+	var nr struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(res, &nr)
+	if nr.SessionID == "" {
+		return nil, errors.New("agy /usage: session/new returned empty sessionId")
+	}
+	if _, err := s.call(ctx, "session/prompt", map[string]any{
+		"sessionId": nr.SessionID,
+		"prompt":    []any{map[string]any{"type": "text", "text": "/usage"}},
+	}); err != nil {
+		return nil, err
+	}
+	var text strings.Builder
+	for {
+		select {
+		case ev, ok := <-s.events:
+			if !ok {
+				if lim := usageFromACPText(text.String()); lim != nil {
+					return lim, nil
+				}
+				return nil, errors.New("agy /usage: answer has no quota windows")
+			}
+			if ev.Kind == runtime.EventAssistantDelta {
+				text.WriteString(ev.Text)
+			}
+		default:
+			if lim := usageFromACPText(text.String()); lim != nil {
+				return lim, nil
+			}
+			return nil, errors.New("agy /usage: answer has no quota windows")
+		}
+	}
+}
+
+// usageFromACPText reads the `/usage` summary an ACP session answers, e.g.
+//
+//   - **Gemini Models**
+//   - Weekly Limit Remaining: 65% (resets 2027-01-04 10:55 CST)
+//   - Five Hour Limit Remaining: 59% (resets 2026-12-28 23:54 CST)
+func usageFromACPText(text string) *runtime.Limits {
+	type groupWindows struct {
+		name string
+		ws   []runtime.LimitWindow
+	}
+	var groups []*groupWindows
+	current := -1
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "- **") && strings.HasSuffix(line, "**") {
+			name := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(line, "- **"), "**"))
+			if name == "" {
+				current = -1
+				continue
+			}
+			groups = append(groups, &groupWindows{name: name})
+			current = len(groups) - 1
+			continue
+		}
+		if current < 0 || !strings.HasPrefix(line, "- ") {
+			continue
+		}
+		label, rest, ok := strings.Cut(strings.TrimPrefix(line, "- "), ":")
+		if !ok {
+			continue
+		}
+		minutes, ok := usageWindowMinutes(strings.TrimSpace(label))
+		if !ok {
+			continue
+		}
+		pctText, rest, ok := strings.Cut(strings.TrimSpace(rest), "%")
+		if !ok {
+			continue
+		}
+		remaining, err := strconv.Atoi(strings.TrimSpace(pctText))
+		if err != nil {
+			continue
+		}
+		used := uint32(max(0, min(100, 100-remaining)))
+		var at time.Time
+		if i := strings.Index(rest, "(resets "); i >= 0 {
+			if s := strings.TrimSuffix(strings.TrimSpace(rest[i+len("(resets "):]), ")"); s != "" {
+				at = parseUsageResetTime(s)
+			}
+		}
+		groups[current].ws = append(groups[current].ws, runtime.LimitWindow{Minutes: minutes, UsedPercent: used, ResetsAt: at, Group: groups[current].name})
+	}
+	var lim runtime.Limits
+	for _, g := range groups {
+		if len(g.ws) == 0 {
+			continue
+		}
+		slices.SortFunc(g.ws, func(a, b runtime.LimitWindow) int { return cmp.Compare(a.Minutes, b.Minutes) })
+		lim.Windows = append(lim.Windows, g.ws...)
+	}
+	if len(lim.Windows) == 0 {
 		return nil
 	}
-	return usageFrom(out)
+	return &lim
+}
+
+func usageWindowMinutes(label string) (uint32, bool) {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "five hour limit remaining", "5 hour limit remaining", "5-hour limit remaining":
+		return 5 * 60, true
+	case "weekly limit remaining":
+		return 7 * 24 * 60, true
+	}
+	return 0, false
+}
+
+// parseUsageResetTime parses the local wall-clock reset time `/usage` prints
+// ("2026-12-28 23:54 CST" or "2026-12-28 23:54").
+func parseUsageResetTime(s string) time.Time {
+	fields := strings.Fields(s)
+	if len(fields) >= 2 {
+		if at, err := time.ParseInLocation("2006-01-02 15:04", strings.Join(fields[:2], " "), time.Local); err == nil {
+			return at
+		}
+	}
+	return time.Time{}
 }
 
 func isUnknownSubcommand(detail string) bool {

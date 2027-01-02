@@ -523,3 +523,53 @@ func TestFilterLANAddrsIncludesCGNATAndPrivateRanges(t *testing.T) {
 		t.Fatal("100.128.0.1 should not be treated as CGNAT/LAN")
 	}
 }
+
+func TestSelectLocalGlobalIPv6sFiltersUnusableAndPromotesDefaultRoute(t *testing.T) {
+	mustCIDR := func(cidr string) net.Addr {
+		ip, ipNet, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ipNet.IP = ip
+		return ipNet
+	}
+	byName := map[string][]net.Addr{
+		"ipsec0":      {mustCIDR("2408:8509:2550:e79a::1/64")},
+		"rmnet_ims0":  {mustCIDR("2409:8900:aaaa:bbbb::1/64")},
+		"chba0":       {mustCIDR("2409:8900:cccc:dddd::1/64")},
+		"hml0":        {mustCIDR("2409:8900:eeee:ffff::1/64")},
+		"p2p-wlan0-0": {mustCIDR("2409:8900:1111:2222::1/64")},
+		"rmnet_data0": {mustCIDR("2408:8409:1b30:33e3::10/64")},
+		"wlan0": {
+			mustCIDR("fe80::1/64"),
+			mustCIDR("fd12:3456:789a::1/64"),
+			mustCIDR("2408:8207:185c:e470::10/64"),
+			mustCIDR("2408:8207:185c:e470::20/64"),
+		},
+	}
+	ifaces := []net.Interface{
+		{Name: "ipsec0", Flags: net.FlagUp},
+		{Name: "rmnet_ims0", Flags: net.FlagUp},
+		{Name: "chba0", Flags: net.FlagUp},
+		{Name: "hml0", Flags: net.FlagUp},
+		{Name: "p2p-wlan0-0", Flags: net.FlagUp},
+		{Name: "rmnet_data0", Flags: net.FlagUp},
+		{Name: "wlan0", Flags: net.FlagUp},
+	}
+	addrsOf := func(i *net.Interface) ([]net.Addr, error) { return byName[i.Name], nil }
+
+	// Default route picks wlan0's preferred SLAAC address (::20) even though rmnet_data0
+	// comes first in kernel interface order and ::10 comes before ::20 in the same /64.
+	got := selectLocalGlobalIPv6s(ifaces, addrsOf, "2408:8207:185c:e470::20")
+	want := []string{"2408:8207:185c:e470::20", "2408:8409:1b30:33e3::10"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("selectLocalGlobalIPv6s(preferred wlan0) = %v, want %v", got, want)
+	}
+
+	// Non-matching or VPN ULA preferredIP falls back safely to usable physical GUAs only.
+	gotFallback := selectLocalGlobalIPv6s(ifaces, addrsOf, "fd12:3456:789a::1")
+	wantFallback := []string{"2408:8409:1b30:33e3::10", "2408:8207:185c:e470::10"}
+	if len(gotFallback) != len(wantFallback) || gotFallback[0] != wantFallback[0] || gotFallback[1] != wantFallback[1] {
+		t.Fatalf("selectLocalGlobalIPv6s(ULA fallback) = %v, want %v", gotFallback, wantFallback)
+	}
+}

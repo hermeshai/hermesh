@@ -5,8 +5,8 @@
 // ScreenBarHost, and sticky-modifier ScreenKeyBar), plus PairingApprovalSheetView,
 // SigningModalOverlay, and 2-digit JoinMatchOverlay.
 
-import { window } from '@kit.ArkUI';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
+import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import * as napi from 'libhermesh_napi.so';
 import {
   AgentLogoView,
@@ -19,7 +19,7 @@ import {
   HermeshSymbol,
   LIGHT_PALETTE,
   MovingMarkView,
-  triggerLightHaptic,
+  triggerHaptic,
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
@@ -33,6 +33,7 @@ import {
   encodeScreenMove,
   encodeScreenShowPointer,
   encodeScreenText,
+  encodeScreenView,
   encodeScreenWheel,
   GrantScopeEditorDto,
   isGrantScopeComplete,
@@ -44,6 +45,13 @@ import {
   PairingDto,
   ProjectDto,
   ScreenEventDto,
+  ScreenLinkTransitionDto,
+  ScreenRectDto,
+  ScreenTyping,
+  screenLinkTransition,
+  screenResumeAllowed,
+  screenKeyBarInsertDelta,
+  screenViewportFraction,
   SigningBatchDto,
   SigningCard,
   SigningCardRow,
@@ -401,10 +409,6 @@ class ScreenViewport {
 async function readSystemClipboardText(): Promise<string> {
   try {
     const sysBoard = pasteboard.getSystemPasteboard();
-    const has = await sysBoard.hasData();
-    if (!has) {
-      return '';
-    }
     const data = await sysBoard.getData();
     return data.getPrimaryText() ?? '';
   } catch {
@@ -534,6 +538,9 @@ export struct ScreenControlOverlay {
 
   private sessionId: number = 0;
   private inputSeq: number = 1;
+  private keySeq: number = 0;
+  private typing: ScreenTyping | null = null;
+  private echoTimer: number = -1;
   private viewport: ScreenViewport = new ScreenViewport();
   private cursorLoc: Pt = { x: 960, y: 600 };
   private holdRingPoint: Pt | null = null;
@@ -583,11 +590,26 @@ export struct ScreenControlOverlay {
 
   private prevInputText: string = '';
   private streamedText: string = '';
+  private previousAvoidMode: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
+  private tellsView: boolean = false;
+  private lookedView: ScreenRectDto | null = null;
+  private viewTellTimer: number = -1;
+  private keyBarFocusTimer: number = -1;
 
   private marksSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private marksCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.marksSettings);
+  private storeUnsub: (() => void) | null = null;
+  private pausedForBackground: boolean = false;
+  private linkLost: boolean = false;
 
   aboutToAppear(): void {
+    AppStore.instance.setKeepScreenOn(true);
+    try {
+      this.previousAvoidMode = this.getUIContext().getKeyboardAvoidMode();
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch {
+      // Best-effort keyboard avoid mode update
+    }
     this.applyWindowImmersiveState(true);
     const savedMode = AppStore.instance.getPref('screen-mode', 'direct');
     this.screenMode = savedMode === 'trackpad' ? 'trackpad' : 'direct';
@@ -595,15 +617,43 @@ export struct ScreenControlOverlay {
     this.terminalPaste = this.isLinuxTarget() && AppStore.instance.getBoolPref('screen-paste-terminal', false);
     this.loadBarPlacement(this.surfaceWidthVp > this.surfaceHeightVp);
     this.recomputeViewportLayout();
+    this.storeUnsub = AppStore.instance.subscribe(() => {
+      if (AppStore.instance.isBackgrounded && !this.pausedForBackground) {
+        if (screenResumeAllowed(this.endedReason)) {
+          this.pausedForBackground = true;
+          this.stopSession();
+        }
+      } else if (
+        !AppStore.instance.isBackgrounded &&
+        !AppStore.instance.isBackgroundPaused &&
+        this.pausedForBackground
+      ) {
+        this.pausedForBackground = false;
+        if (screenResumeAllowed(this.endedReason)) {
+          this.startStreamingSession();
+        }
+      }
+    });
   }
 
   aboutToDisappear(): void {
+    if (this.storeUnsub !== null) {
+      this.storeUnsub();
+      this.storeUnsub = null;
+    }
     this.clearTimers();
     this.stopSession();
     this.applyWindowImmersiveState(false);
+    try {
+      this.getUIContext().setKeyboardAvoidMode(this.previousAvoidMode);
+    } catch {
+      // Best-effort restore
+    }
+    AppStore.instance.setKeepScreenOn(false);
   }
 
-  private nextInputOrder(): number {
+  private nextInputOrder(typing: boolean = false): number {
+    if (!typing && this.typing) this.endTyping();
     const seq = this.inputSeq;
     this.inputSeq += 1;
     return seq;
@@ -619,9 +669,10 @@ export struct ScreenControlOverlay {
         .getLastWindow(ctx)
         .then((win: window.Window) => {
           try {
-            const orient = fullscreenLandscape
-              ? window.Orientation.AUTO_ROTATION_RESTRICTED
-              : window.Orientation.PORTRAIT;
+            const orient =
+              fullscreenLandscape || AppStore.instance.wideLayout
+                ? window.Orientation.AUTO_ROTATION_RESTRICTED
+                : window.Orientation.PORTRAIT;
             win.setPreferredOrientation(orient).catch(() => {});
           } catch {
             // Best-effort orientation change
@@ -654,6 +705,14 @@ export struct ScreenControlOverlay {
     if (this.rippleTimer >= 0) {
       clearInterval(this.rippleTimer);
       this.rippleTimer = -1;
+    }
+    if (this.viewTellTimer >= 0) {
+      clearTimeout(this.viewTellTimer);
+      this.viewTellTimer = -1;
+    }
+    if (this.keyBarFocusTimer >= 0) {
+      clearTimeout(this.keyBarFocusTimer);
+      this.keyBarFocusTimer = -1;
     }
   }
 
@@ -790,10 +849,10 @@ export struct ScreenControlOverlay {
     this.picH = Math.max(1, f.height);
     this.viewTransformed = this.viewport.isTransformed();
     this.redrawMarks();
+    this.tellView();
   }
 
   private resetViewportFit(): void {
-    triggerLightHaptic();
     this.viewport.resetFit();
     this.panning = false;
     this.syncViewportState();
@@ -803,7 +862,6 @@ export struct ScreenControlOverlay {
     if (nextMode === this.screenMode) {
       return;
     }
-    triggerLightHaptic();
     this.screenMode = nextMode;
     if (!AppStore.instance.isDemo) {
       AppStore.instance.setPref('screen-mode', nextMode);
@@ -873,6 +931,50 @@ export struct ScreenControlOverlay {
     }
   }
 
+  private endTyping(): void {
+    if (this.echoTimer >= 0) clearTimeout(this.echoTimer);
+    this.echoTimer = -1;
+    const visible = this.typing?.echo;
+    this.typing?.clear();
+    if (visible) this.redrawMarks();
+  }
+
+  private textFrame(text: string, trackTyping: boolean): Uint8Array {
+    const number = ++this.keySeq;
+    if (this.typing && trackTyping && this.canControl) {
+      const before = this.typing.echo;
+      this.typing.typed(number, text);
+      if (this.echoTimer >= 0) clearTimeout(this.echoTimer);
+      this.echoTimer = setTimeout(() => { this.endTyping(); }, 6000);
+      if (this.showKeyboardBar && before !== this.typing.echo) {
+        this.redrawMarks();
+      }
+    }
+    return encodeScreenText(text, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder(trackTyping), number);
+  }
+
+  private drawTyping(ctx: CanvasRenderingContext2D): void {
+    const echo = this.typing?.echo;
+    if (!echo || !this.canControl || !this.showKeyboardBar) return;
+    const p = this.viewport.onScreen({ x: echo.x, y: echo.y });
+    const scale = this.viewport.scale;
+    const height = echo.height * scale;
+    ctx.save();
+    try {
+      ctx.font = (Math.min(echo.size, echo.height) * scale) + 'px ' + (echo.cell > 0 ? 'monospace' : 'sans-serif');
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'right';
+      const width = Math.min(echo.x * scale, ctx.measureText(echo.text).width);
+      ctx.fillStyle = echo.background;
+      ctx.fillRect(p.x - width, p.y, width, height);
+      ctx.fillStyle = echo.ink;
+      ctx.fillText(echo.text, p.x, p.y + height / 2, width);
+      ctx.fillRect(p.x, p.y, Math.max(1, scale), height);
+    } finally {
+      ctx.restore();
+    }
+  }
+
   private redrawMarks(): void {
     const ctx = this.marksCtx;
     const w = this.surfaceWidthVp;
@@ -882,6 +984,8 @@ export struct ScreenControlOverlay {
     }
     try {
       ctx.clearRect(0, 0, w, h);
+
+      this.drawTyping(ctx);
 
       // 420ms stationary hold / drag ring
       if (this.holdRingPoint !== null) {
@@ -937,14 +1041,76 @@ export struct ScreenControlOverlay {
     }
   }
 
+  private resetViewTell(): void {
+    if (this.viewTellTimer >= 0) {
+      clearTimeout(this.viewTellTimer);
+      this.viewTellTimer = -1;
+    }
+    this.tellsView = false;
+    this.lookedView = null;
+  }
+
+  private tellView(): void {
+    if (!this.tellsView) {
+      return;
+    }
+    if (this.viewTellTimer >= 0) {
+      clearTimeout(this.viewTellTimer);
+      this.viewTellTimer = -1;
+    }
+    this.viewTellTimer = setTimeout(() => {
+      this.viewTellTimer = -1;
+      if (!this.tellsView) {
+        return;
+      }
+      const frame = this.viewport.pictureFrame();
+      const picture: ScreenRectDto = {
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: frame.height,
+      };
+      const bounds: ScreenRectDto = {
+        x: 0,
+        y: 0,
+        width: this.surfaceWidthVp,
+        height: this.surfaceHeightVp,
+      };
+      const part = screenViewportFraction(picture, bounds);
+      if (part === null) {
+        return;
+      }
+      const looked = this.lookedView;
+      if (
+        looked !== null &&
+        looked.x === part.x &&
+        looked.y === part.y &&
+        looked.width === part.width &&
+        looked.height === part.height
+      ) {
+        return;
+      }
+      this.lookedView = part;
+      // Keep the flow typing echo alive: reporting what is looked at is not pointer input.
+      const viewInput = encodeScreenView(part.x, part.y, part.width, part.height, this.nextInputOrder(true));
+      if (this.sessionId > 0 && !AppStore.instance.isDemo) {
+        napi.screenSendInput(this.sessionId, FRAME_KIND_INPUT, viewInput);
+      }
+    }, 100);
+  }
+
   private stopSession(): void {
+    this.endTyping();
+    this.typing = null;
+    this.keySeq = 0;
+    this.resetViewTell();
     if (this.sessionId > 0) {
       napi.screenClose(this.sessionId);
       this.sessionId = 0;
     }
   }
 
-  private startStreamingSession(): void {
+  private startStreamingSession(allowFlow: boolean = true): void {
     this.stopSession();
     this.endedReason = '';
     this.machineError = '';
@@ -962,31 +1128,77 @@ export struct ScreenControlOverlay {
     }
     this.live = false;
     this.linkPhase = 'connecting';
-    this.sessionId = napi.screenOpen(
+    this.linkLost = false;
+    const machine = AppStore.instance.world.machines.find((m: MachineDto) => m.machineId === this.config.machineId);
+    const flow = allowFlow && AppStore.instance.getBoolPref('screen-slow-networks', false) &&
+      (machine?.platform.toLowerCase().startsWith('darwin') ?? false);
+    if (flow) this.typing = new ScreenTyping();
+    const deviceLabel =
+      deviceInfo.marketName && deviceInfo.marketName.length > 0
+        ? deviceInfo.marketName
+        : deviceInfo.productModel && deviceInfo.productModel.length > 0
+          ? deviceInfo.productModel
+          : 'HarmonyOS';
+    const opened: number = napi.screenOpen(
       AppStore.instance.screenSocket,
       AppStore.instance.coreToken,
       this.config.machineId,
-      'HUAWEI HarmonyOS',
+      deviceLabel,
       this.screenMode === 'direct',
+      flow,
       (json: string) => {
-        this.handleStatusJson(json);
+        if (this.sessionId === opened) this.handleStatusJson(json);
       },
-      (proto: ArrayBuffer) => {
-        this.handleScreenEvent(proto);
+      (proto: ArrayBuffer, preview: boolean) => {
+        if (this.sessionId !== opened) return;
+        if (!preview) {
+          this.handleScreenEvent(proto);
+          return;
+        }
+        if (!this.tellsView) {
+          this.tellsView = true;
+          this.lookedView = null;
+          this.tellView();
+        }
+        if (this.typing !== null) {
+          const before = this.typing.echo;
+          this.typing.take(proto, this.viewport.contentWidth, this.viewport.contentHeight);
+          if (this.showKeyboardBar && this.canControl && before !== this.typing.echo) {
+            this.redrawMarks();
+          }
+        }
       }
     );
+    this.sessionId = opened;
   }
 
   private handleStatusJson(json: string): void {
     try {
       const st = JSON.parse(json) as ScreenLinkStatusJson;
       const phase = st.phase ?? st.state ?? 'connecting';
-      if (phase === 'failed') {
-        this.linkPhase = 'failed';
-        this.endedReason = st.error ?? '';
-        this.showKeyboardBar = false;
+      if (phase === 'fallback') {
+        this.startStreamingSession(false);
         return;
       }
+      if (phase === 'first_frame') {
+        this.live = true;
+        return;
+      }
+      if (phase === 'failed') {
+        const transition = screenLinkTransition(this.linkPhase, 'failed', this.live, this.linkLost);
+        this.linkPhase = 'failed';
+        this.linkLost = transition.lost;
+        this.endedReason = st.error ?? '';
+        this.showKeyboardBar = false;
+        this.endTyping();
+        if (transition.haptic === 'error') triggerHaptic('error');
+        return;
+      }
+      const prevPhase = this.linkPhase;
+      const transition = screenLinkTransition(prevPhase, phase, this.live, this.linkLost);
+      this.linkLost = transition.lost;
+      if (transition.haptic === 'warning') triggerHaptic('warning');
+      else if (transition.haptic === 'success') triggerHaptic('success');
       this.linkPhase = phase;
       if (st.path !== undefined) {
         this.linkPath = st.path;
@@ -996,9 +1208,6 @@ export struct ScreenControlOverlay {
         this.linkRttMs = rtt;
       }
       this.linkNearby = st.nearby === true;
-      if (phase === 'connected') {
-        this.live = true;
-      }
       if (st.width !== undefined && st.height !== undefined && st.width > 0 && st.height > 0) {
         this.updateRemoteFormat(st.width, st.height);
       }
@@ -1013,12 +1222,12 @@ export struct ScreenControlOverlay {
       if (ev.kind === 'format') {
         if (ev.width > 0 && ev.height > 0) {
           this.updateRemoteFormat(ev.width, ev.height);
-          this.live = true;
         }
       } else if (ev.kind === 'state') {
         this.machineError = ev.error === 'ended' ? '' : ev.error;
         this.machineDetail = ev.detail;
         this.canControl = ev.canControl;
+        if (!ev.canControl || ev.error) this.endTyping();
       } else if (ev.kind === 'clipboard') {
         if (ev.clipboardText.length > 0) {
           copyTextToClipboard(ev.clipboardText);
@@ -1034,6 +1243,7 @@ export struct ScreenControlOverlay {
     const changed = width !== this.viewport.contentWidth || height !== this.viewport.contentHeight;
     this.viewport.setContentSize(width, height);
     if (changed) {
+      this.endTyping();
       this.cursorLoc = { x: width / 2, y: height / 2 };
     }
     this.recomputeViewportLayout();
@@ -1174,7 +1384,6 @@ export struct ScreenControlOverlay {
               return;
             }
             this.oneTouch.isLong = true;
-            triggerLightHaptic();
             const holdStart: Pt = { x: this.oneTouch.startX, y: this.oneTouch.startY };
             this.holdRingPoint =
               this.screenMode === 'trackpad'
@@ -1405,7 +1614,6 @@ export struct ScreenControlOverlay {
         if (this.twoTouch.kind === 'undecided' && nowMs - this.twoTouch.beganMs < 350 && !cancelled) {
           const target = this.actionTarget({ x: this.twoTouch.center0X, y: this.twoTouch.center0Y });
           if (target !== null) {
-            triggerLightHaptic();
             const centerPt: Pt = { x: this.twoTouch.center0X, y: this.twoTouch.center0Y };
             const rippleAt: Pt =
               this.screenMode === 'trackpad'
@@ -1481,9 +1689,8 @@ export struct ScreenControlOverlay {
   }
 
   private pressNamedKey(namedKey: number): void {
-    triggerLightHaptic();
     const mods = this.takeStickyModifiers();
-    this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(namedKey, '', mods, this.nextInputOrder()));
+    this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(namedKey, '', mods, this.nextInputOrder(), ++this.keySeq));
   }
 
   private sendSingleCharInput(ch: string): void {
@@ -1496,12 +1703,9 @@ export struct ScreenControlOverlay {
     }
     if (this.hasActiveModifiers()) {
       const mods = this.takeStickyModifiers();
-      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder()));
+      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder(), ++this.keySeq));
     } else {
-      this.sendFrame(
-        FRAME_KIND_INPUT,
-        encodeScreenText(ch, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder())
-      );
+      this.sendFrame(FRAME_KIND_INPUT, this.textFrame(ch, true));
     }
   }
 
@@ -1521,41 +1725,68 @@ export struct ScreenControlOverlay {
     return true;
   }
 
+  private clearKeyBarText(): void {
+    this.textToSend = '';
+    this.prevInputText = '';
+    this.streamedText = '';
+  }
+
+  private sendCommittedKeyBarText(text: string): void {
+    if (text.length === 0) {
+      return;
+    }
+    if (this.hasActiveModifiers()) {
+      const mods = this.takeStickyModifiers();
+      this.sendFrame(
+        FRAME_KIND_INPUT,
+        encodeScreenKey(0, text.slice(0, 1), mods, this.nextInputOrder(), ++this.keySeq)
+      );
+      return;
+    }
+    if (text.length > 8 || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+      if (utf8ByteLength(text) > CLIPBOARD_MAX_BYTES) {
+        this.flashPill(L('Too much text to paste'));
+        return;
+      }
+      this.sendFrame(
+        FRAME_KIND_INPUT,
+        encodeScreenClipboard(text, this.terminalPaste, this.nextInputOrder())
+      );
+      return;
+    }
+    this.sendFrame(FRAME_KIND_INPUT, this.textFrame(text, true));
+  }
+
   private handleKeyBarTextChanged(nextVal: string, previewText?: PreviewText): void {
     this.textToSend = nextVal;
     if (previewText !== undefined && previewText.value.length > 0) {
+      // Still composing with the IME; wait for the committed value.
       return;
     }
     const prev = this.prevInputText;
     if (nextVal === prev) {
       return;
     }
-    if (this.streamedText === prev) {
-      if (nextVal.length === prev.length + 1 && nextVal.startsWith(prev)) {
-        const ch = nextVal.slice(prev.length);
-        this.sendSingleCharInput(ch);
-        this.prevInputText = nextVal;
-        this.streamedText = nextVal;
-        return;
-      }
-      if (prev.length === nextVal.length + 1 && prev.startsWith(nextVal)) {
-        this.pressNamedKey(NAMED_KEY_BACKSPACE);
-        this.prevInputText = nextVal;
-        this.streamedText = nextVal;
-        return;
-      }
+    const inserted = screenKeyBarInsertDelta(prev, nextVal);
+    if (inserted.length > 0) {
+      // Committed text of any length (including a Chinese word) goes out at once, then clears like iOS ScreenKeyField.
+      this.sendCommittedKeyBarText(inserted);
+      this.clearKeyBarText();
+      return;
     }
-    if (this.streamedText.length > 0 && !nextVal.startsWith(this.streamedText)) {
-      let common = 0;
-      const limit = Math.min(this.streamedText.length, nextVal.length);
-      while (common < limit && this.streamedText.charCodeAt(common) === nextVal.charCodeAt(common)) {
-        common += 1;
-      }
-      const deletedCount = this.streamedText.length - common;
-      for (let i = 0; i < deletedCount; i++) {
+    if (nextVal.length < prev.length && prev.startsWith(nextVal)) {
+      const removedCount = prev.length - nextVal.length;
+      for (let i = 0; i < removedCount; i++) {
         this.pressNamedKey(NAMED_KEY_BACKSPACE);
       }
-      this.streamedText = this.streamedText.slice(0, common);
+      this.prevInputText = nextVal;
+      this.streamedText = nextVal;
+      return;
+    }
+    if (nextVal.length > 0) {
+      this.sendCommittedKeyBarText(nextVal);
+      this.clearKeyBarText();
+      return;
     }
     this.prevInputText = nextVal;
   }
@@ -1572,12 +1803,9 @@ export struct ScreenControlOverlay {
     if (this.hasActiveModifiers()) {
       const mods = this.takeStickyModifiers();
       const ch = pending.slice(0, 1);
-      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder()));
+      this.sendFrame(FRAME_KIND_INPUT, encodeScreenKey(0, ch, mods, this.nextInputOrder(), ++this.keySeq));
     } else {
-      this.sendFrame(
-        FRAME_KIND_INPUT,
-        encodeScreenText(pending, this.isLinuxTarget() && this.terminalPaste, this.nextInputOrder())
-      );
+      this.sendFrame(FRAME_KIND_INPUT, this.textFrame(pending, true));
     }
   }
 
@@ -1596,7 +1824,6 @@ export struct ScreenControlOverlay {
   }
 
   private async pasteFromDeviceClipboard(): Promise<void> {
-    triggerLightHaptic();
     const clip = await readSystemClipboardText();
     if (clip.length === 0) {
       return;
@@ -1617,14 +1844,41 @@ export struct ScreenControlOverlay {
     AppStore.instance.setBoolPref('screen-paste-terminal', isTerm);
   }
 
+  private cancelKeyBarFocusTimer(): void {
+    if (this.keyBarFocusTimer >= 0) {
+      clearTimeout(this.keyBarFocusTimer);
+      this.keyBarFocusTimer = -1;
+    }
+  }
+
+  private requestKeyBarFocus(): void {
+    if (!this.showKeyboardBar) {
+      return;
+    }
+    const focusInput = (): void => {
+      if (!this.showKeyboardBar) {
+        return;
+      }
+      try {
+        focusControl.requestFocus('screen-key-input');
+      } catch {
+        // Best-effort focus request while the key bar is being attached
+      }
+    };
+    focusInput();
+    this.cancelKeyBarFocusTimer();
+    this.keyBarFocusTimer = setTimeout(() => {
+      this.keyBarFocusTimer = -1;
+      focusInput();
+    }, 50);
+  }
+
   private setFolded(next: boolean): void {
-    triggerLightHaptic();
     this.barFolded = next;
     AppStore.instance.setBoolPref('screen-bar-folded', next);
   }
 
   private closeOverlay(): void {
-    triggerLightHaptic();
     this.stopSession();
     this.applyWindowImmersiveState(false);
     AppStore.instance.closeScreenControl();
@@ -1673,26 +1927,19 @@ export struct ScreenControlOverlay {
   }
 
   private handleKeyButtonTap(keyId: string): void {
-    if (keyId === 'paste') {
-      this.pasteFromDeviceClipboard();
-    } else if (keyId === 'paste_style') {
-      triggerLightHaptic();
+    if (keyId === 'paste_style') {
       this.showPasteMenu = !this.showPasteMenu;
     } else if (keyId === 'esc') {
       this.pressNamedKey(NAMED_KEY_ESCAPE);
     } else if (keyId === 'tab') {
       this.pressNamedKey(NAMED_KEY_TAB);
     } else if (keyId === 'ctrl') {
-      triggerLightHaptic();
       this.ctrlOn = !this.ctrlOn;
     } else if (keyId === 'opt') {
-      triggerLightHaptic();
       this.optOn = !this.optOn;
     } else if (keyId === 'cmd') {
-      triggerLightHaptic();
       this.cmdOn = !this.cmdOn;
     } else if (keyId === 'shift') {
-      triggerLightHaptic();
       this.shiftOn = !this.shiftOn;
     } else if (keyId === 'left') {
       this.pressNamedKey(NAMED_KEY_LEFT);
@@ -1883,10 +2130,10 @@ export struct ScreenControlOverlay {
               Text(L('Reconnecting…'))
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .padding({ left: 15, right: 15, top: 8, bottom: 8 })
-            .backgroundColor('#A6141418')
+            .backgroundColor($r('app.color.screen_control_bg'))
             .backdropBlur(28)
             .border({ width: 0.5, color: '#29FFFFFF' })
             .borderRadius(22)
@@ -1903,12 +2150,12 @@ export struct ScreenControlOverlay {
               })
               Text(this.watchOnlyText())
                 .fontSize(12.5)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .textAlign(TextAlign.Center)
                 .constraintSize({ maxWidth: 360 })
             }
             .padding({ left: 15, right: 15, top: 8, bottom: 8 })
-            .backgroundColor('#A6141418')
+            .backgroundColor($r('app.color.screen_control_bg'))
             .backdropBlur(28)
             .border({ width: 0.5, color: '#29FFFFFF' })
             .borderRadius(22)
@@ -1919,10 +2166,10 @@ export struct ScreenControlOverlay {
             Text(this.flashedText)
               .fontSize(12.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .textAlign(TextAlign.Center)
               .padding({ left: 15, right: 15, top: 8, bottom: 8 })
-              .backgroundColor('#A6141418')
+              .backgroundColor($r('app.color.screen_control_bg'))
               .backdropBlur(28)
               .border({ width: 0.5, color: '#29FFFFFF' })
               .borderRadius(22)
@@ -1932,23 +2179,18 @@ export struct ScreenControlOverlay {
           if (this.showRelayedNearbyHint()) {
             Row({ space: 8 }) {
               Text(
-                this.isLinuxTarget()
-                  ? L(
-                      'Relayed, though %@ looks to be on this network. To connect directly, allow Local Network for Hermesh on this iPhone.',
-                      this.config.machineName
-                    )
-                  : L(
-                      'Relayed, though %@ looks to be on this network. To connect directly, allow Local Network for Hermesh on this iPhone, and for hermeshd on %@.',
-                      this.config.machineName,
-                      this.config.machineName
-                    )
+                L(
+                  'Relayed, though %@ looks to be on this network. To connect directly, allow Local Network for hermeshd on %@.',
+                  this.config.machineName,
+                  this.config.machineName
+                )
               )
                 .fontSize(12)
                 .lineHeight(17)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .layoutWeight(1)
 
-              Stack({ alignContent: Alignment.Center }) {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 13,
@@ -1956,20 +2198,21 @@ export struct ScreenControlOverlay {
                   strokeWidth: 2.0,
                 })
               }
+              .padding(0)
               .width(30)
               .height(30)
               .borderRadius(15)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor('#1FFFFFFF')
               .accessibilityText(L('Dismiss'))
               .onClick(() => {
-                triggerLightHaptic();
                 this.relayHintDismissed = true;
               })
             }
             .width('92%')
             .constraintSize({ maxWidth: 420 })
             .padding({ left: 15, right: 8, top: 10, bottom: 10 })
-            .backgroundColor('#A6141418')
+            .backgroundColor($r('app.color.screen_control_bg'))
             .backdropBlur(28)
             .border({ width: 0.5, color: '#29FFFFFF' })
             .borderRadius(22)
@@ -1995,7 +2238,7 @@ export struct ScreenControlOverlay {
           }
           .width(228)
           .padding(6)
-          .backgroundColor('#A6141418')
+          .backgroundColor($r('app.color.screen_control_bg'))
           .backdropBlur(28)
           .border({ width: 0.5, color: '#29FFFFFF' })
           .borderRadius(18)
@@ -2122,7 +2365,7 @@ export struct ScreenControlOverlay {
         Text(this.config.machineName)
           .fontSize(15)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
         Text(this.screenMode === 'trackpad' ? L('Trackpad Mode') : L('Direct Touch'))
           .fontSize(12)
           .fontColor('#CBD5E1')
@@ -2168,7 +2411,7 @@ export struct ScreenControlOverlay {
           HermeshSymbol({
             name: this.centerNoticeIconName(),
             sizeVp: 21,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
             strokeWidth: 1.85,
           })
         }
@@ -2181,7 +2424,7 @@ export struct ScreenControlOverlay {
         Text(this.stateNoticeTitle())
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .textAlign(TextAlign.Center)
 
         if (this.stateNoticeDetail().length > 0) {
@@ -2197,28 +2440,28 @@ export struct ScreenControlOverlay {
             HermeshSymbol({
               name: 'arrow.clockwise',
               sizeVp: 14,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.0,
             })
             Text(L('Reconnect'))
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
         }
         .height(38)
         .padding({ left: 18, right: 18 })
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(19)
         .onClick(() => {
-          triggerLightHaptic();
           this.startStreamingSession();
         })
       }
       .width('86%')
       .constraintSize({ maxWidth: 420 })
       .padding(24)
-      .backgroundColor('#A6141418')
+      .backgroundColor($r('app.color.screen_control_bg'))
       .backdropBlur(28)
       .border({ width: 0.5, color: '#29FFFFFF' })
       .borderRadius(22)
@@ -2232,7 +2475,7 @@ export struct ScreenControlOverlay {
       HermeshSymbol({
         name: 'expand.diagonal',
         sizeVp: 16,
-        color: '#FFFFFF',
+        color: this.palette.fixedLight,
         strokeWidth: 1.9,
       })
 
@@ -2246,7 +2489,7 @@ export struct ScreenControlOverlay {
     }
     .width(44)
     .height(44)
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: 0.5, color: '#29FFFFFF' })
     .borderRadius(22)
@@ -2273,7 +2516,7 @@ export struct ScreenControlOverlay {
       this.renderBarCloseButton()
     }
     .padding(3)
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: 0.5, color: '#29FFFFFF' })
     .borderRadius(22)
@@ -2296,7 +2539,7 @@ export struct ScreenControlOverlay {
       this.renderBarCloseButton()
     }
     .padding(3)
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: 0.5, color: '#29FFFFFF' })
     .borderRadius(22)
@@ -2305,7 +2548,7 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarCollapseButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'collapse.diagonal',
         sizeVp: 16,
@@ -2313,6 +2556,9 @@ export struct ScreenControlOverlay {
         strokeWidth: 1.85,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2367,14 +2613,17 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarModeButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: this.screenMode === 'trackpad' ? 'cursor.motion' : 'hand.tap',
         sizeVp: 17,
-        color: '#FFFFFF',
+        color: this.palette.fixedLight,
         strokeWidth: 1.85,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2386,35 +2635,39 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarPanButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'hand.raised',
         sizeVp: 17,
-        color: this.panning ? '#FFFFFF' : '#CCFFFFFF',
+        color: this.panning ? this.palette.fixedLight : '#CCFFFFFF',
         strokeWidth: 1.85,
       })
     }
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.panning ? '#3DFFFFFF' : 'transparent')
     .accessibilityText(L('Pan Screen'))
     .onClick(() => {
-      triggerLightHaptic();
       this.panning = !this.panning;
     })
   }
 
   @Builder
   renderBarFitButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'viewfinder',
         sizeVp: 17,
-        color: '#FFFFFF',
+        color: this.palette.fixedLight,
         strokeWidth: 1.85,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2426,30 +2679,37 @@ export struct ScreenControlOverlay {
 
   @Builder
   renderBarKeyboardButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'keyboard',
         sizeVp: 17,
-        color: this.showKeyboardBar ? '#FFFFFF' : '#CCFFFFFF',
+        color: this.showKeyboardBar ? this.palette.fixedLight : '#CCFFFFFF',
         strokeWidth: 1.85,
       })
     }
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.showKeyboardBar ? '#3DFFFFFF' : 'transparent')
     .accessibilityText(L('Keyboard'))
     .onClick(() => {
-      triggerLightHaptic();
-      this.showKeyboardBar = !this.showKeyboardBar;
+      const next = !this.showKeyboardBar;
+      this.showKeyboardBar = next;
+      this.endTyping();
       this.showPasteMenu = false;
+      this.cancelKeyBarFocusTimer();
       this.recomputeViewportLayout();
+      if (next) {
+        this.requestKeyBarFocus();
+      }
     })
   }
 
   @Builder
   renderBarCloseButton() {
-    Stack({ alignContent: Alignment.Center }) {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       HermeshSymbol({
         name: 'xmark',
         sizeVp: 16,
@@ -2457,6 +2717,9 @@ export struct ScreenControlOverlay {
         strokeWidth: 2.0,
       })
     }
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
+    .padding(0)
     .width(38)
     .height(38)
     .borderRadius(19)
@@ -2474,7 +2737,7 @@ export struct ScreenControlOverlay {
           HermeshSymbol({
             name: 'checkmark',
             sizeVp: 14,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
             strokeWidth: 2.2,
           })
         }
@@ -2484,7 +2747,7 @@ export struct ScreenControlOverlay {
 
       Text(isTerminalOption ? L('Terminal (Ctrl+Shift+V)') : L('App (Ctrl+V)'))
         .fontSize(13)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .layoutWeight(1)
     }
     .width('100%')
@@ -2502,10 +2765,11 @@ export struct ScreenControlOverlay {
       // Text input box row for remote typing / IME composition
       Row({ space: 8 }) {
         TextInput({ text: this.textToSend, placeholder: this.config.machineName })
+          .id('screen-key-input')
           .layoutWeight(1)
           .height(36)
           .fontSize(13.5)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .placeholderColor('#8E8E93')
           .backgroundColor('#1FFFFFFF')
           .border({ width: 0.5, color: '#29FFFFFF' })
@@ -2528,8 +2792,9 @@ export struct ScreenControlOverlay {
           .fontSize(12.5)
           .fontWeight(FontWeight.Medium)
           .padding({ left: 14, right: 14 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.textToSend.length > 0 ? this.palette.brandAccent : '#1FFFFFFF')
-          .fontColor(this.textToSend.length > 0 ? '#FFFFFF' : '#8E8E93')
+          .fontColor(this.textToSend.length > 0 ? this.palette.fixedLight : '#8E8E93')
           .borderRadius(17)
           .onClick(() => {
             this.submitKeyboardText();
@@ -2538,10 +2803,29 @@ export struct ScreenControlOverlay {
       .width('100%')
       .padding({ left: 10, right: 10, top: 8, bottom: 5 })
 
-      // Frosted dark glass key row: Paste (+ Linux Paste As), esc, tab, sticky modifiers, arrows, backspace, return, Hide Keyboard
+      // Frosted dark glass key row: PasteButton (+ Linux Paste As), esc, tab, sticky modifiers, arrows, backspace, return, Hide Keyboard
       Scroll() {
         Row({ space: 6 }) {
-          this.renderKeyButton('paste')
+          PasteButton({
+            icon: PasteIconStyle.LINES,
+            text: PasteDescription.PASTE,
+            buttonType: ButtonType.Capsule,
+          })
+            .height(34)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .iconSize(14)
+            .fontColor($r('app.color.fixed_light_content'))
+            .iconColor('#FFFFFF')
+            .backgroundColor('#2C2C32')
+            .borderWidth(0.5)
+            .borderColor('#484852')
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) {
+                void this.pasteFromDeviceClipboard();
+              }
+            })
 
           if (this.isLinuxTarget()) {
             this.renderKeyButton('paste_style')
@@ -2568,23 +2852,26 @@ export struct ScreenControlOverlay {
           this.renderKeyButton('backspace')
           this.renderKeyButton('return')
 
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'keyboard.chevron.down',
               sizeVp: 17,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 1.85,
             })
           }
+          .padding(0)
           .width(40)
           .height(34)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor('#1FFFFFFF')
           .border({ width: 0.5, color: '#29FFFFFF' })
           .borderRadius(10)
           .accessibilityText(L('Hide Keyboard'))
           .onClick(() => {
-            triggerLightHaptic();
             this.showKeyboardBar = false;
+            this.cancelKeyBarFocusTimer();
+            this.endTyping();
             this.showPasteMenu = false;
             this.recomputeViewportLayout();
           })
@@ -2596,7 +2883,7 @@ export struct ScreenControlOverlay {
       .width('100%')
     }
     .width('100%')
-    .backgroundColor('#A6141418')
+    .backgroundColor($r('app.color.screen_control_bg'))
     .backdropBlur(28)
     .border({ width: { top: 0.5 }, color: '#29FFFFFF' })
     .shadow({ radius: 20, color: '#55000000', offsetX: 0, offsetY: -6 })
@@ -2609,14 +2896,14 @@ export struct ScreenControlOverlay {
         HermeshSymbol({
           name: this.keyIconName(keyId),
           sizeVp: 15,
-          color: '#FFFFFF',
+          color: this.palette.fixedLight,
           strokeWidth: 1.9,
         })
       } else {
         Text(this.keyLabelText(keyId))
           .fontSize(13)
           .fontWeight(this.isKeyActive(keyId) ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(this.isKeyActive(keyId) ? '#111113' : '#FFFFFF')
+          .fontColor(this.isKeyActive(keyId) ? '#111113' : this.palette.fixedLight)
           .maxLines(1)
         if (keyId === 'paste_style') {
           HermeshSymbol({
@@ -2632,7 +2919,7 @@ export struct ScreenControlOverlay {
     .height(34)
     .padding({ left: 11, right: 11 })
     .backgroundColor(this.isKeyActive(keyId) ? '#FFFFFF' : '#24FFFFFF')
-    .border({ width: 0.5, color: this.isKeyActive(keyId) ? '#FFFFFF' : '#29FFFFFF' })
+    .border({ width: 0.5, color: this.isKeyActive(keyId) ? this.palette.fixedLight : '#29FFFFFF' })
     .borderRadius(10)
     .justifyContent(FlexAlign.Center)
     .onClick(() => {
@@ -2664,6 +2951,7 @@ export struct PairingApprovalSheetView {
   @State errorText: string = '';
   @State approvedClientName: string = '';
   @State approvedClientId: string = '';
+  @State joiningDigits: string = '';
   @State joiningMachineName: string = '';
   @State joiningMachineId: string = '';
   @State joiningLongWait: boolean = false;
@@ -2675,6 +2963,7 @@ export struct PairingApprovalSheetView {
   private knownSessionIdsBeforeApproval: Array<string> = [];
   private autoOpenedFirstSession: boolean = false;
   private joiningLongTimer: number = -1;
+  private guideCloseTimer: number = -1;
   private readonly backHandler: () => boolean = (): boolean => {
     if (this.subPage.length > 0) {
       this.subPage = '';
@@ -2685,13 +2974,16 @@ export struct PairingApprovalSheetView {
 
   aboutToAppear(): void {
     AppStore.instance.setSheetBackHandler(this.backHandler);
+    void AppStore.instance.retainPrivacyScreen('pairing');
     const def = defaultGrantScope();
-    const allProj = this.world.projects.length === 0;
+    const allProj = AppStore.instance.guideState === 'on' || this.listedProjectsCount() === 0;
     this.scopeChoice = cloneGrantScope(def, allProj, def.projectKeys, true, def.agents, 30);
     this.ensurePairingLoaded();
   }
 
   aboutToDisappear(): void {
+    AppStore.instance.releasePrivacyScreen('pairing');
+    if (this.guideCloseTimer >= 0) clearTimeout(this.guideCloseTimer);
     if (this.joiningLongTimer >= 0) {
       clearTimeout(this.joiningLongTimer);
       this.joiningLongTimer = -1;
@@ -2706,18 +2998,26 @@ export struct PairingApprovalSheetView {
     if (this.joiningMachineName.length > 0 && this.joiningMachineId.length === 0) {
       for (let i = 0; i < this.world.machines.length; i++) {
         const m = this.world.machines[i];
-        if (this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0 || m.name === this.joiningMachineName) {
+        if ((AppStore.instance.guideState !== 'on' && this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0) || m.name === this.joiningMachineName) {
           this.joiningMachineId = m.machineId;
           break;
         }
       }
     }
+    this.closeGuideWhenJoined();
     if (this.approvedClientName.length > 0) {
       if (this.approvedClientId.length === 0) {
         this.approvedClientId = this.findApprovedClientId(this.world);
       }
       this.checkAutoOpenFirstTaskSession();
     }
+  }
+
+  private closeGuideWhenJoined(): void {
+    if (AppStore.instance.guideState !== 'on' || this.guideCloseTimer >= 0 || !this.hasJoinedMachine()) return;
+    this.guideCloseTimer = setTimeout(() => {
+      if (AppStore.instance.activeSheet?.id === this.pairingCode) AppStore.instance.closeSheet();
+    }, 1300);
   }
 
   private findApprovedClientId(snap: WorldSnapshotDto): string {
@@ -3008,10 +3308,18 @@ export struct PairingApprovalSheetView {
     return out;
   }
 
+  private listedProjectsCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.world.projects.length; i++) {
+      if (!this.world.projects[i].unlisted) n += 1;
+    }
+    return n;
+  }
+
   private projectsForMachine(machineId: string): Array<ProjectDto> {
     const out: Array<ProjectDto> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
-      if (this.world.projects[i].machineId === machineId) {
+      if (this.world.projects[i].machineId === machineId && !this.world.projects[i].unlisted) {
         out.push(this.world.projects[i]);
       }
     }
@@ -3037,7 +3345,6 @@ export struct PairingApprovalSheetView {
     if (eng === null || !this.canApprove(p)) {
       return;
     }
-    triggerLightHaptic();
     this.fetchedPairing = p;
     this.busy = true;
     this.errorText = '';
@@ -3059,9 +3366,21 @@ export struct PairingApprovalSheetView {
 
     try {
       const label = p.kind === 'machine' ? this.machineNameDraft.trim() : p.label;
-      AppStore.instance.expectInAppSigning();
-      await eng.approvePairingWithScope(p.code, p.kind, label, p.kind === 'client' ? this.scopeChoice : undefined);
+      const approval = await eng.approvePairingWithScope(p.code, p.kind, label, p.kind === 'client' ? this.scopeChoice : undefined, p);
+      triggerHaptic('success');
       const snap = eng.snapshot();
+      const guide = AppStore.instance.guideState === 'on';
+      if (guide && p.kind === 'client') {
+        AppStore.instance.closeSheet();
+        return;
+      }
+      if (p.kind === 'machine' || guide) {
+        const match = AppStore.instance.joinMatchOverlay;
+        this.joiningDigits = approval.matchCode || match?.digits || '';
+        if (match && (this.joiningDigits.length === 0 || match.digits === this.joiningDigits)) {
+          AppStore.instance.dismissJoinMatchOverlay();
+        }
+      }
       if (p.kind === 'client') {
         this.knownGrantIdsBeforeApproval = beforeGrantIds;
         this.knownClientIdsBeforeApproval = beforeClientIds;
@@ -3072,11 +3391,11 @@ export struct PairingApprovalSheetView {
           this.approvedClientId = this.findApprovedClientId(this.world);
         }
         this.checkAutoOpenFirstTaskSession();
-      } else if (p.kind === 'machine') {
+      } else if (p.kind === 'machine' || guide) {
         this.knownMachineIdsBeforeApproval = beforeMachineIds;
         this.joiningMachineName = label;
-        let resolvedMachineId = '';
-        for (let i = 0; i < snap.machines.length; i++) {
+        let resolvedMachineId = approval.machineId;
+        for (let i = 0; !resolvedMachineId && !guide && i < snap.machines.length; i++) {
           if (beforeMachineIds.indexOf(snap.machines[i].machineId) < 0) {
             resolvedMachineId = snap.machines[i].machineId;
             break;
@@ -3091,6 +3410,7 @@ export struct PairingApprovalSheetView {
           }
         }
         this.joiningMachineId = resolvedMachineId;
+        this.closeGuideWhenJoined();
         this.joiningLongWait = false;
         if (this.joiningLongTimer >= 0) {
           clearTimeout(this.joiningLongTimer);
@@ -3103,7 +3423,6 @@ export struct PairingApprovalSheetView {
         AppStore.instance.closeSheet();
       }
     } catch (err) {
-      AppStore.instance.expectInAppSigning(0);
       this.errorText = err instanceof Error ? err.message : String(err);
     } finally {
       this.busy = false;
@@ -3111,7 +3430,6 @@ export struct PairingApprovalSheetView {
   }
 
   private declineNow(p: PairingDto): void {
-    triggerLightHaptic();
     AppStore.instance.dismissPairingCode(this.pairingCode);
     if (p.code.length > 0 && p.code !== this.pairingCode) {
       AppStore.instance.dismissPairingCode(p.code);
@@ -3139,7 +3457,7 @@ export struct PairingApprovalSheetView {
       const m = this.world.machines[i];
       if (
         m.online &&
-        (this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0 || m.name === this.joiningMachineName)
+        ((AppStore.instance.guideState !== 'on' && this.knownMachineIdsBeforeApproval.indexOf(m.machineId) < 0) || m.name === this.joiningMachineName)
       ) {
         return m;
       }
@@ -3174,11 +3492,12 @@ export struct PairingApprovalSheetView {
         break;
       }
     }
-    if (this.world.projects.length > 0) {
+    const firstListed = this.world.projects.find((p: ProjectDto) => !p.unlisted);
+    if (firstListed !== undefined) {
       return L(
         'Use Hermesh to have %@ say hello to me in the %@ project.',
         agentName,
-        this.world.projects[0].projectId
+        firstListed.projectId
       );
     }
     return L('Use Hermesh to have %@ say hello to me.', agentName);
@@ -3222,14 +3541,13 @@ export struct PairingApprovalSheetView {
   }
 
   private projectFolderBadgeKind(proj: ProjectDto): string {
-    if (proj.repoUrl.length > 0 || proj.defaultBranch.length > 0 || proj.useWorktree) {
+    if (proj.isRepo || proj.useWorktree) {
       return 'git';
     }
     return '';
   }
 
   private selectTtlDays(days: number): void {
-    triggerLightHaptic();
     this.scopeChoice = cloneGrantScope(
       this.scopeChoice,
       this.scopeChoice.allProjects,
@@ -3267,14 +3585,12 @@ export struct PairingApprovalSheetView {
     if (joined === null) {
       return;
     }
-    triggerLightHaptic();
     const targetId: string = joined.machineId;
     AppStore.instance.closeSheet();
     AppStore.instance.pushRoute(createRouteEntry('Machine', targetId, targetId));
   }
 
   private removeUnjoinedMachineNow(): void {
-    triggerLightHaptic();
     const eng = AppStore.instance.getEngine();
     if (eng !== null && this.joiningMachineId.length > 0) {
       eng.removeEnvironmentOrDevice(this.joiningMachineId, false).catch(() => {});
@@ -3283,7 +3599,6 @@ export struct PairingApprovalSheetView {
   }
 
   private runDemoFirstTaskNow(): void {
-    triggerLightHaptic();
     const eng = AppStore.instance.getEngine();
     const sid: string = eng !== null ? eng.runDemoTask() : '';
     AppStore.instance.closeSheet();
@@ -3293,7 +3608,6 @@ export struct PairingApprovalSheetView {
   }
 
   private copyFirstTaskPromptNow(): void {
-    triggerLightHaptic();
     copyTextToClipboard(this.firstTaskPromptText());
     AppStore.instance.showToast(L('Copied'));
   }
@@ -3316,23 +3630,11 @@ export struct PairingApprovalSheetView {
   }
 
   @Builder
-  renderSheetGrabber() {
-    Row()
-      .width(36)
-      .height(4)
-      .borderRadius(2)
-      .backgroundColor(this.palette.border)
-      .margin({ top: 10, bottom: 2 })
-  }
-
-  @Builder
   renderTopChromeWithClose() {
     Column({ space: 0 }) {
-      this.renderSheetGrabber()
-
       Row() {
         Blank()
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -3340,14 +3642,15 @@ export struct PairingApprovalSheetView {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -3384,7 +3687,7 @@ export struct PairingApprovalSheetView {
       .borderRadius(18)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({ radius: 10, color: this.palette.isDark ? '#33000000' : '#10000000', offsetX: 0, offsetY: 3 })
+      .shadow({ radius: 10, color: this.palette.shadowCard, offsetX: 0, offsetY: 3 })
     } else {
       Stack({ alignContent: Alignment.BottomEnd }) {
         AgentLogoView({
@@ -3449,6 +3752,7 @@ export struct PairingApprovalSheetView {
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .margin({ top: 10 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .border({ width: 0.5, color: this.palette.border })
@@ -3628,14 +3932,12 @@ export struct PairingApprovalSheetView {
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.subPage = 'projects';
                 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
 
                 Row({ space: 8 }) {
                   HermeshSymbol({
@@ -3681,14 +3983,12 @@ export struct PairingApprovalSheetView {
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 13, bottom: 13 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.openAgentsSubPage();
                 })
 
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
 
                 Column({ space: 8 }) {
                   Row({ space: 8 }) {
@@ -3711,12 +4011,13 @@ export struct PairingApprovalSheetView {
                           .height(34)
                           .fontSize(12.5)
                           .fontWeight(FontWeight.Medium)
+                          .buttonStyle(ButtonStyleMode.NORMAL)
                           .backgroundColor(
                             this.scopeChoice.ttlDays === days
                               ? this.palette.brandAccent
                               : this.palette.surfaceElevated
                           )
-                          .fontColor(this.scopeChoice.ttlDays === days ? '#FFFFFF' : this.palette.ink)
+                          .fontColor(this.scopeChoice.ttlDays === days ? this.palette.fixedLight : this.palette.ink)
                           .borderRadius(10)
                           .onClick(() => {
                             this.selectTtlDays(days);
@@ -3792,18 +4093,19 @@ export struct PairingApprovalSheetView {
                 HermeshSymbol({
                   name: 'faceid',
                   sizeVp: 18,
-                  color: this.canApprove(this.mustPairing()) ? '#FFFFFF' : this.palette.inkTertiary,
+                  color: this.canApprove(this.mustPairing()) ? this.palette.fixedLight : this.palette.inkTertiary,
                   strokeWidth: 1.9,
                 })
                 Text(L('Approve'))
                   .fontSize(15.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(this.canApprove(this.mustPairing()) ? '#FFFFFF' : this.palette.inkTertiary)
+                  .fontColor(this.canApprove(this.mustPairing()) ? this.palette.fixedLight : this.palette.inkTertiary)
               }
             }
             .width('100%')
             .height(48)
             .enabled(this.canApprove(this.mustPairing()))
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(
               this.canApprove(this.mustPairing()) ? this.palette.brandAccent : this.palette.surfaceElevated
             )
@@ -3835,24 +4137,26 @@ export struct PairingApprovalSheetView {
   @Builder
   renderProjectsSubPage() {
     Column({ space: 12 }) {
-      this.renderSheetGrabber()
-
       Row() {
-        Row({ space: 4 }) {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 16,
-            color: this.palette.brandAccent,
-            strokeWidth: 2.1,
-          })
-          Text(L('Back'))
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 4 }) {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 16,
+              color: this.palette.brandAccent,
+              strokeWidth: 2.1,
+            })
+            Text(L('Back'))
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
         }
+        .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
-          triggerLightHaptic();
           this.subPage = '';
         })
 
@@ -3868,7 +4172,6 @@ export struct PairingApprovalSheetView {
           .fontColor(this.palette.brandAccent)
           .padding({ left: 8, top: 6, bottom: 6 })
           .onClick(() => {
-            triggerLightHaptic();
             this.subPage = '';
           })
       }
@@ -3901,7 +4204,7 @@ export struct PairingApprovalSheetView {
           .borderRadius(16)
 
           if (!this.scopeChoice.allProjects) {
-            if (this.world.projects.length === 0) {
+            if (this.listedProjectsCount() === 0) {
               Text(L('No projects yet. Add one on a machine’s page.'))
                 .fontSize(13.5)
                 .fontColor(this.palette.inkSecondary)
@@ -3935,49 +4238,54 @@ export struct PairingApprovalSheetView {
                           (proj: ProjectDto, pIdx: number) => {
                             Column({ space: 0 }) {
                               if (pIdx > 0) {
-                                Row()
-                                  .width('100%')
-                                  .height(0.5)
-                                  .backgroundColor(this.palette.separator)
+                                Divider()
+                                  .strokeWidth(0.5)
+                                  .color(this.palette.separator)
                               }
 
-                              Row({ space: 12 }) {
-                                FolderBadgeIconView({
-                                  sizeVp: 24,
-                                  color: this.palette.brandAccent,
-                                  badge: this.projectFolderBadgeKind(proj),
-                                  cutoutHex: this.palette.surface,
-                                })
+                              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                                Row({ space: 12 }) {
+                                  FolderBadgeIconView({
+                                    sizeVp: 24,
+                                    color: this.palette.brandAccent,
+                                    badge: this.projectFolderBadgeKind(proj),
+                                    cutoutHex: this.palette.surface,
+                                  })
 
-                                Column({ space: 2 }) {
-                                  Text(proj.projectId)
-                                    .fontSize(14.5)
-                                    .fontWeight(FontWeight.Medium)
-                                    .fontColor(this.palette.ink)
-                                  if (proj.path.length > 0) {
-                                    Text(proj.path)
-                                      .fontFamily('monospace')
-                                      .fontSize(11.5)
-                                      .fontColor(this.palette.inkSecondary)
-                                      .maxLines(1)
+                                  Column({ space: 2 }) {
+                                    Text(proj.projectId)
+                                      .fontSize(14.5)
+                                      .fontWeight(FontWeight.Medium)
+                                      .fontColor(this.palette.ink)
+                                    if (proj.path.length > 0) {
+                                      Text(proj.path)
+                                        .fontFamily('monospace')
+                                        .fontSize(11.5)
+                                        .fontColor(this.palette.inkSecondary)
+                                        .maxLines(1)
+                                    }
+                                  }
+                                  .alignItems(HorizontalAlign.Start)
+                                  .layoutWeight(1)
+
+                                  if (this.isProjectChecked(`${proj.machineId}/${proj.projectId}`)) {
+                                    HermeshSymbol({
+                                      name: 'checkmark',
+                                      sizeVp: 16,
+                                      color: this.palette.brandAccent,
+                                      strokeWidth: 2.2,
+                                    })
                                   }
                                 }
-                                .alignItems(HorizontalAlign.Start)
-                                .layoutWeight(1)
-
-                                if (this.isProjectChecked(`${proj.machineId}/${proj.projectId}`)) {
-                                  HermeshSymbol({
-                                    name: 'checkmark',
-                                    sizeVp: 16,
-                                    color: this.palette.brandAccent,
-                                    strokeWidth: 2.2,
-                                  })
-                                }
+                                .width('100%')
                               }
+                              .borderRadius(0)
+                              .buttonStyle(ButtonStyleMode.TEXTUAL)
+                              .backgroundColor(Color.Transparent)
                               .width('100%')
                               .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                              .accessibilitySelected(this.isProjectChecked(`${proj.machineId}/${proj.projectId}`))
                               .onClick(() => {
-                                triggerLightHaptic();
                                 this.toggleProjectKey(`${proj.machineId}/${proj.projectId}`);
                               })
                             }
@@ -4014,24 +4322,26 @@ export struct PairingApprovalSheetView {
   @Builder
   renderAgentsSubPage() {
     Column({ space: 12 }) {
-      this.renderSheetGrabber()
-
       Row() {
-        Row({ space: 4 }) {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 16,
-            color: this.palette.brandAccent,
-            strokeWidth: 2.1,
-          })
-          Text(L('Back'))
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 4 }) {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 16,
+              color: this.palette.brandAccent,
+              strokeWidth: 2.1,
+            })
+            Text(L('Back'))
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
         }
+        .borderRadius(0)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
         .padding({ right: 12, top: 6, bottom: 6 })
         .onClick(() => {
-          triggerLightHaptic();
           this.subPage = '';
         })
 
@@ -4047,7 +4357,6 @@ export struct PairingApprovalSheetView {
           .fontColor(this.palette.brandAccent)
           .padding({ left: 8, top: 6, bottom: 6 })
           .onClick(() => {
-            triggerLightHaptic();
             this.subPage = '';
           })
       }
@@ -4096,35 +4405,40 @@ export struct PairingApprovalSheetView {
                   (agId: string, aIdx: number) => {
                     Column({ space: 0 }) {
                       if (aIdx > 0) {
-                        Row()
-                          .width('100%')
-                          .height(0.5)
-                          .backgroundColor(this.palette.separator)
+                        Divider()
+                          .strokeWidth(0.5)
+                          .color(this.palette.separator)
                       }
 
-                      Row({ space: 12 }) {
-                        AgentLogoView({
-                          agentId: agId,
-                          sizeVp: 26,
-                          isDark: this.palette.isDark,
-                        })
-                        Text(codingAgentTitle(agId))
-                          .fontSize(14.5)
-                          .fontColor(this.palette.ink)
-                          .layoutWeight(1)
-                        if (this.isAgentChecked(agId)) {
-                          HermeshSymbol({
-                            name: 'checkmark',
-                            sizeVp: 16,
-                            color: this.palette.brandAccent,
-                            strokeWidth: 2.2,
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
+                        Row({ space: 12 }) {
+                          AgentLogoView({
+                            agentId: agId,
+                            sizeVp: 26,
+                            isDark: this.palette.isDark,
                           })
+                          Text(codingAgentTitle(agId))
+                            .fontSize(14.5)
+                            .fontColor(this.palette.ink)
+                            .layoutWeight(1)
+                          if (this.isAgentChecked(agId)) {
+                            HermeshSymbol({
+                              name: 'checkmark',
+                              sizeVp: 16,
+                              color: this.palette.brandAccent,
+                              strokeWidth: 2.2,
+                            })
+                          }
                         }
+                        .width('100%')
                       }
+                      .borderRadius(0)
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
+                      .backgroundColor(Color.Transparent)
                       .width('100%')
                       .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                      .accessibilitySelected(this.isAgentChecked(agId))
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.toggleAgentId(agId);
                       })
                     }
@@ -4188,23 +4502,26 @@ export struct PairingApprovalSheetView {
             .fontColor(this.palette.ink)
             .textAlign(TextAlign.Center)
 
-          Text(L('Add projects to it on its page.'))
-            .fontSize(13.5)
-            .fontColor(this.palette.inkSecondary)
-            .textAlign(TextAlign.Center)
+          if (AppStore.instance.guideState !== 'on') {
+            Text(L('Add projects to it on its page.'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .textAlign(TextAlign.Center)
 
-          Button(L('Open %@', this.joiningMachineName))
-            .width('100%')
-            .height(48)
-            .fontSize(15.5)
-            .fontWeight(FontWeight.Medium)
-            .margin({ top: 10 })
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(24)
-            .onClick(() => {
-              this.openJoinedMachineNow();
-            })
+            Button(L('Open %@', this.joiningMachineName))
+              .width('100%')
+              .height(48)
+              .fontSize(15.5)
+              .fontWeight(FontWeight.Medium)
+              .margin({ top: 10 })
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor($r('app.color.fixed_light_content'))
+              .borderRadius(24)
+              .onClick(() => {
+                this.openJoinedMachineNow();
+              })
+          }
         } else {
           MovingMarkView({
             sizeVp: 56,
@@ -4225,7 +4542,12 @@ export struct PairingApprovalSheetView {
           }
           .margin({ top: 8 })
 
-          if (this.joiningLongWait) {
+          if (this.joiningDigits.length === 2) {
+            Text(this.joiningDigits).fontSize(54).letterSpacing(14).fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+            Text(L('Type these digits on “%@”', this.joiningMachineName)).fontColor(this.palette.inkSecondary)
+          }
+          if (this.joiningLongWait && AppStore.instance.guideState !== 'on') {
             Text(L('It didn’t join? Remove it'))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
@@ -4262,7 +4584,7 @@ export struct PairingApprovalSheetView {
             HermeshSymbol({
               name: 'checkmark',
               sizeVp: 12,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 2.4,
             })
           }
@@ -4313,50 +4635,80 @@ export struct PairingApprovalSheetView {
               HermeshSymbol({
                 name: 'play.fill',
                 sizeVp: 14,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 1.9,
               })
               Text(L('Run Demo Task'))
                 .fontSize(15.5)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
           }
           .width('100%')
           .height(48)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(24)
           .onClick(() => {
             this.runDemoFirstTaskNow();
           })
         } else {
-          Button({ type: ButtonType.Capsule }) {
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'doc.on.doc',
-                sizeVp: 16,
-                color: '#FFFFFF',
-                strokeWidth: 1.85,
-              })
-              Text(L('Copy'))
-                .fontSize(15.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+          Row({ space: 10 }) {
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'doc.on.doc',
+                  sizeVp: 16,
+                  color: this.palette.fixedLight,
+                  strokeWidth: 1.85,
+                })
+                Text(L('Copy'))
+                  .fontSize(15.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.fixed_light_content'))
+              }
             }
+            .layoutWeight(1)
+            .height(48)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .backgroundColor(this.palette.brandAccent)
+            .borderRadius(24)
+            .onClick(() => {
+              this.copyFirstTaskPromptNow();
+            })
+
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'square.and.arrow.up',
+                  sizeVp: 16,
+                  color: this.palette.brandAccent,
+                  strokeWidth: 1.85,
+                })
+                Text(L('Send…'))
+                  .fontSize(15.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+            }
+            .layoutWeight(1)
+            .height(48)
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
+            .borderRadius(24)
+            .onClick(() => {
+              AppStore.instance.shareText(this.firstTaskPromptText());
+            })
           }
           .width('100%')
-          .height(48)
-          .backgroundColor(this.palette.brandAccent)
-          .borderRadius(24)
-          .onClick(() => {
-            this.copyFirstTaskPromptNow();
-          })
 
           Button(L('Done'))
             .width('100%')
             .height(44)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .border({ width: 0.5, color: this.palette.border })
@@ -4447,7 +4799,7 @@ export struct SigningModalOverlay {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           if (!this.busy) {
             AppStore.instance.cancelCurrentSigningBatch();
@@ -4455,13 +4807,6 @@ export struct SigningModalOverlay {
         })
 
       Column({ space: 14 }) {
-        // Top centered 36x4vp drag grabber pill
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-
         // HUKS / Biometric Hardware Approval Hero Badge & Headline
         Column({ space: 10 }) {
           Stack({ alignContent: Alignment.BottomEnd }) {
@@ -4533,6 +4878,7 @@ export struct SigningModalOverlay {
             .height(48)
             .fontSize(15.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .fontColor(this.palette.ink)
             .border({ width: 0.5, color: this.palette.border })
@@ -4769,12 +5115,12 @@ export struct SigningModalOverlay {
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.ink)
               .border({ width: 0.5, color: this.palette.border })
               .borderRadius(24)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.cancelCurrentSigningBatch();
               })
 
@@ -4783,23 +5129,23 @@ export struct SigningModalOverlay {
                 HermeshSymbol({
                   name: 'faceid',
                   sizeVp: 18,
-                  color: '#FFFFFF',
+                  color: this.palette.fixedLight,
                   strokeWidth: 1.9,
                 })
                 Text(this.busy ? kitL('Signing…') : L('Approve'))
                   .fontSize(15.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
               }
             }
             .layoutWeight(1.4)
             .height(48)
             .enabled(!this.busy)
             .opacity(this.busy ? 0.68 : 1.0)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
             .borderRadius(24)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.approveCurrentSigningBatch();
             })
           }
@@ -4808,7 +5154,7 @@ export struct SigningModalOverlay {
       }
       .width('100%')
       .constraintSize({ maxWidth: 640 })
-      .padding({ left: 20, right: 20, top: 10, bottom: Math.max(20, AppStore.instance.bottomInsetVp + 12) })
+      .padding({ left: 20, right: 20, top: 18, bottom: Math.max(20, AppStore.instance.bottomInsetVp + 12) })
       .backgroundColor(this.palette.bg)
       .border({ width: { top: 0.5, left: 0.5, right: 0.5 }, color: this.palette.border })
       .borderRadius({ topLeft: 32, topRight: 32 })
@@ -4825,6 +5171,14 @@ export struct JoinMatchOverlay {
   @Prop info: JoinMatchResult = { label: '', digits: '00', machine: false };
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
+  aboutToAppear(): void {
+    void AppStore.instance.retainPrivacyScreen('joinMatch');
+  }
+
+  aboutToDisappear(): void {
+    AppStore.instance.releasePrivacyScreen('joinMatch');
+  }
+
   private firstDigit(): string {
     return this.info.digits.length > 0 ? this.info.digits.slice(0, 1) : '0';
   }
@@ -4838,24 +5192,16 @@ export struct JoinMatchOverlay {
       Column()
         .width('100%')
         .height('100%')
-        .backgroundColor('#66000000')
+        .backgroundColor($r('app.color.scrim'))
         .onClick(() => {
           AppStore.instance.dismissJoinMatchOverlay();
         })
 
       Column({ space: 0 }) {
-        // Top 36x4vp drag grabber pill
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-          .margin({ top: 10 })
-
         // Top-right 30x30 circular neutral dismiss button
         Row() {
           Blank()
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -4863,19 +5209,20 @@ export struct JoinMatchOverlay {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .border({ width: 0.5, color: this.palette.borderSubtle })
           .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.dismissJoinMatchOverlay();
           })
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 2 })
+        .padding({ left: 16, right: 16, top: 14 })
 
         Column({ space: 20 }) {
           // Header icon: EnvironmentBadgeView for machines, laptopcomputer.and.iphone for trusted devices
@@ -4903,7 +5250,7 @@ export struct JoinMatchOverlay {
             .borderRadius(18)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({ radius: 10, color: this.palette.isDark ? '#33000000' : '#10000000', offsetX: 0, offsetY: 3 })
+            .shadow({ radius: 10, color: this.palette.shadowCard, offsetX: 0, offsetY: 3 })
           }
 
           Text(
@@ -4930,7 +5277,7 @@ export struct JoinMatchOverlay {
             .backgroundColor(this.palette.surface)
             .border({ width: 1, color: this.palette.border })
             .borderRadius(22)
-            .shadow({ radius: 14, color: this.palette.isDark ? '#38000000' : '#12000000', offsetX: 0, offsetY: 4 })
+            .shadow({ radius: 14, color: this.palette.shadowCard, offsetX: 0, offsetY: 4 })
             .justifyContent(FlexAlign.Center)
 
             Row() {
@@ -4945,7 +5292,7 @@ export struct JoinMatchOverlay {
             .backgroundColor(this.palette.surface)
             .border({ width: 1, color: this.palette.border })
             .borderRadius(22)
-            .shadow({ radius: 14, color: this.palette.isDark ? '#38000000' : '#12000000', offsetX: 0, offsetY: 4 })
+            .shadow({ radius: 14, color: this.palette.shadowCard, offsetX: 0, offsetY: 4 })
             .justifyContent(FlexAlign.Center)
           }
 
@@ -4961,12 +5308,12 @@ export struct JoinMatchOverlay {
               .height(48)
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
               .fontColor(this.palette.ink)
               .border({ width: 0.5, color: this.palette.border })
               .borderRadius(24)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.dismissJoinMatchOverlay();
               })
 
@@ -4975,11 +5322,11 @@ export struct JoinMatchOverlay {
               .height(48)
               .fontSize(15.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(24)
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.dismissJoinMatchOverlay();
               })
           }

@@ -12,7 +12,16 @@
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
+    "metadata": [
+      {
+        "name": "ohos.arkui.UIMaterial.state",
+        "value": "enable"
+      }
+    ],
     "requestPermissions": [
+      {
+        "name": "ohos.permission.DETECT_GESTURE"
+      },
       {
         "name": "ohos.permission.INTERNET"
       },
@@ -34,7 +43,7 @@
         "name": "EntryAbility",
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
-        "icon": "$media:app_icon",
+        "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:app_icon",
         "startWindowBackground": "$color:start_window_background",
@@ -47,6 +56,11 @@
             ],
             "actions": [
               "action.system.home"
+            ]
+          },
+          {
+            "actions": [
+              "action.ohos.push.listener"
             ]
           },
           {
@@ -65,7 +79,7 @@
               {
                 "scheme": "https",
                 "host": "hermesh.io",
-                "pathStartWith": "s/"
+                "pathStartWith": "s"
               },
               {
                 "scheme": "https",

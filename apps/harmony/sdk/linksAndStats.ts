@@ -9,6 +9,7 @@ import type {
   QueryWorkRequestSchema,
   QueryWorkResponse,
 } from "@hermesh/proto/local";
+import { codingAgentIds } from "@hermesh/core/agents";
 import { MachineProblemKind, type MachineProblem } from "@hermesh/proto/machine";
 import { SessionStatus, type Session } from "@hermesh/proto/session";
 import { agentLimits, limitLow, type LimitShown } from "@hermesh/core/limits";
@@ -112,7 +113,6 @@ const WEBHOOK_LABELS = new Set([
 const BUILTIN_LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 const REPORTING_LIMIT_AGENTS = new Set(["claude", "codex", "antigravity"]);
 const GOOGLE_HARNESS_AGENTS = new Set(["gemini"]);
-const CODING_AGENT_ORDER = ["claude", "codex", "antigravity", "cursor", "opencode", "gemini"] as const;
 
 const USAGE_PART_HEX_LIGHT = ["#2A78D6", "#EB6834", "#1BAF7A", "#EDA100", "#E87BA4", "#008300"] as const;
 const USAGE_PART_HEX_DARK = ["#3987E5", "#D95926", "#199E70", "#C98500", "#D55181", "#0CA30C"] as const;
@@ -690,6 +690,9 @@ export interface ReminderOptionsDto {
   notificationsAllowed: boolean;
   /** Closed on the overview, before the menu had reminders. */
   hideSecondDevice: boolean;
+  onlyInUseTold?: boolean;
+  onlyInUseEnabled?: boolean;
+  deviceLabel?: string;
   putOff: PutOffReminderDto[];
   nowMs?: number;
 }
@@ -1088,6 +1091,30 @@ export function computeReminders(world: World, options: ReminderOptionsDto): Rem
       }),
     );
   }
+
+  // Suggest quiet notifications while the owner uses their Mac.
+  const canStayQuiet =
+    !options.isDemo &&
+    !options.onlyInUseTold &&
+    options.notificationsAllowed &&
+    world.activity !== undefined &&
+    !options.onlyInUseEnabled &&
+    world.devices.some((d) => !d.thisDevice && d.platform === "macos");
+  if (canStayQuiet) {
+    const devLabel = (options.deviceLabel ?? "").trim() || "Phone";
+    cards.push(
+      reminder({
+        id: "onlyInUse",
+        kind: "onlyInUse",
+        symbol: "bell",
+        title: L("%@ can stay quiet while you use your Mac", devLabel),
+        detail: L("It notifies you once you leave the Mac."),
+        action: L("Take a Look"),
+        later: inSettings,
+      }),
+    );
+  }
+
   // Once the first machine joins, while this phone is the only device that can approve.
   if (!options.isDemo && !options.hideSecondDevice && world.machines.length > 0 && world.devices.length === 1 && world.devices[0].thisDevice) {
     cards.push(
@@ -1184,6 +1211,11 @@ export function computeEnvironmentCards(world: World, nowMs: number): Environmen
   });
 }
 
+export interface LinkFocusDto {
+  nodes: string[];
+  line: string;
+}
+
 // --- LinkMap 3-Column Topology & Geometry ---
 
 export interface LinkMapBezierDto {
@@ -1214,6 +1246,9 @@ export interface LinkMapNodeDto {
   selected: boolean;
   lit: boolean;
   activeLit: boolean;
+  displayOpacity: number;
+  baseLinkOpacity: number;
+  activeSegmentOpacity: number;
   hubCurve: LinkMapBezierDto;
   activeCount: number;
   activeStrokeWidth: number;
@@ -1227,6 +1262,7 @@ export interface LinkMapEdgeDto {
   strokeWidth: number;
   atWork: boolean;
   lit: boolean;
+  cometVisible: boolean;
   toHub: LinkMapBezierDto;
   fromHub: LinkMapBezierDto;
 }
@@ -1287,7 +1323,13 @@ function sessionsThroughNode(nodeId: string, team: TeamState): Session[] {
   );
 }
 
-export function computeLinkMap(world: World, widthVp: number, pickedNodeId: string): LinkMapDto {
+export function computeLinkMap(
+  world: World,
+  widthVp: number,
+  pickedNodeId: string,
+  focus: LinkFocusDto | null = null,
+  dipped: boolean = false,
+): LinkMapDto {
   const safeWidth = Math.max(240, widthVp);
   const knownSessions = withKnownState(world.sessions, world.machines);
   const team = teamState(knownSessions, 0);
@@ -1388,9 +1430,16 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
   const validPicked = pickedNodeId && shownIds.has(pickedNodeId) && !pickedNodeId.endsWith(":…") ? pickedNodeId : "";
 
   // Aggregate unsettled edges
+  interface RawEdge {
+    id: string;
+    senderId: string;
+    environmentId: string;
+    count: number;
+    atWork: boolean;
+  }
   const seenSessionIds = new Set<string>();
   const edgeIndexByKey = new Map<string, number>();
-  const rawEdges: Array<{ id: string; senderId: string; environmentId: string; count: number; atWork: boolean }> = [];
+  const rawEdges: RawEdge[] = [];
   for (const s of unsettled) {
     if (seenSessionIds.has(s.sessionId)) continue;
     seenSessionIds.add(s.sessionId);
@@ -1438,6 +1487,15 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
     }
   }
 
+  const focusNodes = new Set<string>(focus?.nodes ?? []);
+  const focusLine = focus?.line ?? "";
+  const lineShown = (e: RawEdge): number => {
+    const pickedFactor =
+      !validPicked || e.senderId === validPicked || e.environmentId === validPicked ? 1 : 0.14;
+    const dipFactor = dipped && e.id !== focusLine ? 0.2 : 1;
+    return pickedFactor * dipFactor;
+  };
+
   const senderYMap = new Map<string, number>();
   const envYMap = new Map<string, number>();
 
@@ -1456,11 +1514,18 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
     else envYMap.set(spec.id, cy);
 
     const touching = rawEdges.filter((e) => e.senderId === spec.id || e.environmentId === spec.id);
-    const focused = touching.filter(
-      (e) => !validPicked || e.senderId === validPicked || e.environmentId === validPicked,
-    );
+    const focused = touching.filter((e) => lineShown(e) === 1);
     const activeEdges = focused.length > 0 ? focused : touching;
     const activeCount = activeEdges.reduce((acc, e) => acc + e.count, 0);
+    const lit = !validPicked || touchedNodes.has(spec.id);
+    const baseOpacity = lit ? 1 : 0.14;
+    const nodeDip = dipped && !focusNodes.has(spec.id) ? 0.2 : 1;
+    const linkOwn = focusLine.length === 0;
+    const linkDip = dipped && !(linkOwn && focusNodes.has(spec.id)) ? 0.2 : 1;
+    let activeSegmentOpacity = 0;
+    if (touching.length > 0) {
+      activeSegmentOpacity = focused.length > 0 ? 1 : Math.max(...touching.map((e) => lineShown(e)));
+    }
 
     return {
       ...spec,
@@ -1470,8 +1535,11 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
       width: w,
       height: h,
       selected: validPicked === spec.id,
-      lit: !validPicked || touchedNodes.has(spec.id),
+      lit,
       activeLit: focused.length > 0,
+      displayOpacity: baseOpacity * nodeDip,
+      baseLinkOpacity: baseOpacity * linkDip,
+      activeSegmentOpacity,
       hubCurve,
       activeCount,
       activeStrokeWidth: touching.length > 0 ? linkMapStrokeWidth(activeCount) : 0,
@@ -1495,6 +1563,7 @@ export function computeLinkMap(world: World, widthVp: number, pickedNodeId: stri
       strokeWidth: linkMapStrokeWidth(e.count),
       atWork: e.atWork,
       lit: !validPicked || e.senderId === validPicked || e.environmentId === validPicked,
+      cometVisible: e.atWork && lineShown(e) === 1,
       toHub: makeBezier(senderWidth, sy, hubLeft, hubY),
       fromHub: makeBezier(hubRight, hubY, safeWidth - environmentWidth, ey),
     });
@@ -1563,24 +1632,16 @@ function padTwo(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function sameLocalDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
 function formatLimitResetText(w: LimitShown, now: Date): string {
   if (!w.resetsAt) {
     return L("Starts counting when first used");
   }
   const hhmm = `${padTwo(w.resetsAt.getHours())}:${padTwo(w.resetsAt.getMinutes())}`;
   let atText: string;
-  if (sameLocalDay(w.resetsAt, now)) {
+  if (w.resetsAt.toDateString() === now.toDateString()) {
     atText = L("Resets at %@", hhmm);
   } else {
-    let weekday = "";
+    let weekday: string;
     try {
       weekday = new Intl.DateTimeFormat(currentBcp47Locale(), { weekday: "short" }).format(w.resetsAt);
     } catch {
@@ -1588,9 +1649,7 @@ function formatLimitResetText(w: LimitShown, now: Date): string {
     }
     atText = L("Resets %@ %@", weekday, hhmm);
   }
-  if (w.minutes > 1440) {
-    return atText;
-  }
+  if (w.minutes > 1440) return atText;
   const minsLeft = Math.max(1, Math.ceil((w.resetsAt.getTime() - now.getTime()) / 60_000));
   let leftText: string;
   if (minsLeft < 60) {
@@ -1601,6 +1660,25 @@ function formatLimitResetText(w: LimitShown, now: Date): string {
     leftText = L("%lld hr %lld min left", Math.trunc(minsLeft / 60), minsLeft % 60);
   }
   return `${atText} · ${leftText}`;
+}
+
+export interface AgentQuotaDto {
+  agent: string;
+  title: string;
+  left: number | null;
+  low: boolean;
+}
+
+export function quotaCards(cards: AgentLimitCardDto[]): AgentLimitCardDto[] {
+  const order = [...REPORTING_LIMIT_AGENTS];
+  const rank = (id: string) => REPORTING_LIMIT_AGENTS.has(id) ? order.indexOf(id) : order.length;
+  return cards.filter(c => REPORTING_LIMIT_AGENTS.has(c.agent) || c.bars.length > 0)
+    .sort((a, b) => rank(a.agent) - rank(b.agent) || a.agent.localeCompare(b.agent));
+}
+
+export function quotaItem(card: AgentLimitCardDto): AgentQuotaDto {
+  const left = !card.stale && card.bars.length && card.lowestLeftPercent <= 100 ? card.lowestLeftPercent : null;
+  return { agent: card.agent, title: card.agentTitle, left, low: left !== null && left <= limitLow };
 }
 
 export function computeAgentLimits(machines: readonly Machine[], nowSec?: number): AgentLimitCardDto[] {
@@ -1714,6 +1792,8 @@ export interface UsageMeasureDto {
   nowBucketIndex: number;
   buckets: UsageBucketDto[];
   parts: UsagePartDto[];
+  allParts: UsagePartDto[];
+  foldedCount: number;
   facts: UsageFactDto[];
 }
 
@@ -1863,7 +1943,8 @@ export function projectUsageView(
 
   const page = usagePage(pageRes, range, today);
   const rawParts = usageParts(pageRes, range, group, normalizedFilter, {
-    agents: CODING_AGENT_ORDER,
+    agents: codingAgentIds,
+    drawn: 4,
     machines: Object.keys(machineNames),
   });
   const rawChoices = usageChoices(menusRes, normalizedFilter);
@@ -1892,26 +1973,27 @@ export function projectUsageView(
     }
   };
 
-  const mappedParts: UsagePartDto[] = rawParts
-    ? rawParts.parts.map((p) => {
-        const colors = resolvePartColors(p.color);
-        return {
-          id: p.id,
-          name: resolvePartName(p.id, rawParts.by),
-          colorIndex: p.color,
-          lightHex: colors.lightHex,
-          darkHex: colors.darkHex,
-          isOther: p.id === "",
-          sessions: p.sessions,
-          tokens: p.tokens,
-          tokensText: tokensText(p.tokens, lang),
-          sessionsSharePercent: page.sessions > 0 ? Math.round((p.sessions / page.sessions) * 100) : 0,
-          tokensSharePercent: totalTokens > 0 ? Math.round((p.tokens / totalTokens) * 100) : 0,
-          bucketSessions: p.buckets.map((b) => b.sessions),
-          bucketTokens: p.buckets.map((b) => b.tokens),
-        };
-      })
-    : [];
+  const mapUsagePart = (p: NonNullable<typeof rawParts>["parts"][number]): UsagePartDto => {
+    const colors = resolvePartColors(p.color);
+    return {
+      id: p.id,
+      name: resolvePartName(p.id, rawParts!.by),
+      colorIndex: p.color,
+      lightHex: colors.lightHex,
+      darkHex: colors.darkHex,
+      isOther: p.id === "",
+      sessions: p.sessions,
+      tokens: p.tokens,
+      tokensText: tokensText(p.tokens, lang),
+      sessionsSharePercent: page.sessions > 0 ? Math.round((p.sessions / page.sessions) * 100) : 0,
+      tokensSharePercent: totalTokens > 0 ? Math.round((p.tokens / totalTokens) * 100) : 0,
+      bucketSessions: p.buckets.map((b) => b.sessions),
+      bucketTokens: p.buckets.map((b) => b.tokens),
+    };
+  };
+  const mappedParts: UsagePartDto[] = rawParts ? rawParts.parts.map(mapUsagePart) : [];
+  const mappedAllParts: UsagePartDto[] = rawParts ? rawParts.allParts.map((part, index) =>
+    mapUsagePart(index < rawParts.allParts.length - rawParts.foldedCount ? part : { ...part, color: -1 })) : [];
 
   const sessionsMeasure: UsageMeasureDto = {
     kind: "sessions",
@@ -1924,6 +2006,8 @@ export function projectUsageView(
     nowBucketIndex: page.now,
     buckets,
     parts: mappedParts,
+    allParts: mappedAllParts,
+    foldedCount: rawParts?.foldedCount ?? 0,
     facts: [
       { label: L("Done"), value: String(page.done) },
       { label: L("Failed"), value: L("%lld turns", page.failedTurns) },
@@ -1942,6 +2026,8 @@ export function projectUsageView(
     nowBucketIndex: page.now,
     buckets,
     parts: mappedParts,
+    allParts: mappedAllParts,
+    foldedCount: rawParts?.foldedCount ?? 0,
     facts: [
       { label: L("Input"), value: tokensText(page.inputTokens, lang) },
       { label: L("Output"), value: tokensText(page.outputTokens, lang) },

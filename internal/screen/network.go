@@ -2,10 +2,11 @@ package screen
 
 import (
 	"net"
-	"strings"
 
 	"github.com/pion/transport/v5"
 	"github.com/pion/transport/v5/stdnet"
+
+	htransport "github.com/hermeshai/hermesh/pkg/transport"
 )
 
 // systemNet enumerates interfaces for each gather. stdnet otherwise keeps
@@ -86,39 +87,16 @@ func filterInterfaces(all []*transport.Interface) []*transport.Interface {
 }
 
 // UsableInterface reports whether an interface can carry peer traffic.
-// Apple peer-to-peer/internal radios, hypervisor/container bridges, carrier
-// IPsec tunnels (ipsec*), and secondary iOS cellular bearers (pdp_ip1..N,
-// used for IMS/carrier control) have no peer or STUN route and otherwise
-// stall STUN gathering for 3 s.
+// Delegates to pkg/transport.UsableInterface so ICE, direct IP scanning,
+// local address change tracking, and IPv6 probing share one filter.
 func UsableInterface(name string) bool {
-	for _, prefix := range []string{
-		"awdl", "llw", "anpi", "anri", "ap", "nan", "gif", "stf", "ipsec",
-		"bridge", "vnic", "vmnet", "vboxnet", "vmenet", "virbr", "docker",
-	} {
-		if strings.HasPrefix(name, prefix) {
-			return false
-		}
-	}
-	if strings.HasPrefix(name, "pdp_ip") && name != "pdp_ip0" {
-		return false
-	}
-	return true
+	return htransport.UsableInterface(name)
 }
 
 // UsableInterfaceIP reports whether an interface IP can be used for ICE.
-// It excludes link-local addresses, RFC 2544 benchmark / Surge Fake-IP
-// space (198.18.0.0/15), and IPv6 Unique Local Addresses (fc00::/7).
+// Delegates to pkg/transport.UsableInterfaceIP.
 func UsableInterfaceIP(ip net.IP) bool {
-	if len(ip) == 0 || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return false
-	}
-	if v4 := ip.To4(); v4 != nil {
-		if v4[0] == 198 && (v4[1] == 18 || v4[1] == 19) {
-			return false
-		}
-		return true
-	}
-	return !ip.IsPrivate()
+	return htransport.UsableInterfaceIP(ip)
 }
 
 func addrIP(addr net.Addr) net.IP {

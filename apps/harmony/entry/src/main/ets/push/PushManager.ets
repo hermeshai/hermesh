@@ -1,13 +1,37 @@
 // Huawei Push Kit token registration, HUKS-sealed X25519 Notice keypair management,
 // @kit.CryptoArchitectureKit NoticeCryptoProvider implementation (RFC 9180 HPKE),
-// @kit.NotificationKit slot & retraction management, and @kit.BackgroundTasksKit suspend delay.
+// @kit.NotificationKit slot, badge, avatar, quick-reply & retraction management,
+// and @kit.BackgroundTasksKit suspend delay.
 
+import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
+import { fileIo as fs } from '@kit.CoreFileKit';
 import { common, Want, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
+import { image } from '@kit.ImageKit';
+import { resourceManager } from '@kit.LocalizationKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { pushService } from '@kit.PushKit';
-import { FormattedNoticeContent, HermeshEngine, NoticeCryptoProvider } from '../gen/hermesh_sdk';
+import {
+  applyNoticeToBadgeItems,
+  badgeItemForDelivery,
+  badgeItemsFromWorld,
+  buildNotificationWantParams,
+  decryptAndFormatSealedNotice,
+  extractSealedNoticeFromPushPayload,
+  FormattedNoticeContent,
+  HermeshEngine,
+  isNoticeDeliverySettled,
+  L,
+  MachineDto,
+  NoticeCryptoProvider,
+  NoticeDeliveryRecord,
+  noticeDeliveryRecordFromFormatted,
+  notifyIdForThread,
+  PairingDto,
+  relayNotices,
+  SessionCardDto,
+} from '../gen/hermesh_sdk';
 import {
   huksUnwrapSecret,
   huksWrapSecret,
@@ -34,8 +58,6 @@ function concatTwo(a: Uint8Array, b: Uint8Array): Uint8Array {
 
 export class HarmonyNoticeCrypto implements NoticeCryptoProvider {
   async x25519PublicFromPrivate(priv32: Uint8Array): Promise<Uint8Array> {
-    // Stored notice-key.bin holds [priv32 || pub32] (64 bytes) when loaded via loadNoticePrivateAndPublic,
-    // or if given 32-byte priv key we derive pub via AsyKeyGenerator convertKey / saved pair.
     if (priv32.length === 64) {
       return priv32.slice(32, 64);
     }
@@ -79,6 +101,19 @@ export class HarmonyNoticeCrypto implements NoticeCryptoProvider {
   }
 }
 
+class PreloadedPubNoticeCrypto extends HarmonyNoticeCrypto implements NoticeCryptoProvider {
+  private readonly pubKey32: Uint8Array;
+
+  constructor(pubKey32: Uint8Array) {
+    super();
+    this.pubKey32 = pubKey32;
+  }
+
+  override async x25519PublicFromPrivate(_priv32: Uint8Array): Promise<Uint8Array> {
+    return this.pubKey32;
+  }
+}
+
 export interface NoticeKeyBundle {
   priv32: Uint8Array;
   pub32: Uint8Array;
@@ -108,7 +143,7 @@ export async function ensureNoticeKeyPair(el2FilesDir: string): Promise<NoticeKe
   return { priv32, pub32 };
 }
 
-/** Cache minimal public+private HPKE notice decryption helper for RemoteNotificationExtAbility. */
+/** Loads the HUKS-wrapped X25519 notice keypair from EL2 storage for RemoteNotificationExtAbility. */
 export async function loadNoticeKeyForExtension(el2FilesDir: string): Promise<NoticeKeyBundle | null> {
   const path = `${el2FilesDir}/notice-key.bin`;
   const existing = readBinaryFile(path);
@@ -125,46 +160,424 @@ export async function loadNoticeKeyForExtension(el2FilesDir: string): Promise<No
   };
 }
 
-export async function setupNotificationSlotsAndPush(
-  ctx: common.UIAbilityContext,
-  el2FilesDir: string,
-  engine: HermeshEngine
-): Promise<void> {
-  try {
-    await notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION);
-    await notificationManager.addSlot(notificationManager.SlotType.SERVICE_INFORMATION);
-  } catch {
-    // Slot setup is best-effort
-  }
+// --- Shared EL2 State: Her Environment Count & Desktop Badge Items ---
 
-  try {
-    await notificationManager.requestEnableNotification(ctx);
-  } catch {
-    // Non-fatal on headless emulator or if already answered
-  }
+const HER_ENVIRONMENTS_FILE = 'her-environments.txt';
+const BADGE_ITEMS_FILE = 'badge-items.txt';
 
-  if (engine.isDemo) {
-    return;
-  }
-
+function writeTextFileSync(path: string, text: string): void {
   try {
-    const keys = await ensureNoticeKeyPair(el2FilesDir);
-    const token = await pushService.getToken();
-    if (token && token.length > 0) {
-      await engine.registerHuaweiPush(token, keys.pub32, false);
+    const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(file.fd, text);
+    } finally {
+      fs.closeSync(file);
     }
   } catch {
-    // Huawei Push service unavailable on unsigned / emulator images without HMS login
+    // Best-effort EL2 persistence
   }
 }
 
-function hashTagToNotificationId(tag: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < tag.length; i++) {
-    h ^= tag.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+export function readHerEnvironmentsCount(el2Dir: string): number {
+  if (el2Dir.length === 0) return 1;
+  try {
+    const raw = fs.readTextSync(`${el2Dir}/${HER_ENVIRONMENTS_FILE}`).trim();
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 1;
+  } catch {
+    return 1;
   }
-  return (h >>> 0) % 100000000;
+}
+
+export function writeHerEnvironmentsCount(el2Dir: string, count: number): void {
+  if (el2Dir.length === 0) return;
+  const normalized = count >= 0 ? Math.trunc(count) : 0;
+  if (readHerEnvironmentsCount(el2Dir) === normalized) return;
+  writeTextFileSync(`${el2Dir}/${HER_ENVIRONMENTS_FILE}`, String(normalized));
+}
+
+export function readBadgeItems(el2Dir: string): string[] {
+  if (el2Dir.length === 0) return [];
+  try {
+    const raw = fs.readTextSync(`${el2Dir}/${BADGE_ITEMS_FILE}`);
+    const lines = raw.split('\n');
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (trimmed.length > 0 && !out.includes(trimmed)) {
+        out.push(trimmed);
+      }
+    }
+    return out.sort();
+  } catch {
+    return [];
+  }
+}
+
+export function writeBadgeItems(el2Dir: string, items: string[]): void {
+  if (el2Dir.length === 0) return;
+  const sorted = items.filter((x: string) => x.length > 0).sort();
+  const path = `${el2Dir}/${BADGE_ITEMS_FILE}`;
+  if (sorted.length === 0) {
+    try {
+      fs.unlinkSync(path);
+    } catch {
+      // File may not exist
+    }
+    return;
+  }
+  writeTextFileSync(path, sorted.join('\n'));
+}
+
+let lastSyncedBadgeKey: string = '__unset__';
+
+export async function applyDesktopBadgeCount(count: number): Promise<void> {
+  const safeCount = count > 0 ? Math.min(99, Math.trunc(count)) : 0;
+  try {
+    await notificationManager.setBadgeNumber(safeCount);
+  } catch {
+    // Badge API may fail if notification permission is disabled
+  }
+}
+
+export function syncDesktopBadge(
+  el2Dir: string,
+  sessions: SessionCardDto[],
+  pairings: PairingDto[],
+  machines: MachineDto[],
+  force: boolean = false
+): void {
+  const items = badgeItemsFromWorld(sessions, pairings, machines);
+  const key = items.join('\n');
+  if (!force && key === lastSyncedBadgeKey) {
+    return;
+  }
+  lastSyncedBadgeKey = key;
+  writeBadgeItems(el2Dir, items);
+  void applyDesktopBadgeCount(items.length);
+}
+
+export function resolveBadgeItemInStore(el2Dir: string, itemKey: string): void {
+  if (itemKey.length === 0) return;
+  const current = readBadgeItems(el2Dir);
+  const next = current.filter((x: string) => x !== itemKey);
+  if (next.length === current.length) return;
+  lastSyncedBadgeKey = next.join('\n');
+  writeBadgeItems(el2Dir, next);
+  void applyDesktopBadgeCount(next.length);
+}
+
+export function clearDesktopBadge(el2Dir: string): void {
+  lastSyncedBadgeKey = '';
+  writeBadgeItems(el2Dir, []);
+  void applyDesktopBadgeCount(0);
+}
+
+export function noteNoticeInBadgeStore(el2Dir: string, notice: FormattedNoticeContent): number {
+  const current = readBadgeItems(el2Dir);
+  const next = applyNoticeToBadgeItems(
+    current,
+    notice.kind,
+    notice.info['session'] ?? '',
+    notice.info['her'] ?? notice.info['machine'] ?? '',
+    notice.info['pairing'] ?? ''
+  );
+  lastSyncedBadgeKey = next.join('\n');
+  writeBadgeItems(el2Dir, next);
+  return next.length;
+}
+
+// --- Character Avatar Loading (NoticeAvatars PNG -> PixelMap) ---
+
+export async function loadNoticeAvatarPixelMap(
+  resMgr: resourceManager.ResourceManager | null | undefined,
+  avatarName: string
+): Promise<image.PixelMap | undefined> {
+  if (!resMgr || avatarName.length === 0) return undefined;
+  try {
+    const rawBytes = await resMgr.getRawFileContent(`notice_avatars/${avatarName}.png`);
+    const ab = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+    const imgSrc = image.createImageSource(ab);
+    try {
+      const opts: image.DecodingOptions = {
+        desiredSize: { width: 96, height: 96 },
+      };
+      return await imgSrc.createPixelMap(opts);
+    } finally {
+      await imgSrc.release();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+export function toWantAgentParameters(strParams: Record<string, string>): Record<string, Object> {
+  const out: Record<string, Object> = {};
+  const keys = Object.keys(strParams);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    out[k] = strParams[k];
+  }
+  return out;
+}
+
+// --- Structured Delivery Records & Retraction ---
+
+let pushSetupInFlight: boolean = false;
+let slotsConfigured: boolean = false;
+let lastRegisteredToken: string = '';
+let lastRegisteredPubHex: string = '';
+let registeredAt: number = 0;
+let retryRegistration: (() => void) | null = null;
+let retryRequestPermission: boolean = false;
+
+export function invalidatePushRegistration(): void {
+  lastRegisteredToken = '';
+  lastRegisteredPubHex = '';
+  registeredAt = 0;
+}
+
+function bytesToHexLower(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function readDeliveryRecord(path: string): NoticeDeliveryRecord | null {
+  try {
+    const parsed = JSON.parse(fs.readTextSync(path)) as NoticeDeliveryRecord;
+    if (typeof parsed.id !== 'number') {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      thread: typeof parsed.thread === 'string' ? parsed.thread : '',
+      seq: typeof parsed.seq === 'number' ? parsed.seq : 0,
+      kind: typeof parsed.kind === 'string' ? parsed.kind : '',
+      sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : '',
+      machineId: typeof parsed.machineId === 'string' ? parsed.machineId : '',
+      botId: typeof parsed.botId === 'string' ? parsed.botId : '',
+      pairingCode: typeof parsed.pairingCode === 'string' ? parsed.pairingCode : '',
+      tag: typeof parsed.tag === 'string' ? parsed.tag : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDeliveryRecord(dir: string, record: NoticeDeliveryRecord): void {
+  const path = `${dir}/notice-${record.id}`;
+  writeTextFileSync(path, JSON.stringify(record));
+}
+
+export async function syncRelayNotices(
+  dir: string,
+  raw: string,
+  notice: FormattedNoticeContent | null = null
+): Promise<boolean> {
+  const notices = relayNotices(raw);
+  let retractedAny = false;
+  const retractedBadgeKeys: string[] = [];
+  for (let i = 0; i < notices.length; i++) {
+    const n = notices[i];
+    const path = `${dir}/notice-${n.id}`;
+    const prev = readDeliveryRecord(path);
+    if (n.retract) {
+      if (prev !== null && prev.thread === n.thread && prev.seq <= n.seq) {
+        retractedAny = true;
+        const bKey = badgeItemForDelivery(prev);
+        if (bKey.length > 0) {
+          retractedBadgeKeys.push(bKey);
+        }
+        try {
+          await notificationManager.cancel(n.id);
+        } catch {
+          // Best-effort (RemoteNotificationExtAbility cannot invoke notificationManager)
+        }
+        try {
+          if (readDeliveryRecord(path)?.seq === prev.seq) {
+            fs.unlinkSync(path);
+          }
+        } catch {
+          // Ignore unlink race
+        }
+      }
+    } else if (notice !== null && (!prev || prev.seq <= n.seq)) {
+      const record = noticeDeliveryRecordFromFormatted(n.id, n.thread, n.seq, notice);
+      writeDeliveryRecord(dir, record);
+    }
+  }
+  if (retractedAny && retractedBadgeKeys.length > 0) {
+    const remaining = readBadgeItems(dir).filter((item: string) => !retractedBadgeKeys.includes(item));
+    lastSyncedBadgeKey = remaining.join('\n');
+    writeBadgeItems(dir, remaining);
+    void applyDesktopBadgeCount(remaining.length);
+  }
+  return notices.length > 0 && notices[0].retract;
+}
+
+export async function tidyNotifications(
+  dir: string,
+  sessions: SessionCardDto[],
+  machines: MachineDto[] = [],
+  pairings: PairingDto[] = []
+): Promise<void> {
+  try {
+    const active = await notificationManager.getActiveNotifications();
+    for (let i = 0; i < active.length; i++) {
+      const item = active[i];
+      if (item.id === undefined) continue;
+      const path = `${dir}/notice-${item.id}`;
+      const saved = readDeliveryRecord(path);
+      const record: NoticeDeliveryRecord = saved ?? {
+        id: item.id,
+        thread: '',
+        seq: 0,
+        kind: '',
+        sessionId: '',
+        machineId: '',
+        botId: '',
+        pairingCode: '',
+        tag: item.groupName ?? '',
+      };
+      if (isNoticeDeliverySettled(record, sessions, machines, pairings)) {
+        try {
+          await notificationManager.cancel(item.id, item.label ?? '');
+          if (saved !== null && readDeliveryRecord(path)?.seq === saved.seq) {
+            fs.unlinkSync(path);
+          }
+        } catch {
+          // Ignore cancel race
+        }
+      }
+    }
+  } catch {
+    // Ignore if NotificationKit unavailable
+  }
+  syncDesktopBadge(dir, sessions, pairings, machines, false);
+}
+
+export function alertsEnabled(): boolean {
+  try {
+    return notificationManager.isNotificationEnabledSync();
+  } catch {
+    return false;
+  }
+}
+
+export async function decryptPushPayloadNotice(
+  el2Dir: string,
+  rawPayload: string,
+  herEnvironmentsOverride: number = -1
+): Promise<FormattedNoticeContent | null> {
+  const sealedB64 = extractSealedNoticeFromPushPayload(rawPayload);
+  if (sealedB64.length === 0) {
+    return null;
+  }
+  const keyBundle = await loadNoticeKeyForExtension(el2Dir);
+  if (keyBundle === null) {
+    return null;
+  }
+  const herEnvs = herEnvironmentsOverride >= 0 ? herEnvironmentsOverride : readHerEnvironmentsCount(el2Dir);
+  const crypto = new PreloadedPubNoticeCrypto(keyBundle.pub32);
+  return await decryptAndFormatSealedNotice(sealedB64, keyBundle.priv32, crypto, herEnvs);
+}
+
+export async function setupNotificationSlotsAndPush(
+  ctx: common.UIAbilityContext,
+  el2FilesDir: string,
+  engine: HermeshEngine,
+  owner: string,
+  kinds: string[],
+  onlyInUse: boolean,
+  herEnvironmentCount: number = 1,
+  requestPermission: boolean = false
+): Promise<void> {
+  writeHerEnvironmentsCount(el2FilesDir, herEnvironmentCount);
+  if (pushSetupInFlight) {
+    retryRequestPermission = retryRequestPermission || requestPermission;
+    retryRegistration = () => {
+      const askPermission = retryRequestPermission;
+      retryRequestPermission = false;
+      void setupNotificationSlotsAndPush(
+        ctx,
+        el2FilesDir,
+        engine,
+        owner,
+        kinds,
+        onlyInUse,
+        herEnvironmentCount,
+        askPermission
+      );
+    };
+    return;
+  }
+  pushSetupInFlight = true;
+  try {
+    if (!slotsConfigured) {
+      try {
+        await notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION);
+        await notificationManager.addSlot(notificationManager.SlotType.SERVICE_INFORMATION);
+        slotsConfigured = true;
+      } catch {
+        // Slot setup is best-effort
+      }
+    }
+
+    if (requestPermission) {
+      try {
+        await notificationManager.requestEnableNotification(ctx);
+      } catch {
+        // Non-fatal on headless emulator or if already answered
+      }
+    }
+    try {
+      const enabled = await notificationManager.isNotificationEnabled();
+      if (!enabled) {
+        return;
+      }
+    } catch {
+      // Best-effort permission probe; never pop OS permission prompt unprompted
+      return;
+    }
+
+    if (engine.isDemo) {
+      return;
+    }
+
+    try {
+      const keys = await ensureNoticeKeyPair(el2FilesDir);
+      const token = await pushService.getToken();
+      if (token && token.length > 0) {
+        const pubHex =
+          owner +
+          '|' +
+          String(DEBUG) +
+          '|' +
+          bytesToHexLower(keys.pub32) +
+          '|' +
+          kinds.join(',') +
+          '|' +
+          String(onlyInUse);
+        if (token === lastRegisteredToken && pubHex === lastRegisteredPubHex && Date.now() - registeredAt < 600000) {
+          return;
+        }
+        await engine.registerHuaweiPush(token, keys.pub32, DEBUG, kinds, onlyInUse);
+        registeredAt = Date.now();
+        lastRegisteredToken = token;
+        lastRegisteredPubHex = pubHex;
+      }
+    } catch {
+      // Huawei Push service unavailable on unsigned / emulator images without HMS login
+    }
+  } finally {
+    pushSetupInFlight = false;
+    const retry = retryRegistration;
+    retryRegistration = null;
+    if (retry) retry();
+  }
 }
 
 async function createEntryWantAgent(
@@ -187,8 +600,10 @@ async function createEntryWantAgent(
 }
 
 export async function publishNoticeNotification(
-  bundleName: string,
-  notice: FormattedNoticeContent
+  ctx: common.UIAbilityContext,
+  el2Dir: string,
+  notice: FormattedNoticeContent,
+  rawPayload: string = ''
 ): Promise<void> {
   if (notice.silent) {
     if (notice.threadId.length > 0) {
@@ -196,43 +611,74 @@ export async function publishNoticeNotification(
     }
     return;
   }
+  const bundleName = ctx.abilityInfo.bundleName;
   const tag = notice.threadId.length > 0 ? notice.threadId : `notice-${Date.now()}`;
-  const id = hashTagToNotificationId(tag);
-  const sessionParam = notice.info['session'] ?? '';
-  const machineParam = notice.info['her'] ?? notice.info['machine'] ?? '';
-  const pairingParam = notice.info['pairing'] ?? '';
-  const questionParam = notice.info['question'] ?? '';
-  const itemParam = notice.info['item'] ?? '';
+  const relayEntries = rawPayload.length > 0 ? relayNotices(rawPayload) : [];
+  const relayFirst = relayEntries.length > 0 && !relayEntries[0].retract ? relayEntries[0] : null;
+  const id = relayFirst !== null ? relayFirst.id : notifyIdForThread(tag);
 
-  const baseParams: Record<string, Object> = {};
-  baseParams['hermesh_session'] = sessionParam;
-  baseParams['hermesh_machine'] = machineParam;
-  baseParams['hermesh_pairing'] = pairingParam;
-  const tapAgent = await createEntryWantAgent(bundleName, baseParams, id);
+  const strParams = buildNotificationWantParams(notice);
+  const tapAgent = await createEntryWantAgent(bundleName, toWantAgentParameters(strParams), id);
 
   const buttons: Array<notificationManager.NotificationActionButton> = [];
-  const maxOpts = Math.min(3, notice.options.length);
-  for (let i = 0; i < maxOpts; i++) {
-    const optLabel = notice.options[i];
-    if (optLabel.length === 0) continue;
-    const optParams: Record<string, Object> = {};
-    optParams['hermesh_session'] = sessionParam;
-    optParams['hermesh_machine'] = machineParam;
-    optParams['hermesh_question'] = questionParam;
-    optParams['hermesh_item'] = itemParam;
-    optParams['hermesh_answer'] = optLabel;
-    const optAgent = await createEntryWantAgent(bundleName, optParams, id + i + 1);
-    buttons.push({
-      title: optLabel,
-      wantAgent: optAgent,
-    });
+  if (notice.kind === 'question') {
+    const sessionParam = notice.info['session'] ?? '';
+    const questionParam = notice.info['question'] ?? '';
+    const itemParam = notice.info['item'] ?? '';
+    const addOptionButton = async (optLabel: string, idx: number): Promise<void> => {
+      const optParams: Record<string, Object> = {};
+      optParams['hermesh_kind'] = 'question';
+      optParams['hermesh_session'] = sessionParam;
+      optParams['hermesh_question'] = questionParam;
+      optParams['hermesh_item'] = itemParam;
+      optParams['hermesh_answer'] = optLabel;
+      const optAgent = await createEntryWantAgent(bundleName, optParams, id + idx + 1);
+      buttons.push({
+        title: optLabel,
+        wantAgent: optAgent,
+      });
+    };
+    const addReplyButton = async (idx: number): Promise<void> => {
+      const replyParams: Record<string, Object> = {};
+      replyParams['hermesh_kind'] = 'question';
+      replyParams['hermesh_session'] = sessionParam;
+      replyParams['hermesh_question'] = questionParam;
+      replyParams['hermesh_item'] = itemParam;
+      const replyAgent = await createEntryWantAgent(bundleName, replyParams, id + idx + 10);
+      buttons.push({
+        title: L('Answer…'),
+        wantAgent: replyAgent,
+        userInput: {
+          inputKey: 'hermesh_reply_text',
+        },
+      });
+    };
+
+    // HarmonyOS NotificationRequest supports up to 2 actionButtons on phone.
+    if (notice.quickAnswerable && notice.options.length > 0) {
+      if (notice.options.length === 2) {
+        if (notice.options[0].length > 0) await addOptionButton(notice.options[0], 0);
+        if (notice.options[1].length > 0) await addOptionButton(notice.options[1], 1);
+      } else {
+        if (notice.options[0].length > 0) await addOptionButton(notice.options[0], 0);
+        await addReplyButton(1);
+      }
+    } else {
+      await addReplyButton(0);
+    }
   }
 
+  const avatar = await loadNoticeAvatarPixelMap(ctx.resourceManager, notice.avatarName);
+  const isPassive = notice.interruption === 'Passive' || notice.kind === 'session_started';
   const req: notificationManager.NotificationRequest = {
     id: id,
-    notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
+    notificationSlotType: isPassive
+      ? notificationManager.SlotType.SERVICE_INFORMATION
+      : notificationManager.SlotType.SOCIAL_COMMUNICATION,
+    isAlertOnce: isPassive,
     groupName: tag,
     wantAgent: tapAgent,
+    largeIcon: avatar,
     actionButtons: buttons.length > 0 ? buttons : undefined,
     content: {
       notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
@@ -243,17 +689,33 @@ export async function publishNoticeNotification(
       },
     },
   };
+
+  if (relayFirst !== null) {
+    writeDeliveryRecord(el2Dir, noticeDeliveryRecordFromFormatted(id, relayFirst.thread, relayFirst.seq, notice));
+  } else {
+    writeDeliveryRecord(el2Dir, noticeDeliveryRecordFromFormatted(id, '', 0, notice));
+  }
+  const badgeCount = noteNoticeInBadgeStore(el2Dir, notice);
   try {
     await notificationManager.publish(req);
+    await applyDesktopBadgeCount(badgeCount);
   } catch {
     // Notification permission may be disabled by user
+  } finally {
+    if (avatar !== undefined) {
+      try {
+        await avatar.release();
+      } catch {
+        // Best-effort PixelMap cleanup
+      }
+    }
   }
 }
 
 export async function retractNoticeNotification(tag: string): Promise<void> {
   if (tag.length === 0) return;
   try {
-    await notificationManager.cancel(hashTagToNotificationId(tag));
+    await notificationManager.cancel(notifyIdForThread(tag));
   } catch {
     // Ignore if already dismissed
   }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="104" viewBox="8 16 104 104">
+  <defs>
+    <radialGradient id="fur" gradientUnits="userSpaceOnUse" cx="44" cy="50" r="72">
+      <stop stop-color="#F1F3FF"/>
+      <stop offset=".55" stop-color="#D7DDFF"/>
+      <stop offset="1" stop-color="#B3BCF2"/>
+    </radialGradient>
+  </defs>
+  <path d="M30 53L26 25L50 37Z M90 53L94 25L70 37Z" fill="#CBD3FB" stroke="#CBD3FB" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M60 30C84 30 100 48 103 72C106 96 92 110 60 110C28 110 14 96 17 72C20 48 36 30 60 30Z" fill="url(#fur)"/>
+  <path d="M46 47H74C86 47 92 55 92 65.5C92 80 82 88 60 88C38 88 28 80 28 65.5C28 55 34 47 46 47Z" fill="#FAFBFF"/>
+  <ellipse cx="47.5" cy="64" rx="5.2" ry="5.9" fill="#3C2F3A"/>
+  <ellipse cx="72.5" cy="64" rx="5.2" ry="5.9" fill="#3C2F3A"/>
+</svg>

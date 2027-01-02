@@ -132,16 +132,13 @@ func addrsHaveGlobalUnicastIPv6(addrs []net.Addr) bool {
 	return false
 }
 
-func systemHasGlobalUnicastIPv6() bool {
-	ifaces, err := anet.Interfaces()
-	if err != nil {
-		return false
-	}
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+func ifacesHaveGlobalUnicastIPv6(ifaces []net.Interface, addrsOf func(*net.Interface) ([]net.Addr, error)) bool {
+	for i := range ifaces {
+		iface := ifaces[i]
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || !UsableInterface(iface.Name) {
 			continue
 		}
-		addrs, err := anet.InterfaceAddrsByInterface(&iface)
+		addrs, err := addrsOf(&iface)
 		if err != nil {
 			continue
 		}
@@ -150,6 +147,14 @@ func systemHasGlobalUnicastIPv6() bool {
 		}
 	}
 	return false
+}
+
+func systemHasGlobalUnicastIPv6() bool {
+	ifaces, err := anet.Interfaces()
+	if err != nil {
+		return false
+	}
+	return ifacesHaveGlobalUnicastIPv6(ifaces, anet.InterfaceAddrsByInterface)
 }
 
 // dialRelayTCP prefers IPv4 when the host has no public GUA IPv6 address

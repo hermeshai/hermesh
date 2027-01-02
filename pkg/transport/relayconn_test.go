@@ -490,3 +490,65 @@ func TestDialRelayPrefersIPv4WithoutGUAAndFallsBack(t *testing.T) {
 		_ = c6.Close()
 	}
 }
+
+func TestUsableInterfaceFiltersHarmonyAndIMSVirtualInterfaces(t *testing.T) {
+	rejected := []string{
+		"awdl0", "llw0", "ipsec0", "pdp_ip1", "pdp_ip2", "bridge100", "docker0",
+		"p2p0", "p2p-wlan0-0", "chba0", "hml0", "dummy0",
+		"rmnet_ims0", "r_rmnet_ims1", "v4-rmnet_data0", "clat4",
+	}
+	for _, name := range rejected {
+		if UsableInterface(name) {
+			t.Errorf("UsableInterface(%q) = true, want false", name)
+		}
+	}
+	allowed := []string{
+		"en0", "wlan0", "eth0", "wifi_eth",
+		"pdp_ip0", "rmnet0", "rmnet_data0", "rmnet_data1", "ccmni0",
+		"tun0", "utun5",
+	}
+	for _, name := range allowed {
+		if !UsableInterface(name) {
+			t.Errorf("UsableInterface(%q) = false, want true", name)
+		}
+	}
+}
+
+func TestIfacesHaveGlobalUnicastIPv6IgnoresUnusableInterfaces(t *testing.T) {
+	mustCIDR := func(cidr string) net.Addr {
+		ip, ipNet, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ipNet.IP = ip
+		return ipNet
+	}
+	byName := map[string][]net.Addr{
+		"ipsec0":     {mustCIDR("2408:8509:2550:e79a::1/64")},
+		"pdp_ip1":    {mustCIDR("2408:8509:2530:5060::1/64")},
+		"rmnet_ims0": {mustCIDR("2409:8900:1111:2222::1/64")},
+		"chba0":      {mustCIDR("2409:8900:3333:4444::1/64")},
+		"hml0":       {mustCIDR("2409:8900:5555:6666::1/64")},
+		"p2p0":       {mustCIDR("2409:8900:7777:8888::1/64")},
+		"wlan0":      {mustCIDR("192.168.1.50/24"), mustCIDR("fe80::1/64"), mustCIDR("fd00::1/64")},
+	}
+	addrsOf := func(i *net.Interface) ([]net.Addr, error) { return byName[i.Name], nil }
+	ifaces := []net.Interface{
+		{Name: "ipsec0", Flags: net.FlagUp},
+		{Name: "pdp_ip1", Flags: net.FlagUp},
+		{Name: "rmnet_ims0", Flags: net.FlagUp},
+		{Name: "chba0", Flags: net.FlagUp},
+		{Name: "hml0", Flags: net.FlagUp},
+		{Name: "p2p0", Flags: net.FlagUp},
+		{Name: "wlan0", Flags: net.FlagUp},
+	}
+	if ifacesHaveGlobalUnicastIPv6(ifaces, addrsOf) {
+		t.Fatal("GUA IPv6 only on unusable IMS/softbus interfaces must not count as system GUA IPv6")
+	}
+
+	byName["rmnet_data0"] = []net.Addr{mustCIDR("2408:8409:1b30:33e3::2/64")}
+	ifaces = append(ifaces, net.Interface{Name: "rmnet_data0", Flags: net.FlagUp})
+	if !ifacesHaveGlobalUnicastIPv6(ifaces, addrsOf) {
+		t.Fatal("GUA IPv6 on usable rmnet_data0 must count as system GUA IPv6")
+	}
+}

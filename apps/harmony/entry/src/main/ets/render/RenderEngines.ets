@@ -9,6 +9,7 @@ import { resourceManager } from '@kit.LocalizationKit';
 import { pdfService } from '@kit.PDFKit';
 import { util } from '@kit.ArkTS';
 import * as napi from 'libhermesh_napi.so';
+import { ensureMathFontLoaded } from '../model/Bootstrap';
 
 export interface RenderedMathEntry {
   ok: boolean;
@@ -35,6 +36,7 @@ export function renderMathToPixelMap(
     return cached;
   }
 
+  ensureMathFontLoaded();
   const res = napi.mathRender(latex, fontSizePx, displayMode, argbColor);
   if (!res.ok || !res.rgba || res.width <= 0 || res.height <= 0) {
     const failed: RenderedMathEntry = {
@@ -90,7 +92,14 @@ export function renderMathToPixelMap(
 
 // --- Lightweight Shiki Token Structure + Fast Fallback & ArkWeb Highlighter Bridge ---
 
+export function exceedsHighlightLimit(code: string): boolean {
+  const limit = 200 * 1024;
+  return code.length > limit || new util.TextEncoder().encodeInto(code).length > limit ||
+    code.split('\n').some((line: string) => line.length > 10000);
+}
+
 export interface HighlightToken {
+  style?: number;
   text: string;
   color: string;
 }
@@ -99,9 +108,19 @@ export interface HighlightedCode {
   lines: Array<Array<HighlightToken>>;
 }
 
+// Match Diagram.swift. Only the bundled strict renderer controls styling and resources.
+export function safeDiagram(source: string): boolean {
+  return source.length <= 20000 && !/%%\s*\{|^\s*---|\bclick\s|https?:|data:|javascript:|url\s*\(|\bimg\s*:|\bicon\s*:|@import/im.test(source);
+}
+
 interface DiagramDimensions {
   width?: number;
   height?: number;
+}
+
+interface DiagramEntry {
+  preview: image.PixelMap;
+  pdf: Uint8Array;
 }
 
 const shikiCache: Map<string, HighlightedCode> = new Map<string, HighlightedCode>();
@@ -178,7 +197,7 @@ export class RenderBridgeManager {
   private resMgr: resourceManager.ResourceManager | null = null;
   private tempDir: string = '';
   private grammarProxy: GrammarsBridge | null = null;
-  private readonly diagramCache: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
+  private readonly diagramCache: Map<string, DiagramEntry> = new Map<string, DiagramEntry>();
 
   configure(resMgr: resourceManager.ResourceManager, tempDir: string): void {
     this.resMgr = resMgr;
@@ -266,7 +285,7 @@ export class RenderBridgeManager {
               const lightCol = String(tuple[1] ?? '');
               const darkCol = String(tuple[2] ?? '');
               const col = isDark ? (darkCol.length > 0 ? darkCol : defColor) : (lightCol.length > 0 ? lightCol : defColor);
-              toks.push({ text: txt, color: col });
+              toks.push({ text: txt, color: col, style: Number(tuple[3] ?? 0) });
             }
             outLines.push(toks);
           }
@@ -286,20 +305,83 @@ export class RenderBridgeManager {
     }
   }
 
-  getCachedDiagram(source: string, isDark: boolean): image.PixelMap | null {
-    const key = `${isDark ? 'D' : 'L'}:${source}`;
-    return this.diagramCache.get(key) ?? null;
+  trimMemory(): void {
+    shikiCache.clear();
+    this.diagramCache.forEach((entry: DiagramEntry) => {
+      entry.preview.release().catch(() => {});
+    });
+    this.diagramCache.clear();
   }
 
-  async renderMermaidPdfToPixelMap(
+  getCachedDiagram(source: string, isDark: boolean): image.PixelMap | null {
+    const key = `${isDark ? 'D' : 'L'}:${source}`;
+    return this.diagramCache.get(key)?.preview ?? null;
+  }
+
+  diagramPdf(source: string, isDark: boolean): Uint8Array | undefined {
+    return this.diagramCache.get(`${isDark ? 'D' : 'L'}:${source}`)?.pdf;
+  }
+
+  private diagramQueue: Promise<void> = Promise.resolve();
+  private diagramSequence: number = 0;
+
+  renderMermaidPdfToPixelMap(source: string, isDark: boolean, onReady: (pm: image.PixelMap | null) => void): void {
+    if (!safeDiagram(source)) {
+      onReady(null);
+      return;
+    }
+    this.diagramQueue = this.diagramQueue.then(async () => {
+      const slot = `__diagram${++this.diagramSequence}`;
+      try {
+        await this.drawDiagram(source, isDark, slot);
+      } finally {
+        onReady(this.getCachedDiagram(source, isDark));
+      }
+    }).catch(() => {});
+  }
+
+  diagramRaster(bytes: Uint8Array, highResolution: boolean): image.PixelMap | null {
+    const tmpPdf = `${this.tempDir}/diagram-${Date.now()}.pdf`;
+    const doc = new pdfService.PdfDocument();
+    try {
+      const f = fileIo.openSync(tmpPdf, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+      try {
+        fileIo.writeSync(f.fd, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      } finally {
+        fileIo.closeSync(f);
+      }
+      if (doc.loadDocument(tmpPdf, '') !== pdfService.ParseResult.PARSE_SUCCESS || !doc.getPageCount()) return null;
+      const page = doc.getPage(0);
+      if (!highResolution) return page.getPagePixelMap();
+      const matrix = new pdfService.PdfMatrix();
+      matrix.x = 0;
+      matrix.y = 0;
+      matrix.rotate = 0;
+      matrix.width = page.getWidth();
+      matrix.height = page.getHeight();
+      const scale = Math.min(6, 4096 / Math.max(matrix.width, matrix.height),
+        Math.sqrt(8000000 / (matrix.width * matrix.height)));
+      return page.getAreaPixelMap(matrix, Math.round(matrix.width * scale), Math.round(matrix.height * scale), false, false);
+    } catch {
+      return null;
+    } finally {
+      doc.releaseDocument();
+      try {
+        fileIo.unlinkSync(tmpPdf);
+      } catch {
+        // The write may have failed before creating the file.
+      }
+    }
+  }
+
+  private async drawDiagram(
     source: string,
     isDark: boolean,
-    onReady: (pm: image.PixelMap) => void
+    slot: string
   ): Promise<void> {
     const key = `${isDark ? 'D' : 'L'}:${source}`;
     const cached = this.diagramCache.get(key);
     if (cached !== undefined) {
-      onReady(cached);
       return;
     }
     if (this.tempDir.length === 0) {
@@ -313,11 +395,22 @@ export class RenderBridgeManager {
     }
     try {
       await this.mermaidController.runJavaScript(
-        `window.__r = null; draw(${JSON.stringify(source)}, ${isDark ? 'true' : 'false'}).then(r => window.__r = JSON.stringify(r)).catch(e => window.__r = JSON.stringify({error: String(e)})); 1`
+        // A timed-out draw can still mutate the page. Chain inside ArkWeb as well,
+        // and skip requests whose slot was already released by the native poller.
+        `window.${slot} = null;
+         window.diagramJobs = (window.diagramJobs || Promise.resolve()).then(async () => {
+           if (window.${slot} !== null) return;
+           try {
+             const result = await draw(${JSON.stringify(source)}, ${isDark ? 'true' : 'false'});
+             if (window.${slot} === null) window.${slot} = JSON.stringify(result);
+           } catch {
+             if (window.${slot} === null) window.${slot} = '{}';
+           }
+         }); 1`
       );
       let rawAns = 'null';
       for (let poll = 0; poll < 80; poll++) {
-        const v = await this.mermaidController.runJavaScript('window.__r');
+        const v = await this.mermaidController.runJavaScript(`window.${slot}`);
         if (v !== 'null' && v !== '' && v !== 'undefined') {
           rawAns = v;
           break;
@@ -332,15 +425,10 @@ export class RenderBridgeManager {
       } catch {
         unquoted = rawAns;
       }
-      let wCss = 480;
-      let hCss = 260;
-      try {
-        const dim = JSON.parse(unquoted) as DiagramDimensions;
-        if (dim.width && dim.width > 0) wCss = dim.width;
-        if (dim.height && dim.height > 0) hCss = dim.height;
-      } catch {
-        // Default dimensions
-      }
+      const dim = JSON.parse(unquoted) as DiagramDimensions;
+      const wCss = dim.width ?? 0;
+      const hCss = dim.height ?? 0;
+      if (!(wCss > 0 && hCss > 0 && wCss * hCss <= 16000000 && Math.max(wCss, hCss) <= 16384)) return;
       const pdfConfig: webview.PdfConfiguration = {
         width: Math.max(2.0, wCss / 96.0 + 0.2),
         height: Math.max(1.5, hCss / 96.0 + 0.2),
@@ -353,39 +441,30 @@ export class RenderBridgeManager {
       };
       const pdfData = await this.mermaidController.createPdf(pdfConfig);
       const pdfBytes = pdfData.pdfArrayBuffer();
-      const tmpPdf = `${this.tempDir}/diagram-${Date.now()}.pdf`;
-      const f = fileIo.openSync(tmpPdf, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
-      try {
-        fileIo.writeSync(f.fd, pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength));
-      } finally {
-        fileIo.closeSync(f);
-      }
-
-      const doc = new pdfService.PdfDocument();
-      const loadRes = doc.loadDocument(tmpPdf, '');
-      try {
-        if (loadRes === pdfService.ParseResult.PARSE_SUCCESS && doc.getPageCount() > 0) {
-          const page = doc.getPage(0);
-          const pm = page.getPagePixelMap();
-          if (pm) {
-            if (this.diagramCache.size >= 48) {
-              const first = this.diagramCache.keys().next().value as string | undefined;
-              if (first !== undefined) this.diagramCache.delete(first);
-            }
-            this.diagramCache.set(key, pm);
-            onReady(pm);
-          }
+      const pm = this.diagramRaster(pdfBytes, false);
+      if (pm) {
+        if (this.diagramCache.size >= 48) {
+          const first = this.diagramCache.keys().next().value as string | undefined;
+          if (first !== undefined) this.diagramCache.delete(first);
         }
-      } finally {
-        doc.releaseDocument();
-        try {
-          fileIo.unlinkSync(tmpPdf);
-        } catch {
-          // Ignore temp cleanup error
-        }
+        this.diagramCache.set(key, { preview: pm, pdf: pdfBytes });
       }
     } catch {
-      // Diagram card shows clean Mermaid source view when headless ArkWeb PDF is unavailable
+      // A cache miss signals failure to the card.
+    } finally {
+      await this.mermaidController.runJavaScript(`delete window.${slot}`).catch(() => {});
     }
   }
+}
+
+
+/** Releases cached math/diagram PixelMaps and highlight strings under OS memory pressure. */
+export function trimRenderMemory(): void {
+  mathCache.forEach((entry: RenderedMathEntry) => {
+    if (entry.pixelMap !== null) {
+      entry.pixelMap.release().catch(() => {});
+    }
+  });
+  mathCache.clear();
+  RenderBridgeManager.instance.trimMemory();
 }

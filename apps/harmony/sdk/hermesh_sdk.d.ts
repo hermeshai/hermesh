@@ -23,6 +23,16 @@ export interface StreamHandle {
   close(): void;
 }
 
+export interface WorkspaceShellOutput {
+  chunk: string;
+  done: boolean;
+  exitCode: number;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+  errorMessage: string;
+}
+
 // --- Core World & Status Nominal DTOs ---
 
 export interface StatusDto {
@@ -49,6 +59,7 @@ export interface StatusDto {
   relayPhase: string;
   relayRttMs: number;
   relayLastError: string;
+  relayRetryCount: number;
 }
 
 export interface AgentLimitWindowDto {
@@ -61,6 +72,7 @@ export interface AgentProviderDto {
   name: string;
   title: string;
   available: boolean;
+  disabled: boolean;
   loggedIn: boolean;
   version: string;
   models: string[];
@@ -70,15 +82,23 @@ export interface AgentProviderDto {
 }
 
 export interface MachineDto {
+  methods: string[];
+  herMethods: string[];
+  canAskHer: boolean;
+  namesInAnyScript: boolean;
   machineId: string;
   name: string;
+  visualKind: string;
   platform: string;
   online: boolean;
+  syncing: boolean;
   paused: boolean;
   version: string;
   diskFreeGb: string;
   herEnabled: boolean;
   herRunning: boolean;
+  herLacksGrant: boolean;
+  herUnread: number;
   screenAvailable: boolean;
   screenCanControl: boolean;
   agents: AgentProviderDto[];
@@ -96,12 +116,15 @@ export interface MachineDto {
   screenOff: boolean;
   screenError: string;
   screenViewer: string;
+  screenWay: string;
   proxyMode: string;
   proxyUrl: string;
   detectedSystemProxy: string;
 }
 
 export interface ProjectDto {
+  isRepo: boolean;
+  offByDefaultIds: string[];
   machineId: string;
   projectId: string;
   path: string;
@@ -112,7 +135,10 @@ export interface ProjectDto {
   isGroup: boolean;
   memberIds: string[];
   useWorktree: boolean;
+  unlisted: boolean;
 }
+
+export declare function listedProjects<T extends { unlisted?: boolean }>(projects: T[]): T[];
 
 export interface ClientGrantDto {
   clientId: string;
@@ -129,7 +155,22 @@ export interface ClientGrantDto {
   fingerprint: string;
   lastSeenSec: number;
   daysLeft: number;
+  hasSpec: boolean;
+  machineIds: string[];
+  projectIds: string[];
 }
+
+export interface GrantReachDto {
+  clientId: string;
+  label: string;
+  all: boolean;
+}
+
+export declare function grantsReaching(
+  clients: ClientGrantDto[],
+  machineId: string,
+  projectId: string
+): GrantReachDto[];
 
 export interface DeviceDto {
   keyId: string;
@@ -138,6 +179,11 @@ export interface DeviceDto {
   thisDevice: boolean;
   machineId: string;
   machineOnline: boolean;
+}
+
+export interface PairingApprovalResult {
+  matchCode: string;
+  machineId: string;
 }
 
 export interface PairingDto {
@@ -196,14 +242,27 @@ export interface SessionCardDto {
   pendingSummary: string;
   pinned: boolean;
   isHer: boolean;
+  isChannelPlace: boolean;
+  herPlaceKind: string;
+  herPlaceName: string;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   createdBy: string;
+  createdAs: string;
   currentTool: string;
   turnStartedAtSec: number;
   unread: boolean;
   pendingProposals: number;
 }
 
+export interface ActivityDto {
+  on: boolean;
+  inUseElsewhere: boolean;
+  alerts: boolean;
+}
+
 export interface WorldSnapshotDto {
+  cached?: boolean;
   status: StatusDto;
   machines: MachineDto[];
   projects: ProjectDto[];
@@ -219,19 +278,26 @@ export interface WorldSnapshotDto {
   accountEmail: string;
   publishedAvailable: boolean;
   unreadSessionIds: string[];
+  activity: ActivityDto | null;
 }
 
 export interface TodoStepView {
-  content: string;
+  text: string;
   status: string;
 }
 
+export interface IndexedTodoStep extends TodoStepView {
+  index: number;
+  rail?: string;
+}
+
 export interface TodoSpineWindow {
-  visible: TodoStepView[];
-  completedCount: number;
-  totalCount: number;
-  hiddenBeforeCount: number;
-  hiddenAfterCount: number;
+  total: number;
+  stepNumber: number;
+  hasFailed: boolean;
+  all: IndexedTodoStep[];
+  active: IndexedTodoStep[];
+  subFocus?: string;
 }
 
 export interface TranscriptRowDto {
@@ -402,6 +468,7 @@ export interface SigningBatchDto {
   reissue: boolean;
   deleteOnly?: boolean;
   createRootOnly?: boolean;
+  expected?: boolean;
   cards: SigningCard[];
   refusalError: string;
 }
@@ -456,6 +523,7 @@ export interface MdInlineStyle {
   strike: boolean;
   code: boolean;
   mark: boolean;
+  flash?: boolean;
   link: string | null;
   file: FileRefMark | null;
   math: MathSpan | null;
@@ -532,6 +600,7 @@ export interface NoticeCryptoProvider {
 }
 
 export interface FormattedNoticeContent {
+  kind: string;
   title: string;
   subtitle: string;
   body: string;
@@ -541,6 +610,21 @@ export interface FormattedNoticeContent {
   silent: boolean;
   info: Record<string, string>;
   options: string[];
+  quickAnswerable: boolean;
+  questionPlaceholder: string;
+  avatarName: string;
+}
+
+export interface NoticeDeliveryRecord {
+  id: number;
+  thread: string;
+  seq: number;
+  kind: string;
+  sessionId: string;
+  machineId: string;
+  botId: string;
+  pairingCode: string;
+  tag: string;
 }
 
 export interface KeyMods {
@@ -607,6 +691,9 @@ export interface ReminderOptionsDto {
   guideState: string;
   notificationsAllowed: boolean;
   hideSecondDevice: boolean;
+  onlyInUseTold?: boolean;
+  onlyInUseEnabled?: boolean;
+  deviceLabel?: string;
   putOff: PutOffReminderDto[];
   nowMs?: number;
 }
@@ -686,6 +773,9 @@ export interface LinkMapNodeDto {
   selected: boolean;
   lit: boolean;
   activeLit: boolean;
+  displayOpacity: number;
+  baseLinkOpacity: number;
+  activeSegmentOpacity: number;
   hubCurve: LinkMapBezierDto;
   activeCount: number;
   activeStrokeWidth: number;
@@ -699,6 +789,7 @@ export interface LinkMapEdgeDto {
   strokeWidth: number;
   atWork: boolean;
   lit: boolean;
+  cometVisible: boolean;
   toHub: LinkMapBezierDto;
   fromHub: LinkMapBezierDto;
 }
@@ -789,6 +880,8 @@ export interface UsageMeasureDto {
   nowBucketIndex: number;
   buckets: UsageBucketDto[];
   parts: UsagePartDto[];
+  allParts: UsagePartDto[];
+  foldedCount: number;
   facts: UsageFactDto[];
 }
 
@@ -887,12 +980,16 @@ export interface EraseStatusDto {
 // --- Sessions Hub, Composer, Rich SessionDetail & Import DTOs ---
 
 export interface SessionListOptionsDto {
+  sectionLimits?: Record<string, number>;
+  sectionOrder?: Record<string, string[]>;
   grouping: string;
   sort: string;
   sortMode?: string;
   newestFirst?: boolean;
   nest: boolean;
   showArchived: boolean;
+  machineFilter?: string;
+  projectMachines?: Record<string, string>;
 }
 
 export interface SessionSearchFilterDto {
@@ -903,7 +1000,30 @@ export interface SessionSearchFilterDto {
   includeArchived?: boolean;
 }
 
+export interface SessionPullRequestDto {
+  number: number;
+  state: string;
+  url: string;
+}
+
+export interface SessionGitMemberDto {
+  projectId: string;
+  branch: string;
+  targetRef: string;
+  state: string;
+  dirtyFiles: number;
+  commitsAhead: number;
+  headCommit: string;
+  headSubject: string;
+  repoUrl: string;
+  pullRequests: SessionPullRequestDto[];
+}
+
 export interface SessionTreeRowDto {
+  sharedPeople: number;
+  published: boolean;
+  cloud: boolean;
+  pullRequests: SessionPullRequestDto[];
   sessionId: string;
   machineId: string;
   machineName: string;
@@ -918,6 +1038,10 @@ export interface SessionTreeRowDto {
   status: string;
   isHer: boolean;
   isChannelPlace: boolean;
+  channelKind: string;
+  titleGenerating: boolean;
+  providerSessionRef: string;
+  offlineQueued: boolean;
   unread: boolean;
   pinned: boolean;
   needsAttention: boolean;
@@ -926,6 +1050,13 @@ export interface SessionTreeRowDto {
   isArchivable: boolean;
   pendingProposals: number;
   gitMarkKind: string;
+  gitMark: string;
+  gitState: string;
+  gitRepoUrl: string;
+  workspaceMode: string;
+  archivedUncommittedFiles: number;
+  worktreeKept: boolean;
+  archiveCleanupPending: boolean;
   gitPrNumber: number;
   gitPrState: string;
   gitPrUrl: string;
@@ -936,11 +1067,21 @@ export interface SessionTreeRowDto {
   indentLevel: number;
   childCount: number;
   hiddenChildCount: number;
+  moreChildrenAfter?: number;
   parentSessionId: string;
   collapsedMark: string;
+  canShare: boolean;
+  canPublish: boolean;
+  headCommit: string;
+  headSubject: string;
+  gitTargetRef: string;
+  gitCommitsAhead: number;
+  gitMemberCount: number;
+  gitMembers: SessionGitMemberDto[];
 }
 
 export interface SessionSectionDto {
+  id: string;
   key: string;
   title: string;
   grouping: string;
@@ -962,6 +1103,7 @@ export interface ArchiveCheckResultDto {
   sessionIds: string[];
   childCount: number;
   uncommittedFiles: number;
+  uncommittedTaskCount: number;
   localFiles: string[];
   hasWarning: boolean;
   timedOut: boolean;
@@ -1048,6 +1190,111 @@ export interface ComposerBranchDto {
   memberProjectIds: string[];
 }
 
+export interface SessionBranchesDto {
+  current: string;
+  defaultBranch: string;
+  all: string[];
+  inWorktrees: string[];
+  dirty: boolean;
+}
+
+export interface GroupBranchDto {
+  name: string;
+  memberProjectIds: string[];
+}
+
+export interface BranchListItemDto {
+  name: string;
+  isCurrent: boolean;
+  isDefault: boolean;
+  inWorktree: boolean;
+}
+
+export interface ResolvedWorkspaceDto {
+  mode: string;
+  baseRef: string;
+  branch: string;
+  fromRemote: boolean;
+}
+
+export interface CombinedQueuePayloadDto {
+  text: string;
+  attachments: AttachmentRefDto[];
+}
+
+export interface ResolveNewSessionWorkspaceParamsDto {
+  worktree: boolean;
+  base: string;
+  pendingCheckoutBranch: string;
+  fromRemote: boolean;
+  branches: SessionBranchesDto | null;
+  switchLocked: boolean;
+  isGroup?: boolean;
+  fallbackDefaultBranch?: string;
+}
+
+export declare function formatSingleProjectBranches(
+  branches: SessionBranchesDto,
+  query?: string
+): BranchListItemDto[];
+
+export declare function resolveNewSessionWorkspace(
+  params: ResolveNewSessionWorkspaceParamsDto
+): ResolvedWorkspaceDto;
+
+export interface SidePanelTabDto {
+  id: string;
+  kind: string;
+  path: string;
+  turnId: string;
+  line: number;
+  endLine: number;
+  turnOrdinal: number;
+  attachment?: AttachmentRefDto;
+  title: string;
+  pageTitle: string;
+}
+
+export interface BuildSidePanelTabParamsDto {
+  kind: string;
+  path?: string;
+  turnId?: string;
+  line?: number;
+  endLine?: number;
+  turnOrdinal?: number;
+  attachment?: AttachmentRefDto;
+  title?: string;
+  pageTitle?: string;
+}
+
+export interface SidePanelTabsStateDto {
+  tabs: SidePanelTabDto[];
+  activeTabId: string;
+}
+
+export interface SidePanelCloseStateDto {
+  tabs: SidePanelTabDto[];
+  activeTabId: string;
+  panelOpen: boolean;
+}
+
+export declare function buildSidePanelTab(params: BuildSidePanelTabParamsDto): SidePanelTabDto;
+
+export declare function openSidePanelTab(
+  tabs: SidePanelTabDto[],
+  nextTab: SidePanelTabDto
+): SidePanelTabsStateDto;
+
+export declare function closeSidePanelTab(
+  tabs: SidePanelTabDto[],
+  activeTabId: string,
+  closingId: string
+): SidePanelCloseStateDto;
+
+export declare function combineQueuedRunsPayload(
+  runs: QueuedRunDto[]
+): CombinedQueuePayloadDto;
+
 export interface ComposerProjectGroupSummaryDto {
   projectId: string;
   description: string;
@@ -1086,12 +1333,17 @@ export interface ComposerCatalogDto {
   defaultBranch: string;
   busyInPlaceSessionId: string;
   busyInPlaceSessionTitle: string;
+  agentsKnown: boolean;
+  noReadyAgents: boolean;
   readyAgents: string[];
   signedOutAgents: string[];
   providers: ComposerProviderDto[];
 }
 
+export declare function sideAnswerQuote(itemId: string, text: string, partial: boolean): MessageQuoteDto;
+
 export interface MessageQuoteDto {
+  side?: boolean;
   itemId: string;
   own: boolean;
   text: string;
@@ -1119,6 +1371,7 @@ export interface StartRichSessionParamsDto {
   useWorktree?: boolean;
   baseRef?: string;
   branch?: string;
+  fromRemote?: boolean;
   memberProjectIds?: string[];
   title?: string;
   prompt: string;
@@ -1185,6 +1438,7 @@ export interface RichTranscriptStepDto {
   isMine: boolean;
   person: string;
   approved: boolean;
+  steered: boolean;
   wakeReason: string;
   text: string;
   streaming: boolean;
@@ -1281,6 +1535,8 @@ export interface BackgroundTaskDto {
 }
 
 export interface QueuedRunDto {
+  authorId: string;
+  attachments: AttachmentRefDto[];
   runId: string;
   ordinal: number;
   queueOrder: number;
@@ -1288,7 +1544,10 @@ export interface QueuedRunDto {
   sender: string;
   attachmentsCount: number;
   quotesCount: number;
+  providerId: string;
   model: string;
+  runtimeMode: string;
+  interactionMode: string;
   createdAtSec: number;
 }
 
@@ -1360,9 +1619,16 @@ export interface MessageProposalDto {
   acknowledged: boolean;
   requestId: string;
   approvePlan: boolean;
+  attachments: AttachmentRefDto[];
+  quotes: MessageQuoteDto[];
   attachmentsCount: number;
   quotesCount: number;
+  intent: string;
+  interactionMode: string;
+  modelInstanceId: string;
+  model: string;
   createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface RichCheckpointDto {
@@ -1455,6 +1721,7 @@ export interface SessionPublishInfoDto {
   url: string;
   publishId: string;
   mode: string;
+  capturedAtSec: number;
   newerTurns: number | null;
   asks: PublishedViewerDto[];
   viewers: PublishedViewerDto[];
@@ -1474,6 +1741,23 @@ export interface MigrationTargetOptionDto {
   isWaitingInput: boolean;
 }
 
+export interface MigrationPreflightDto {
+  level: string;
+  reason: string;
+  targetProjectId: string;
+}
+
+export interface ContinueOnMenuStateDto {
+  kind: string;
+  reason: string;
+  targetMachineIds: string[];
+}
+
+export declare function archiveToastText(title: string, archived: boolean, childCount: number, keeps: boolean): string;
+export declare function archiveKeptToastText(title: string, childCount: number): string;
+export declare function migrationBlockedMessage(reason: string, targetName: string): string;
+export declare function migrationShortReason(reason: string): string;
+
 export interface ResolvedFileMetaDto {
   exists?: boolean;
   title?: string;
@@ -1488,12 +1772,14 @@ export interface RichSessionFailureBannerDto {
   message: string;
 }
 
+export declare function preserveHistory(current: RichSessionDetailDto, live: RichSessionDetailDto): RichSessionDetailDto;
 export interface RichSessionDetailDto {
   session: SessionTreeRowDto | null;
   hasEarlierItems: boolean;
   earliestItemSeq: string;
   workState: string;
   waitKind: string;
+  quietSinceSec: number;
   focusText: string;
   reasoningText: string;
   todos: TodoStepView[];
@@ -1504,6 +1790,7 @@ export interface RichSessionDetailDto {
   transientRetry: TransientRetryDto | null;
   backgroundTasks: BackgroundTaskDto[];
   activeBackgroundCount: number;
+  resolvedFiles: string[];
   queuedRuns: QueuedRunDto[];
   queuePaused: boolean;
   pendingRequests: RichPendingRequestDto[];
@@ -1741,7 +2028,58 @@ export interface MachineProblemDto {
   short: string;
 }
 
+export interface ProviderMaintenanceDto {
+  provider: string;
+  packageName: string;
+  targetVersion: string;
+  managedVersion: string;
+  native: boolean;
+  account: string;
+  autoUpdate: boolean;
+}
+
+export interface ProviderOperationDto {
+  requestId: string;
+  provider: string;
+  action: string;
+  expectedVersion: string;
+  targetVersion: string;
+  phase: string;
+  detail: string;
+  updatedUnixMs: number;
+}
+
+export interface ProviderModelOptionDto {
+  id: string;
+  name: string;
+  efforts: string[];
+}
+
+export interface ProviderDefaultsShape {
+  title: string;
+  loggedIn: boolean;
+  modelsState: string;
+  defaultModel: string;
+  ownModel: string;
+  defaultEffort: string;
+  ownEffort: string;
+  defaultSpeed: string;
+  ownSpeed: string;
+  models: ProviderModelOptionDto[];
+}
+
+export type ProviderModelsStateView = string;
+
+export declare function providerModelTitle(modelId: string, models: ProviderModelOptionDto[]): string;
+export declare function providerEffortsForModel(models: ProviderModelOptionDto[], modelId: string): string[] | null;
+export declare function providerEffortChoices(p: ProviderDefaultsShape): string[];
+export declare function providerHasEffortPicker(p: ProviderDefaultsShape): boolean;
+export declare function providerEffortAfterModelChange(p: ProviderDefaultsShape, nextModel: string): string;
+export declare function providerModelsStateView(p: ProviderDefaultsShape): ProviderModelsStateView;
+
 export interface MachineProviderDetailDto {
+  packageName: string;
+  activeRequestId: string;
   name: string;
   title: string;
   available: boolean;
@@ -1753,10 +2091,13 @@ export interface MachineProviderDetailDto {
   detail: string;
   problemKind: string;
   defaultModel: string;
+  ownModel: string;
   defaultEffort: string;
+  ownEffort: string;
   defaultSpeed: string;
-  models: string[];
-  efforts: string[];
+  ownSpeed: string;
+  models: ProviderModelOptionDto[];
+  modelsState: string;
   managedVersion: string;
   targetVersion: string;
   nativeInstaller: boolean;
@@ -1768,6 +2109,8 @@ export interface MachineProviderDetailDto {
 }
 
 export interface MachineDetailDto {
+  providerMaintenance: ProviderMaintenanceDto[];
+  providerOperations: ProviderOperationDto[];
   machine: MachineDto;
   deviceKeyId: string;
   deviceKind: string;
@@ -1924,10 +2267,12 @@ export interface WakeSaveResultDto {
 export interface HerMachineOptionDto {
   machineId: string;
   machineName: string;
+  platform: string;
   online: boolean;
   herEnabled: boolean;
   herRunning: boolean;
   modelReady: boolean;
+  herData: boolean;
   unreadCount: number;
   canEnable: boolean;
   unavailableReason: string;
@@ -1951,6 +2296,19 @@ export interface HerReplyQuoteDto {
   note: string;
   mark: boolean;
 }
+
+export interface HerReturnedInputDto {
+  seq: number;
+  texts: string[];
+  quotes: HerReplyQuoteDto[];
+}
+
+export declare function browserSiteKey(origin: string): string;
+export declare function browserAllSitesEdits(level: string): HerBrowserConfigEditDto[];
+export declare function browserSiteEdits(origin: string, level: string | null): HerBrowserConfigEditDto[];
+export declare function browserExtensionEdits(on: boolean, legacyBackend: boolean): HerBrowserConfigEditDto[];
+
+export declare function extractHerReturnedInput(event: Object): HerReturnedInputDto | null;
 
 export interface HerAttachmentFileDto {
   path: string;
@@ -2002,14 +2360,38 @@ export interface HerSecureCardDto {
   fields: HerSecureCardFieldDto[];
 }
 
+export interface HerFileCacheHost {
+  fileExists(path: string): boolean;
+  makeDirectory(path: string): void;
+  copyFile(source: string, destination: string): boolean;
+}
+
+export interface HerChannelMessageDto {
+  place: string;
+  from: string;
+  number: string;
+  text: string;
+  background: string;
+}
+
 export interface HerDelegatedSessionCardDto {
   sessionId: string;
   title: string;
   agent: string;
   agentTitle: string;
   machine: string;
+  machineId: string;
   status: string;
   timeText: string;
+  currentTool: string;
+  turnStartedAtSec: number;
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+  questionText: string;
+  questionId: string;
+  questionItemId: string;
+  quickOptions: string[];
 }
 
 export interface HerTeamWorkCardDto {
@@ -2021,8 +2403,14 @@ export interface HerTeamWorkCardDto {
   tokens: number;
   tokensLabel: string;
   buckets: number[];
-  topAgents: string[];
-  topSenders: string[];
+  topAgents: HerWorkGroupDto[];
+  topSenders: HerWorkGroupDto[];
+}
+
+export interface HerWorkGroupDto {
+  id: string;
+  title: string;
+  sessions: number;
 }
 
 export interface HerRoutineEventDto {
@@ -2055,6 +2443,7 @@ export interface HerConversationRowDto {
   questionOptions: string[];
   questionOpen: boolean;
   secureCard: HerSecureCardDto | null;
+  channel: HerChannelMessageDto | null;
   delegatedSession: HerDelegatedSessionCardDto | null;
   workSummaryCard: HerTeamWorkCardDto | null;
   routineEvent: HerRoutineEventDto | null;
@@ -2069,6 +2458,7 @@ export interface HerApprovalDiffLineDto {
 }
 
 export interface HerApprovalCardDto {
+  waiting: number;
   callId: string;
   agentId: string;
   agentName: string;
@@ -2103,23 +2493,36 @@ export interface HerDelegatedTaskRowDto {
   agentTitle: string;
   status: string;
   timeText: string;
+  turnStartedAtSec: number;
+  createdAtSec: number;
+  updatedAtSec: number;
 }
 
 export interface HerMainStateDto {
+  missingMethods?: string[];
+  settingsChangedRev?: number;
+  connectorsChangedRev?: number;
   machineId: string;
   machineName: string;
+  conversationId: string;
+  awaitingConversation: boolean;
   availableMachines: HerMachineOptionDto[];
   hasHerMachine: boolean;
   statusPhase: string;
   statusDetail: string;
+  convUp: boolean;
+  reconnecting: boolean;
+  convError: string;
   botId: string;
   botName: string;
+  botSessionId: string;
   muted: boolean;
   capsuleText: string;
   capsuleKind: string;
   capsuleTasks: HerDelegatedTaskRowDto[];
   busyText: string;
   busyAgentIds: string[];
+  busyAgentNames: string[];
   rows: HerConversationRowDto[];
   pendingApproval: HerApprovalCardDto | null;
   onboardingNeeded: boolean;
@@ -2129,6 +2532,8 @@ export interface HerMainStateDto {
   currentThinking: string;
   permissionMode: string;
   newDeliveriesCount: number;
+  deliveriesLatest: number;
+  botReadingLatest: number;
   routinesDot: string;
   liveBrowserFrame: HerLiveBrowserFrameDto | null;
 }
@@ -2152,6 +2557,8 @@ export interface HerProgressPostDto {
   originKind: string;
   originLabel: string;
   originSaid: string;
+  routineId: string;
+  runId: string;
   canOpen: boolean;
 }
 
@@ -2196,6 +2603,7 @@ export interface HerRoutineItemDto {
   subtitleKind: string;
   subtitle: string;
   hasUnseenFailure: boolean;
+  runningSinceMs: number;
 }
 
 export interface HerRoutineGroupDto {
@@ -2225,12 +2633,14 @@ export interface HerRoutineDetailDto {
   state: string;
   enabled: boolean;
   running: boolean;
+  runningSinceMs: number;
   when: string;
   prompt: string;
   upcomingRunsText: string;
   runs: HerRoutineRunRowDto[];
   hasMoreRuns: boolean;
   lastRunId: string;
+  gone: boolean;
 }
 
 export interface HerRoutineRunDetailDto {
@@ -2253,6 +2663,7 @@ export interface HerRoutineRunDetailDto {
   errorHintText: string;
   deliveredInChat: boolean;
   steps: HerStepRowDto[];
+  gone: boolean;
 }
 
 export interface HerDeliveryVersionDto {
@@ -2502,6 +2913,7 @@ export interface HerConnectorDetailDto {
 
 export interface HerConnectorProbeSaveResultDto {
   saved: boolean;
+  cancelled: boolean;
   suggestedName: string;
   connectWay: string;
   tokenReason: string;
@@ -2794,26 +3206,41 @@ export interface WorkbookTileDto {
 }
 
 export declare class HerController {
+  composerPermission(machineId: string): string;
+  setComposerPermission(machineId: string, permissionMode: string): Promise<void>;
+  readingPlace(bot: string, path: string, sha: string): Promise<number>;
+  leavePlace(bot: string, path: string, sha: string, at: number): Promise<void>;
   subscribe(listener: (state: HerMainStateDto) => void): () => void;
   selectMachine(machineId: string): void;
-  setConversation(conversation?: string): void;
+  setConversation(conversation?: string, awaitingRef?: boolean, sessionId?: string): void;
+  openConversation(machineId: string, conversationId: string, awaitingRef?: boolean, sessionId?: string): void;
   enableHerOnMachine(machineId: string): Promise<void>;
   disableHerOnMachine(machineId: string, erase?: boolean): Promise<void>;
   pause(): void;
+  setConversationVisible(visible: boolean): void;
+  setBackgrounded(value: boolean): void;
   resume(): void;
+  wakeRetries(): void;
   reconnectNow(): void;
   stop(): void;
   getState(): HerMainStateDto;
   sendMessage(text: string, options?: HerSendMessageOptionsDto): Promise<boolean>;
+  retrySending(id: string): Promise<boolean>;
+  editSending(id: string): HerEditMessageDto | null;
+  loadReadingPlaces(bot: string): Promise<Record<string, number>>;
   discardWaiting(id: string): Promise<void>;
   loadEarlierHistory(agentId?: string): Promise<void>;
   answerQuickQuestion(label: string): Promise<boolean>;
-  decideApproval(scope: string): Promise<boolean>;
+  answerDelegatedQuestion(sessionId: string, requestId: string, itemId: string, optionLabel: string): Promise<boolean>;
+  decideApproval(scope: string, callId: string): Promise<boolean>;
   answerSecureCard(cardId: string, decision: string, fieldValues?: Record<string, string>): Promise<void>;
   setOnboardingApiKey(provider: string, apiKey: string): Promise<HerApiKeyVerifiedDto>;
   startProviderOAuth(kind: string, consoleFetcher?: HerConsoleLoopbackFetcher): Promise<HerOAuthResultDto>;
+  signInConnector(name: string, consoleFetcher?: HerConsoleLoopbackFetcher): Promise<HerOAuthResultDto>;
+  cancelProviderOAuth(kind: string): void;
   clearConversation(): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
+  hasConversationSnapshot(): boolean;
   getProgressPosts(): HerProgressPostDto[];
   getProgressAgentDetail(agentId: string): HerProgressAgentDetailDto | null;
   stopSubAgent(agentId: string): Promise<boolean>;
@@ -2831,8 +3258,11 @@ export declare class HerController {
     sourceKey?: string,
     beforeSeq?: number
   ): Promise<HerDeliverablesViewDto>;
+  consumeReturnedInput(): HerReturnedInputDto | null;
   markDeliverablesSeen(seq: number): Promise<void>;
   loadModelsAndProviders(query?: string): Promise<HerModelsSettingsDto>;
+  loadOpenCodeStatus(): Promise<HerSubscriptionStatusDto>;
+  cancelOpenCodeLogin(loginId: string): Promise<HerSubscriptionStatusDto>;
   setModelAndThinking(modelId: string, thinking: string): Promise<void>;
   setSubAgentModel(modelId: string, thinking?: string): Promise<void>;
   setModelShown(modelId: string, shown: boolean): Promise<void>;
@@ -2858,6 +3288,7 @@ export declare class HerController {
   submitChannelRegistrationCode(id: string, code: string): Promise<void>;
   cancelChannelRegistration(id: string): Promise<void>;
   connectChannelManual(kind: string, params: HerChannelManualConnectParamsDto): Promise<HerChannelConnectedDto>;
+  fetchChannelClaimCode(accountId: string): Promise<string>;
   loadChannelAccount(accountId: string): Promise<HerChannelAccountDetailDto>;
   removeChannelAccount(accountId: string): Promise<void>;
   setChannelPlacePaused(accountId: string, place: string, paused: boolean): Promise<void>;
@@ -2866,6 +3297,7 @@ export declare class HerController {
   loadWebSearchSettings(): Promise<HerWebSearchDto>;
   setWebSearchEnabled(enabled: boolean): Promise<void>;
   setSearchSourceEnabled(sourceId: string, enabled: boolean): Promise<void>;
+  setWebSearchOrder(order: string[]): Promise<void>;
   setWebSearchKey(source: string, key: string): Promise<HerWebSearchTestDto>;
   testWebSearch(source: string): Promise<HerWebSearchTestDto>;
   removeWebSearchKey(source: string): Promise<void>;
@@ -2874,7 +3306,7 @@ export declare class HerController {
   installBuiltinBrowser(): Promise<void>;
   startLiveBrowser(sessionId: string, tab?: string): Promise<HerLiveBrowserStartDto>;
   sendLiveBrowserInput(event: HerLiveBrowserInputDto): Promise<void>;
-  stopLiveBrowser(sessionId: string, tab?: string): Promise<void>;
+  stopLiveBrowser(sessionId: string, tab?: string): Promise<boolean>;
   loadStorageUsage(): Promise<HerStorageUsageDto>;
   openOfficeDocument(
     sessionId: string,
@@ -2930,7 +3362,12 @@ export declare class HerController {
     stateJson: string,
     versionJson: string
   ): Promise<string>;
-  syncOfflineWorkbook(sessionId: string, path: string, draftJson: string): Promise<void>;
+  syncOfflineWorkbook(
+    sessionId: string,
+    path: string,
+    draftJson: string,
+    persistSealed?: (sealedDraftJson: string) => void
+  ): Promise<void>;
   exportOfflineWorkbook(draftJson: string, previewFn: OfficePreviewFn): Promise<Uint8Array>;
   watchWorkbook(
     sessionId: string,
@@ -2942,13 +3379,44 @@ export declare class HerController {
 
 // --- High-level HermeshEngine Facade ---
 
+export interface SideModelDto {
+  instanceId: string;
+  model: string;
+  label: string;
+  reasoningEffort?: string;
+  efforts?: string[];
+  providerName?: string;
+  agent?: string;
+}
+
+export interface CheckpointDiffStatDto {
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+}
+
+export interface SideChatInfoDto {
+  ready: boolean;
+  archived: boolean;
+  id: string;
+  unread: boolean;
+  turns: number;
+  models: SideModelDto[];
+}
+
+export declare function sideCommand(text: string): string | null;
+
 export declare class HermeshEngine {
+  sideChatInfo(parentId: string): SideChatInfoDto | null;
+  openSideChat(parentId: string): Promise<string>;
   readonly isDemo: boolean;
   readonly her: HerController;
   readonly readTracker: SessionReadTracker;
   static createLive(transport: FfiTransport): HermeshEngine;
   static createDemo(): HermeshEngine;
   stop(): void;
+  pauseWatch(): void;
+  resumeWatch(): void;
   snapshot(): WorldSnapshotDto;
   startWatching(
     onWorld: (world: WorldSnapshotDto) => void,
@@ -2962,11 +3430,21 @@ export declare class HermeshEngine {
 
   // Reminders, Environment Cards, Guide, LinkMap & UsageLimits
   runDemoTask(): string;
+  simulateDemoPairing(kind: string): Promise<string>;
   getReminders(opts: ReminderOptionsDto): ReminderDto[];
   withoutSolvedReminders(putOff: PutOffReminderDto[]): PutOffReminderDto[];
+  restoreCachedHer(snapshot: WorldSnapshotDto): void;
   getEnvironmentCards(): EnvironmentCardDto[];
   getNextGuideStep(): GuideStepDto | null;
-  getLinkMap(widthVp: number, pickedNodeId: string): LinkMapDto;
+  getLinkMap(
+    widthVp: number,
+    pickedNodeId: string,
+    focus?: LinkFocusDto | null,
+    dipped?: boolean
+  ): LinkMapDto;
+  setVisibleSessions(ids: string[]): void;
+  refreshGitStatus(force?: boolean): Promise<void>;
+  inspectSessionsGit(ids: string | string[], force?: boolean): Promise<void>;
   getAgentLimits(): AgentLimitCardDto[];
   refreshAgentLimits(): Promise<void>;
   queryUsageView(
@@ -2975,13 +3453,15 @@ export declare class HermeshEngine {
     filterAgent: string,
     filterMachineId: string,
     filterProjectId: string,
-    filterClient: string
+    filterClient: string,
+    onCached?: (view: UsageViewDto | null) => void
   ): Promise<UsageViewDto>;
 
   // Onboarding, OAuth PKCE, Profiles, QR, Diagnostics & Two-Step Erase
   listProfiles(): Promise<ProfileDto[]>;
   switchProfile(id: string): Promise<StatusDto>;
   addProfile(): Promise<string>;
+  expectFirstSetup(): void;
   signInAccount(claimCode?: string, claimVerifier?: string): Promise<StatusDto>;
   signOutAccount(): Promise<void>;
   setupNewAccount(relayUrl: string, claimCode?: string): Promise<StatusDto>;
@@ -3007,14 +3487,16 @@ export declare class HermeshEngine {
     code: string,
     kind: string,
     label: string,
-    scope?: GrantScopeEditorDto
-  ): Promise<void>;
+    scope?: GrantScopeEditorDto,
+    pairing?: PairingDto,
+  ): Promise<PairingApprovalResult>;
   createJoinInviteUrl(deviceName: string): Promise<string>;
   loadEraseStatus(eraseId?: string): Promise<EraseStatusDto>;
   startTwoStepErase(): Promise<string>;
   finishTwoStepErase(): Promise<void>;
   getDiagnosticsText(): Promise<string>;
-  registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment?: boolean): Promise<void>;
+  registerHuaweiPush(token: string, noticePublicKey32: Uint8Array, devEnvironment?: boolean, kinds?: string[], onlyInUse?: boolean): Promise<void>;
+  setForegroundState(awake: boolean): void;
   reportForegroundActivity(awake: boolean, alerts?: boolean): Promise<void>;
   beginViewingSession(sessionId: string): void;
   recordSessionInteraction(): void;
@@ -3028,19 +3510,22 @@ export declare class HermeshEngine {
     selectedSessionId?: string
   ): SessionSectionDto[];
   loadOlderSessions(): Promise<boolean>;
+  refreshFirstPageSessions(): Promise<void>;
   searchAllSessions(
     query: string,
     statusFilter: string,
     projectId: string,
     agent: string,
     machineId: string,
-    includeArchived?: boolean
+    includeArchived?: boolean,
+    localOnly?: boolean
   ): Promise<SessionSearchHitDto[]>;
   countArchivedSearchMatches(
     query: string,
     projectId: string,
     agent: string,
-    machineId: string
+    machineId: string,
+    statusFilter?: string
   ): number;
   checkSessionArchive(machineId: string, sessionId: string): Promise<ArchiveCheckResultDto>;
   archiveSessionTree(
@@ -3050,6 +3535,11 @@ export declare class HermeshEngine {
     graceSeconds?: number,
     deleteFiles?: string[]
   ): Promise<string>;
+  preflightSessionMigration(sessionId: string, targetMachineId: string): MigrationPreflightDto | null;
+  continueOnMenuState(sessionId: string): ContinueOnMenuStateDto;
+  pickNewSessionMachine(askedMachineId: string, askedAgentId: string, lastMachineId: string): string;
+  composerHerMode(machineId: string): Promise<string>;
+  setComposerHerMode(machineId: string, mode: string): Promise<void>;
   getComposerCatalog(
     machineId: string,
     projectId: string,
@@ -3062,16 +3552,21 @@ export declare class HermeshEngine {
     mimeType: string,
     data: Uint8Array
   ): Promise<AttachmentRefDto>;
+  loadProjectBranches(machineId: string, projectId: string): Promise<SessionBranchesDto | null>;
+  loadGroupBranches(machineId: string, projectId: string, memberIds: string[]): Promise<GroupBranchDto[]>;
   startRichSession(params: StartRichSessionParamsDto): Promise<SessionCardDto>;
+  cachedHerPrompt(machineId: string, sessionId: string): Promise<string>;
   loadRichSessionDetail(
     machineId: string,
     sessionId: string,
-    beforeItemSeq?: string
+    beforeItemSeq?: string,
+    reading?: RichSessionDetailDto
   ): Promise<RichSessionDetailDto>;
   subscribeRichSessionDetail(
     machineId: string,
     sessionId: string,
-    onUpdate: (detail: RichSessionDetailDto) => void
+    onUpdate: (detail: RichSessionDetailDto) => void,
+    sideClosed?: (error?: string) => void
   ): StreamHandle;
   sendRichMessage(
     machineId: string,
@@ -3080,7 +3575,9 @@ export declare class HermeshEngine {
     attachments?: AttachmentRefDto[],
     quotes?: MessageQuoteDto[],
     interactionMode?: string,
-    runtimeMode?: string
+    runtimeMode?: string,
+    sideModel?: SideModelDto,
+    intent?: string
   ): Promise<void>;
   downloadBlobBytes(machineId: string, sessionId: string, blobSha256: string): Promise<Uint8Array>;
   readWholeSessionFileBytes(
@@ -3113,7 +3610,8 @@ export declare class HermeshEngine {
     operation: string,
     runId?: string,
     beforeRunId?: string,
-    text?: string
+    text?: string,
+    attachments?: AttachmentRefDto[]
   ): Promise<void>;
   stopSessionBackgroundTask(machineId: string, sessionId: string, taskId?: string): Promise<void>;
   answerMultiStepQuestions(
@@ -3138,7 +3636,8 @@ export declare class HermeshEngine {
     providerId?: string,
     modelSlug?: string,
     reasoningEffort?: string,
-    runtimeMode?: string
+    runtimeMode?: string,
+    addMemberProjectIds?: string[]
   ): Promise<void>;
   rewindToCheckpoint(
     machineId: string,
@@ -3178,7 +3677,9 @@ export declare class HermeshEngine {
     prompt: string
   ): Promise<SessionCardDto>;
   sendMessage(machineId: string, sessionId: string, text: string): Promise<void>;
-  interruptSession(machineId: string, sessionId: string): Promise<void>;
+  interruptSession(machineId: string, sessionId: string, force?: boolean): Promise<void>;
+  addSessionRepository(machineId: string, sessionId: string, projectId: string): Promise<void>;
+  getSessionAddableProjectIds(machineId: string, projectId: string, sessionId: string): string[];
   answerQuestion(
     machineId: string,
     sessionId: string,
@@ -3198,6 +3699,11 @@ export declare class HermeshEngine {
   setSessionArchived(machineId: string, sessionId: string, archived: boolean): Promise<void>;
   deleteSession(machineId: string, sessionId: string): Promise<void>;
   loadSessionDiff(machineId: string, sessionId: string): Promise<DiffFile[]>;
+  getCheckpointDiffStat(
+    machineId: string,
+    sessionId: string,
+    checkpointId: string
+  ): Promise<CheckpointDiffStatDto>;
   listWorkspaceFiles(machineId: string, sessionId: string, dir?: string): Promise<FileEntryDto[]>;
   readWorkspaceFile(machineId: string, sessionId: string, path: string): Promise<FileContentDto>;
   rollbackToCheckpoint(
@@ -3212,7 +3718,7 @@ export declare class HermeshEngine {
     machineId: string,
     sessionId: string,
     command: string,
-    onOutput: (chunk: string, done: boolean, exitCode: number) => void
+    onOutput: (ev: WorkspaceShellOutput) => void
   ): StreamHandle;
 
   // Migration, Collaboration & Web Publish
@@ -3241,7 +3747,7 @@ export declare class HermeshEngine {
   previewShareInviteLink(link: string): Promise<ShareInvitePreviewDto>;
   acceptShareInviteLink(link: string): Promise<string>;
   decideShareRequest(offerId: string, approve: boolean): Promise<void>;
-  changeCollaboratorRole(shareId: string, role: string): Promise<void>;
+  changeCollaboratorRole(shareId: string, role: string): Promise<boolean>;
   revokeCollaboratorShare(shareId: string): Promise<void>;
   leaveSharedSession(shareId: string): Promise<void>;
   actOnProposal(
@@ -3250,7 +3756,9 @@ export declare class HermeshEngine {
     proposalId: string,
     revision: number,
     action: string,
-    editedText?: string
+    editedText?: string,
+    editedAttachments?: AttachmentRefDto[],
+    editedQuotes?: MessageQuoteDto[]
   ): Promise<void>;
   publishOrUpdateWebPage(sessionId: string, publicMode: boolean): Promise<SessionPublishInfoDto | null>;
   setWebPageVisibility(publishId: string, publicMode: boolean): Promise<void>;
@@ -3260,6 +3768,7 @@ export declare class HermeshEngine {
   unpublishWebPage(publishId: string): Promise<void>;
 
   // Environments, Providers, Proxy, Folders, Project Groups, Storage, Grants & Wakes
+  startHerProviderInstall(machineId: string, agent: string, fix: boolean, docUrl: string, loginCmd: string): Promise<SessionCardDto>;
   getMachineDetail(machineId: string): MachineDetailDto | null;
   renameMachine(machineId: string, name: string): Promise<void>;
   setMachinePaused(machineId: string, paused: boolean): Promise<void>;
@@ -3362,7 +3871,16 @@ export declare class HermeshEngine {
   // Legacy v1 Her View
   loadHerView(machineId: string): Promise<HerViewDto>;
   sendHerMessage(machineId: string, botId: string, text: string): Promise<boolean>;
-  downloadHerDeliverableToDir(machineId: string, botId: string, path: string, localDir: string): Promise<string>;
+  downloadHerDeliverableToDir(
+    machineId: string,
+    botId: string,
+    path: string,
+    snapshotPath: string,
+    localDir: string,
+    sha256?: string,
+    cacheDir?: string,
+    cacheHost?: HerFileCacheHost
+  ): Promise<string>;
 }
 
 // --- Exported Constants & Functions ---
@@ -3374,6 +3892,8 @@ export declare const SECTION_INITIAL_LIMIT: number;
 export declare const SECTION_EXPAND_STEP: number;
 export declare const HER_CURATED_CONNECTOR_CATALOG: HerCuratedConnectorSpecDto[];
 
+export declare function cachedEnvironmentCards(snapshot: WorldSnapshotDto): EnvironmentCardDto[];
+export declare function cachedLinkMap(snapshot: WorldSnapshotDto, width: number, picked: string): LinkMapDto;
 export declare function createEmptyWorldSnapshot(): WorldSnapshotDto;
 export declare function installArkJsPolyfills(host?: ArkJsHostConstructors): void;
 export declare function setStringTableLoader(
@@ -3389,6 +3909,7 @@ export declare function selectLanguage(preferredTags: string[]): string;
 export declare function useLanguage(preferredTags: string[]): string;
 export declare function currentLanguage(): string;
 export declare function currentBcp47Locale(): string;
+export declare function mailLocale(): string;
 export declare function formatSwiftString(
   pattern: string,
   args: Array<string | number | boolean | null | undefined>
@@ -3398,8 +3919,15 @@ export declare function L(key: string, ...args: Array<string | number>): string;
 export declare function kitL(key: string, ...args: Array<string | number>): string;
 export declare function sessionsL(key: string, ...args: Array<string | number>): string;
 export declare function herL(key: string, ...args: Array<string | number>): string;
+export declare function parseHerChannelMessage(text: string): HerChannelMessageDto | null;
+export declare function usesSystemPreview(name: string, mime: string): boolean;
+export declare function herFilePreviewKind(name: string, isImage?: boolean): string;
+export declare function moveWebSearchSourceOrder(ids: string[], from: number, to: number): string[];
+export declare function herCacheFilePath(cacheDir: string, machineId: string, sha256: string, name: string): string;
+export declare function visibleModelGroups(groups: HerModelGroupDto[]): HerModelGroupDto[];
 export declare function formatDateTime(unixSeconds: number): string;
 export declare function formatDateOnly(unixSeconds: number): string;
+export declare function agoText(d: Date, now: Date): string;
 export declare function codingAgentTitle(agent: string): string;
 
 // Deep Links, OAuth PKCE, Relay, Proxy, Wake & Grant Scope Helpers
@@ -3430,6 +3958,19 @@ export declare function parseProxyBypassEntries(rawText: string, existing?: stri
 export declare function splitWakeWebhookPaste(rawText: string): WakeWebhookPartsDto;
 export declare function defaultGrantScope(): GrantScopeEditorDto;
 export declare function isGrantScopeComplete(choice: GrantScopeEditorDto): boolean;
+export declare function hasProviderUpdate(current: string, target: string): boolean;
+
+export interface FolderCrumb {
+  label: string;
+  path: string;
+}
+
+export declare function folderName(path: string): string;
+export declare function isUnchoosableFolderRoot(path: string): boolean;
+export declare function normalizeBrowserPath(raw: string): string;
+export declare function joinFolderPath(parent: string, name: string): string;
+export declare function folderCrumbs(shown: string, fullPath?: string, homeFullPath?: string): FolderCrumb[];
+export declare function memberProjectId(root: string, path: string, taken: string[], anyScript: boolean): string;
 export declare function projectIdFromFolder(name: string, taken: string[], anyScript: boolean): string;
 export declare function cleanClientDisplayLabel(label: string): string;
 export declare function keyId(publicKeySpkiDer: Uint8Array): string;
@@ -3440,6 +3981,8 @@ export interface MdBuildOptionsDto {
   basePath?: string;
 }
 
+export declare function decoratedPrompt(text: string, marks: string[], flash: string): MdInlineRun[];
+export declare function decoratedRuns(runs: MdInlineRun[], marks: string[], flash: string, resolvedFiles?: string[]): MdInlineRun[];
 export declare function buildMarkdownBlocks(
   rawText: string,
   parseFn: (utf8: Uint8Array) => ArrayBuffer,
@@ -3463,7 +4006,44 @@ export declare function parseTerminalLines(raw: string): TerminalLine[];
 export declare function stripTerminalEscapes(raw: string): string;
 export declare function parseUnifiedDiff(raw: string): DiffFile[];
 
+export interface RelayNoticeDto { id: number; thread: string; seq: number; retract: boolean }
+export declare function relayNotices(raw: string): RelayNoticeDto[];
+export declare function notifyIdForThread(thread: string): number;
+export declare function computeActivityAlerts(
+  osAlertsEnabled: boolean,
+  questions: boolean,
+  results: boolean,
+  herReplies: boolean,
+  herRequests: boolean
+): boolean;
+export declare function extractPushEnvelopeKind(rawPayload: string): string;
 export declare function extractSealedNoticeFromPushPayload(rawPayload: string): string;
+export declare function buildNotificationWantParams(notice: FormattedNoticeContent): Record<string, string>;
+export declare function noticeDeliveryRecordFromFormatted(
+  id: number,
+  thread: string,
+  seq: number,
+  notice: FormattedNoticeContent
+): NoticeDeliveryRecord;
+export declare function isNoticeDeliverySettled(
+  record: NoticeDeliveryRecord,
+  sessions: SessionCardDto[],
+  machines: MachineDto[],
+  pairings: PairingDto[]
+): boolean;
+export declare function badgeItemsFromWorld(
+  sessions: SessionCardDto[],
+  pairings: PairingDto[],
+  machines: MachineDto[]
+): string[];
+export declare function applyNoticeToBadgeItems(
+  items: string[],
+  kind: string,
+  sessionId: string,
+  machineId: string,
+  pairingCode: string
+): string[];
+export declare function badgeItemForDelivery(record: NoticeDeliveryRecord): string;
 export declare function decryptAndFormatSealedNotice(
   sealedBase64: string,
   recipientPriv32: Uint8Array,
@@ -3488,23 +4068,61 @@ export declare function encodeScreenWheel(
   dy: number,
   order?: number
 ): Uint8Array;
+export interface ScreenEcho {
+  text: string;
+  x: number;
+  y: number;
+  height: number;
+  size: number;
+  cell: number;
+  background: string;
+  ink: string;
+}
+
+export interface ScreenRectDto {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export declare function screenViewportFraction(picture: ScreenRectDto, bounds: ScreenRectDto): ScreenRectDto | null;
+export declare function screenKeyBarInsertDelta(previous: string, next: string): string;
+
+export declare class ScreenTyping {
+  echo: ScreenEcho | null;
+  typed(number: number, text: string): void;
+  take(data: ArrayBuffer, width: number, height: number): void;
+  clear(): void;
+}
+
 export declare function encodeScreenKey(
   namedKey: number,
   character: string,
   mods?: KeyMods,
-  order?: number
+  order?: number,
+  number?: number
 ): Uint8Array;
 export declare function encodeScreenText(
   text: string,
   terminalPaste?: boolean,
-  order?: number
+  order?: number,
+  number?: number
 ): Uint8Array;
 export declare function encodeScreenClipboard(
   text: string,
   terminalPaste: boolean,
   order?: number
 ): Uint8Array;
+export declare function hostedAccountDeletionBrowserUrl(consoleUrl: string, enabledOrigins: string): string;
 export declare function encodeScreenShowPointer(shown: boolean, order?: number): Uint8Array;
+export declare function encodeScreenView(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  order?: number
+): Uint8Array;
 export declare function decodeScreenEventToDto(protoBytes: ArrayBuffer | Uint8Array): ScreenEventDto;
 
 // Crypto & Encoding
@@ -3513,3 +4131,216 @@ export declare function hexToBytes(hex: string): Uint8Array;
 export declare function bytesToHex(bytes: Uint8Array): string;
 export declare function base64Encode(bytes: Uint8Array): string;
 export declare function base64Decode(b64: string): Uint8Array;
+
+// Network State Machine
+export declare const HARMONY_BEARER_CELLULAR: number;
+export declare const HARMONY_BEARER_WIFI: number;
+export declare const HARMONY_BEARER_BLUETOOTH: number;
+export declare const HARMONY_BEARER_ETHERNET: number;
+export declare const HARMONY_BEARER_VPN: number;
+export declare const HARMONY_NET_CAP_INTERNET: number;
+export declare const HARMONY_NET_CAP_VALIDATED: number;
+export declare const HARMONY_NET_CAP_PORTAL: number;
+
+export interface NetworkTransitionResult {
+  networkKind: string;
+  cellularOnly: boolean;
+  action: string;
+  wakeHerRetries: boolean;
+}
+
+export declare function networkSignatureFromCapabilities(
+  bearerTypes?: number[] | null,
+  networkCap?: number[] | null
+): string | null;
+
+export declare function isCellularOnlySignature(sig: string | null): boolean;
+
+export declare class NetworkMonitorTracker {
+  networkKind: string;
+  networkSeen: string | null;
+  networkPending: boolean;
+  seedInitial(sig: string | null): NetworkTransitionResult;
+  onSignature(
+    sig: string | null,
+    active: boolean,
+    ready: boolean,
+    isLinkPropsOrNewNetId?: boolean
+  ): NetworkTransitionResult;
+  onForegroundReconcile(currentSig: string | null, ready: boolean): NetworkTransitionResult;
+  flushPending(active: boolean, ready: boolean): boolean;
+}
+
+
+// Link map focus
+export interface LinkFocusDto {
+  nodes: string[];
+  line: string;
+}
+// Environment connection state & stabilized Hub ordering
+export interface EnvironmentMachineStateInput {
+  local: boolean;
+  online: boolean;
+  paused: boolean;
+  syncing: boolean;
+  unreachable: boolean;
+  tunnelPhase: string;
+  tunnelRttMs: number;
+  runningSessions: number;
+}
+export interface EnvironmentConnectionContext {
+  networkOffline: boolean;
+  watched: boolean;
+  relayConnected: boolean;
+  relayReconnecting: boolean;
+}
+export interface EnvironmentConnectionDto {
+  state: string;
+  reconnecting: boolean;
+  running: number;
+}
+export declare function environmentSortTierRank(state: string): number;
+export declare function resolveEnvironmentConnectionState(
+  machine: EnvironmentMachineStateInput,
+  ctx: EnvironmentConnectionContext
+): EnvironmentConnectionDto;
+
+export interface EnvironmentOrderItemDto {
+  id: string;
+  name: string;
+  tier: number;
+  rttMs: number | null;
+}
+export interface EnvironmentOrderResultDto {
+  orderedIds: string[];
+  nextDeadlineMs: number | null;
+  didReorder: boolean;
+}
+export interface EnvironmentOrderOptionsDto {
+  slowEnterRttMs?: number;
+  slowExitRttMs?: number;
+  promoteDwellMs?: number;
+  demoteDwellMs?: number;
+  coalesceMinAgeMs?: number;
+}
+export declare class EnvironmentOrderStabilizer {
+  slowEnterRttMs: number;
+  slowExitRttMs: number;
+  promoteDwellMs: number;
+  demoteDwellMs: number;
+  coalesceMinAgeMs: number;
+  constructor(opts?: EnvironmentOrderOptionsDto);
+  static rttZone(rttMs: number | null | undefined, enter?: number, exit?: number): number;
+  update(
+    items: EnvironmentOrderItemDto[],
+    nowMs: number,
+    globalConnectivityDown?: boolean,
+    interactionLocked?: boolean
+  ): EnvironmentOrderResultDto;
+}
+
+
+// Git delivery URLs & sandboxed HTML asset references
+export declare function gitHttpsUrl(raw: string): string;
+export declare function gitRepoBaseUrl(repoUrl: string, prUrl?: string): string;
+export declare function gitEncodeRefPath(ref: string): string;
+export declare function gitOpenBranchUrl(
+  repoUrl: string,
+  prUrl: string,
+  branch: string,
+  gitState: string,
+  prNumber: number,
+  prState: string
+): string;
+export declare function gitCompareUrl(
+  repoUrl: string,
+  prUrl: string,
+  branch: string,
+  gitState: string,
+  activePrNumber: number
+): string;
+export declare function resolveRelativeSessionAssetPath(baseFilePath: string, reference: string): string;
+export declare function relativeAssetRequestPath(reference: string): string;
+export declare function referencedRelativeAssetPaths(html: string): string[];
+export declare function refersToOwnFiles(html: string): boolean;
+export declare function assetMimeType(path: string): string;
+export declare function pageTabTitle(path: string, pageTitle?: string | null): string;
+
+export interface SessionConnectionFactsDto {
+  noNetwork: boolean;
+  relayUp: boolean;
+  relayDownFor: number;
+  machineLocal: boolean;
+  machineOnline: boolean;
+  machineUnreachable: boolean;
+  linkUp: boolean;
+  linkDownFor: number;
+}
+export declare function connectionNoticeFor(facts: SessionConnectionFactsDto): string;
+export declare function isRetryingConnectionNotice(notice: string): boolean;
+export declare const STEP_WAIT_TURN_GAP_SEC: number;
+export declare const STEP_WAIT_MIN_SEC: number;
+export declare function shouldShowStepWait(turnSinceSec: number, quietSinceSec: number, nowSec: number): number;
+export declare function formatStepClock(totalSeconds: number): string;
+
+export interface HerEditMessageDto {
+  text: string;
+  options: HerSendMessageOptionsDto;
+}
+export declare function herReadingKey(path: string, sha256: string): string;
+export declare function herReadPercent(at: number): number;
+
+export interface HerModelRefDto {
+  providerId: string;
+  modelSlug: string;
+}
+export declare function parseHerModelReference(ref: string): HerModelRefDto;
+export interface HerThinkingFallbackDto {
+  thinking: string;
+  changed: boolean;
+}
+export declare function herThinkingForModel(modelId: string, current: string, groups: HerModelGroupDto[]): HerThinkingFallbackDto;
+
+export declare function herChannelStateText(look: string, reason: string): string;
+export declare function herChannelAccountLine(a: HerChannelAccountDto, handle: boolean): string;
+export declare function herChannelPlaceLine(p: HerChannelPlaceDto): string;
+
+export declare function liveBrowserFrameMatches(frame: HerLiveBrowserFrameDto | null, sessionId: string, activeTab: string): boolean;
+export declare function isHeadlessLinuxBrowser(os: string, showWindow: boolean, systemProgram: string, yoursState: string): boolean;
+export declare function browserInstallProgressText(receivedBytes: number, totalBytes: number): string;
+
+export interface ScreenLinkTransitionDto {
+  haptic: string;
+  lost: boolean;
+}
+export declare function screenLinkTransition(prevPhase: string, phase: string, live: boolean, lost: boolean): ScreenLinkTransitionDto;
+export declare function screenResumeAllowed(endedReason: string): boolean;
+
+export declare function privacyPolicyUrl(): string;
+export declare function validEnvironmentName(name: string): boolean;
+export declare function clampMenuWidth(width: number, screen: number, panel: boolean): number;
+export declare function sidebarFits(screen: number, menu: number, panel: boolean): boolean;
+
+export declare const ROLE_SWIPE_SPACING: number;
+export declare const ROLE_SWIPE_OVERSCROLL_LIMIT: number;
+export declare const ROLE_SWIPE_VELOCITY_HORIZON: number;
+export declare const ROLE_SWIPE_HAPTIC_DEADBAND: number;
+export declare function roleSwipeRubberBand(raw: number, limit?: number): number;
+export declare function roleSwipeRawProgress(start: number, translationX: number, spacing?: number): number;
+export declare function roleSwipeDragProgress(start: number, translationX: number, spacing?: number): number;
+export declare function roleSwipeLandsOnHer(start: number, translationX: number, velocityX: number, spacing?: number): boolean;
+export declare function roleSwipeInitialSpringVelocity(current: number, target: number, velocityX: number, spacing?: number): number;
+export declare function roleSwipeHapticDetent(progress: number, currentIsHer: boolean): boolean;
+
+export interface AgentQuotaDto {
+  agent: string;
+  title: string;
+  left: number | null;
+  low: boolean;
+}
+
+export declare class AgentLimitsController {
+  sync(source: HermeshEngine | null, owner: string, active: boolean, world: WorldSnapshotDto): void;
+  subscribe(fn: (items: AgentQuotaDto[]) => void): () => void;
+  refresh(manual: boolean): Promise<void>;
+}

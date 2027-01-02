@@ -37,6 +37,8 @@ enum {
     K_TABLE_CELL = 21,
     K_STRIKETHROUGH = 22,
     K_OTHER = 23,
+    K_NOTE_REF = 24,
+    K_NOTE = 25,
 };
 
 static int nodeKind(cmark_node *n) {
@@ -50,6 +52,8 @@ static int nodeKind(cmark_node *n) {
     case CMARK_NODE_PARAGRAPH: return K_PARAGRAPH;
     case CMARK_NODE_HEADING: return K_HEADING;
     case CMARK_NODE_THEMATIC_BREAK: return K_THEMATIC_BREAK;
+    case CMARK_NODE_FOOTNOTE_REFERENCE: return K_NOTE_REF;
+    case CMARK_NODE_FOOTNOTE_DEFINITION: return K_NOTE;
     case CMARK_NODE_TEXT: return K_TEXT;
     case CMARK_NODE_SOFTBREAK: return K_SOFTBREAK;
     case CMARK_NODE_LINEBREAK: return K_LINEBREAK;
@@ -159,7 +163,7 @@ static napi_value MarkdownParse(napi_env env, napi_callback_info info) {
     size_t srcLen = 0;
     napi_get_typedarray_info(env, argv[0], nullptr, &srcLen, &srcData, nullptr, nullptr);
 
-    cmark_parser *ps = cmark_parser_new(CMARK_OPT_TABLE_SPANS | CMARK_OPT_SMART);
+    cmark_parser *ps = cmark_parser_new(CMARK_OPT_TABLE_SPANS | CMARK_OPT_SMART | CMARK_OPT_FOOTNOTES);
     const char *exts[] = {"table", "strikethrough", "tasklist"};
     for (const char *extName : exts) {
         cmark_syntax_extension *ext = cmark_find_syntax_extension(extName);

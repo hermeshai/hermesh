@@ -1,9 +1,11 @@
+import { NeedsUpdateView, needsUpdate } from './NeedsUpdateView';
 // Account Settings Route Stack (Settings Root, Account & Multi-Profile Switcher, Sharing,
 // Trusted Devices, Appearance, Notifications, Network Diagnostics & Log Export, Two-Step Erase)
 // and Management Sheet Dispatcher (AddMachine, EnterCode, Scan, QR AddDevice, AddProject +
 // Remote FolderBrowser, AddGroup, Grant Scope, Grant Renew, Wake Doorbell, ConnectAgent, McpOn).
 
 import { pasteboard } from '@kit.BasicServicesKit';
+import { ACCOUNT_DELETION_ORIGINS } from '../../../../build/default/generated/profile/default/BuildProfile';
 import { image } from '@kit.ImageKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { util } from '@kit.ArkTS';
@@ -14,11 +16,12 @@ import {
   FolderBadgeIconView,
   HermeshMarkView,
   HermeshPalette,
+  HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
-  triggerLightHaptic,
+  NativeConfirmDialogHost,
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
@@ -28,10 +31,14 @@ import {
   defaultGrantScope,
   DeviceDto,
   EraseItemDto,
+  folderCrumbs,
   formatDateTime,
+  grantsReaching,
   GrantScopeEditorDto,
+  hostedAccountDeletionBrowserUrl,
   InviteForMeItemDto,
   isGrantScopeComplete,
+  isUnchoosableFolderRoot,
   kitL,
   L,
   MachineDto,
@@ -41,6 +48,8 @@ import {
   PairingDto,
   ProfileDto,
   ProjectDto,
+  memberProjectId,
+  normalizeBrowserPath,
   projectIdFromFolder,
   SessionShareEntryDto,
   SharedWithMeItemDto,
@@ -52,6 +61,7 @@ import {
   WakeRingDto,
   WakeSaveResultDto,
   WorldSnapshotDto,
+  privacyPolicyUrl,
 } from '../gen/hermesh_sdk';
 import {
   AppRouteEntry,
@@ -59,8 +69,10 @@ import {
   AppStore,
   createRouteEntry,
   createSheetEntry,
+  harmonyDeviceDisplayName,
   NotificationPrefsDto,
 } from '../model/AppModel';
+import { MachineMenuItems } from './MachineMenu';
 
 // ============================================================================
 // Nominal Interfaces & Constants
@@ -136,7 +148,6 @@ const INSTALL_UNIX_CMD: string =
 const INSTALL_WIN_SCRIPT_URL: string =
   'https://github.com/hermeshai/hermesh/releases/latest/download/install.ps1';
 const DOWNLOAD_HOST_PATH: string = 'hermesh.io/download';
-const PRIVACY_POLICY_URL: string = 'https://hermesh.io/privacy';
 const OFFICIAL_MCP_CONNECTOR_URL: string = 'https://mcp.hermesh.io/mcp';
 
 const KNOWN_CODING_AGENT_IDS: Array<string> = [
@@ -259,6 +270,13 @@ function extractUrlOrigin(rawUrl: string): string {
   const hostPort = extractUrlHostWithPort(clean);
   if (hostPort.length === 0) return '';
   return `${scheme}://${hostPort}`;
+}
+
+function hostedAccountDeletionUrl(status: StatusDto): string {
+  if (!status.hosted || !status.initialized || status.signedOut || status.removed) {
+    return '';
+  }
+  return hostedAccountDeletionBrowserUrl(status.consoleUrl, ACCOUNT_DELETION_ORIGINS);
 }
 
 function mcpServerName(status: StatusDto): string {
@@ -393,69 +411,45 @@ function folderDisplayName(rawPath: string): string {
 }
 
 function parentFolderPath(rawPath: string): string {
-  const clean = rawPath.trim().replace(/[\\/]+$/, '');
-  if (clean.length === 0 || clean === '~' || clean === '/') return '/';
-  if (clean.startsWith('~/')) {
-    const idx = clean.lastIndexOf('/');
-    return idx <= 1 ? '~' : clean.slice(0, idx);
+  const clean = rawPath.trim();
+  const win = /^([A-Za-z]:)[\\/]*(.*)$/.exec(clean);
+  if (win !== null) {
+    const root = `${win[1]}\\`;
+    const rest = (win[2] ?? '').replace(/^[\\/]+|[\\/]+$/g, '');
+    if (rest.length === 0) return root;
+    const idx = Math.max(rest.lastIndexOf('/'), rest.lastIndexOf('\\'));
+    if (idx < 0) return root;
+    return `${root}${rest.slice(0, idx)}`;
   }
   const slashIdx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
-  if (slashIdx <= 0) return '/';
-  return clean.slice(0, slashIdx);
+  if (slashIdx < 0) return clean;
+  const parent = clean.slice(0, slashIdx);
+  return parent.length === 0 ? '/' : parent;
 }
 
-function isUnchoosableFolderRoot(rawPath: string): boolean {
-  const clean = rawPath.trim().replace(/[\\/]+$/, '');
-  if (clean.length === 0 || clean === '/' || clean === '~') return true;
-  if (clean.length === 2 && clean.charAt(1) === ':') return true;
-  return false;
+function formatReachLabels(labels: Array<string>): string {
+  if (labels.length === 0) return '';
+  let acc: string = labels[0];
+  for (let i: number = 1; i < labels.length; i++) {
+    acc = L('%@, %@', acc, labels[i]);
+  }
+  return acc;
 }
 
-function buildFolderBreadcrumbs(shownPath: string): Array<FolderBreadcrumb> {
+function buildFolderBreadcrumbs(
+  shownPath: string,
+  fullPath: string,
+  homeFullPath: string
+): Array<FolderBreadcrumb> {
   const clean = shownPath.trim();
   const out: Array<FolderBreadcrumb> = [];
-  if (clean === '~' || clean.startsWith('~/')) {
-    out.push({ label: '/', targetPath: '/', isCurrent: false });
-    const rel = clean === '~' ? '' : clean.slice(2);
-    const segs = rel.length > 0 ? rel.split('/').filter((s: string) => s.length > 0) : [];
-    out.push({ label: L('Home'), targetPath: '~', isCurrent: segs.length === 0 });
-    let acc = '~';
-    for (let i = 0; i < segs.length; i++) {
-      acc = `${acc}/${segs[i]}`;
-      out.push({
-        label: segs[i],
-        targetPath: acc,
-        isCurrent: i === segs.length - 1,
-      });
-    }
-    return out;
-  }
-  const isWinDrive = clean.length >= 2 && clean.charAt(1) === ':';
-  if (isWinDrive) {
-    const drive = clean.slice(0, 2);
-    const rest = clean.slice(2).replace(/^[\\/]+/, '');
-    const segs = rest.length > 0 ? rest.split(/[\\/]/).filter((s: string) => s.length > 0) : [];
-    out.push({ label: drive, targetPath: `${drive}\\`, isCurrent: segs.length === 0 });
-    let acc = drive;
-    for (let i = 0; i < segs.length; i++) {
-      acc = `${acc}\\${segs[i]}`;
-      out.push({
-        label: segs[i],
-        targetPath: acc,
-        isCurrent: i === segs.length - 1,
-      });
-    }
-    return out;
-  }
-  const segs = clean.split('/').filter((s: string) => s.length > 0);
-  out.push({ label: '/', targetPath: '/', isCurrent: segs.length === 0 });
-  let acc = '';
-  for (let i = 0; i < segs.length; i++) {
-    acc = `${acc}/${segs[i]}`;
+  const crumbs = folderCrumbs(clean, fullPath, homeFullPath);
+  for (let i = 0; i < crumbs.length; i++) {
+    const c = crumbs[i];
     out.push({
-      label: segs[i],
-      targetPath: acc,
-      isCurrent: i === segs.length - 1,
+      label: c.path === '~' ? L('Home') : c.label,
+      targetPath: c.path,
+      isCurrent: c.path === clean,
     });
   }
   return out;
@@ -471,8 +465,6 @@ function shareRoleLabel(role: string): string {
 async function readClipboardPlainText(): Promise<string> {
   try {
     const sysBoard = pasteboard.getSystemPasteboard();
-    const has = await sysBoard.hasData();
-    if (!has) return '';
     const data = await sysBoard.getData();
     return data.getPrimaryText() ?? '';
   } catch {
@@ -543,12 +535,12 @@ struct AccountAvatarView {
             Text(accountHostedInitial(this.status))
               .fontSize(this.fontSizeFp)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           } else {
             HermeshSymbol({
               name: 'person.fill',
               sizeVp: Math.round(this.sizeVp * 0.44),
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
             })
           }
         }
@@ -642,6 +634,7 @@ export struct AccountSettingsRouteView {
         })
       } else if (this.effectiveKind() === 'NetworkDiagnostics') {
         NetworkDiagnosticsRoutePane({
+          machineId: this.route.machineId,
           world: this.world,
           palette: this.palette,
         })
@@ -830,18 +823,6 @@ struct AccountSettingsRootPane {
 
   build() {
     Column() {
-      // Top Sheet Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Top Navigation Bar
       Row() {
         Row().width(30).height(30)
@@ -853,7 +834,7 @@ struct AccountSettingsRootPane {
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
 
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -861,12 +842,14 @@ struct AccountSettingsRootPane {
             strokeWidth: 2.1,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           if (AppStore.instance.accountSheetOpen) {
             AppStore.instance.closeAccountSettings();
           } else {
@@ -878,9 +861,9 @@ struct AccountSettingsRootPane {
       .padding({ left: 16, right: 16, top: 8, bottom: 10 })
       .border({ width: { bottom: 0.5 }, color: this.palette.borderSubtle })
 
-      Scroll() {
-        Column({ space: 20 }) {
-          // 1. Account Summary Card
+      List({ space: 20 }) {
+        // 1. Account Summary Card
+        ListItem() {
           Row({ space: 14 }) {
             AccountAvatarView({
               status: this.world.status,
@@ -925,12 +908,12 @@ struct AccountSettingsRootPane {
           .borderRadius(18)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.pushRoute(createRouteEntry('Account'));
           })
+        }
 
-          // The guide put off, while it has a step left.
-          if (this.guideStepLine.length > 0) {
+        if (this.guideStepLine.length > 0) {
+          ListItem() {
             Column() {
               this.renderNavRow(
                 'checklist',
@@ -948,8 +931,10 @@ struct AccountSettingsRootPane {
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
           }
+        }
 
-          // 2. This Device Section
+        // 2. This Device Section
+        ListItem() {
           Column({ space: 6 }) {
             Text(L('This phone'))
               .fontSize(12.5)
@@ -986,9 +971,11 @@ struct AccountSettingsRootPane {
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
+        }
 
-          // 3. Workspace Section (Her, Devices, Grants/Access, Sharing)
-          Column() {
+        // 3. Workspace Section (Her, Devices, Grants/Access, Sharing)
+        ListItemGroup() {
+          ListItem() {
             this.renderNavRow(
               '__her_cat__',
               'Her',
@@ -998,6 +985,8 @@ struct AccountSettingsRootPane {
                 this.openHerFromSettings();
               }
             )
+          }
+          ListItem() {
             this.renderNavRow(
               'laptopcomputer',
               L('Devices'),
@@ -1007,6 +996,8 @@ struct AccountSettingsRootPane {
                 AppStore.instance.pushRoute(createRouteEntry('Devices'));
               }
             )
+          }
+          ListItem() {
             this.renderNavRow(
               'key',
               L('Access'),
@@ -1016,7 +1007,9 @@ struct AccountSettingsRootPane {
                 AppStore.instance.pushRoute(createRouteEntry('Grants'));
               }
             )
-            if (this.world.sharingAvailable) {
+          }
+          if (this.world.sharingAvailable) {
+            ListItem() {
               this.renderNavRow(
                 'person.2',
                 L('Sharing'),
@@ -1028,12 +1021,14 @@ struct AccountSettingsRootPane {
               )
             }
           }
-          .width('100%')
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-          .border({ width: 0.5, color: this.palette.border })
+        }
+        .width('100%')
+        .backgroundColor(this.palette.surface)
+        .borderRadius(18)
+        .border({ width: 0.5, color: this.palette.border })
 
-          // 4. Environments Section
+        // 4. Environments Section
+        ListItem() {
           Column({ space: 6 }) {
             Text(L('Environments'))
               .fontSize(12.5)
@@ -1067,7 +1062,6 @@ struct AccountSettingsRootPane {
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => {
-                triggerLightHaptic();
                 AppStore.instance.openSheet(createSheetEntry('AddMachine'));
               })
             }
@@ -1078,8 +1072,10 @@ struct AccountSettingsRootPane {
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
+        }
 
-          // 5. About Section
+        // 5. About Section
+        ListItem() {
           Column({ space: 6 }) {
             Text(L('About'))
               .fontSize(12.5)
@@ -1102,10 +1098,9 @@ struct AccountSettingsRootPane {
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
 
               Row() {
-                Row()
-                  .width('100%')
-                  .height(0.5)
-                  .backgroundColor(this.palette.separator)
+                Divider()
+                  .strokeWidth(0.5)
+                  .color(this.palette.separator)
               }
               .width('100%')
               .padding({ left: 16 })
@@ -1135,8 +1130,7 @@ struct AccountSettingsRootPane {
               .width('100%')
               .padding({ left: 16, right: 16, top: 14, bottom: 14 })
               .onClick(() => {
-                triggerLightHaptic();
-                AppStore.instance.openExternalUrl(PRIVACY_POLICY_URL);
+                AppStore.instance.openExternalUrl(privacyPolicyUrl());
               })
             }
             .width('100%')
@@ -1147,12 +1141,12 @@ struct AccountSettingsRootPane {
           .width('100%')
           .alignItems(HorizontalAlign.Start)
         }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 16, bottom: 28 })
       }
       .width('100%')
       .layoutWeight(1)
-      .align(Alignment.Top)
+      .padding({ left: 16, right: 16 })
+      .contentStartOffset(16)
+      .contentEndOffset(28)
     }
     .width('100%')
     .height('100%')
@@ -1172,7 +1166,7 @@ struct AccountSettingsRootPane {
       Row({ space: 12 }) {
         if (iconKey === '__her_cat__') {
           Row() {
-            HerSmallCatView({ sizeVp: 19, strokeHex: this.palette.ink })
+            HerSmallCatView({ sizeVp: 20, filled: true })
           }
           .width(22)
           .height(22)
@@ -1215,16 +1209,14 @@ struct AccountSettingsRootPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 14, bottom: 14 })
       .onClick(() => {
-        triggerLightHaptic();
         onTap();
       })
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: iconKey.length > 0 ? 50 : 16 })
@@ -1259,7 +1251,7 @@ struct AccountSettingsRootPane {
               TrustedShieldGlyphView({
                 sizeVp: 15,
                 color: this.palette.success,
-                checkColor: '#FFFFFF',
+                checkColor: this.palette.fixedLight,
               })
             }
           }
@@ -1290,15 +1282,14 @@ struct AccountSettingsRootPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 11, bottom: 11 })
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.pushRoute(createRouteEntry('Machine', m.machineId, m.machineId));
       })
+      .bindContextMenu(MachineMenuItems(m, false, false), ResponseType.LongPress)
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 64 })
@@ -1347,7 +1338,6 @@ struct AccountDetailRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     this.busyProfileId = p.id;
-    triggerLightHaptic();
     try {
       const nextStatus = await eng.switchProfile(p.id);
       const label = p.account.length > 0 ? p.account : extractUrlHost(p.relayUrl);
@@ -1371,7 +1361,6 @@ struct AccountDetailRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
     this.busyProfileId = '__add__';
-    triggerLightHaptic();
     try {
       const newId = await eng.addProfile();
       if (newId.length > 0) {
@@ -1389,19 +1378,15 @@ struct AccountDetailRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.signingOutBusy) return;
     this.signingOutBusy = true;
-    triggerLightHaptic();
     try {
-      if (this.world.status.removed) {
+      const removed = this.world.status.removed;
+      if (removed) {
         await eng.leaveAccount();
       } else {
         await eng.signOutAccount();
       }
       this.confirmSignOutOpen = false;
-      AppStore.instance.routeStack = [];
-      AppStore.instance.selectedSessionId = '';
-      AppStore.instance.rootSessionId = '';
-      AppStore.instance.rootMachineId = '';
-      AppStore.instance.closeAccountSettings();
+      await AppStore.instance.ownerGone(!removed);
     } catch (err) {
       AppStore.instance.showProblem(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1446,19 +1431,6 @@ struct AccountDetailRoutePane {
   build() {
     Stack() {
       Column() {
-        if (AppStore.instance.accountSheetOpen) {
-          Row() {
-            Row()
-              .width(36)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor(this.palette.border)
-          }
-          .width('100%')
-          .padding({ top: 8, bottom: 2 })
-          .justifyContent(FlexAlign.Center)
-        }
-
         this.renderSubHeader(L('Account'))
 
         Scroll() {
@@ -1520,7 +1492,6 @@ struct AccountDetailRoutePane {
                     .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                     .onClick(() => {
-                      triggerLightHaptic();
                       if (AppStore.instance.getBoolPref('consoleOpened', false)) {
                         AppStore.instance.openExternalUrl(this.world.status.consoleUrl);
                       } else {
@@ -1533,10 +1504,9 @@ struct AccountDetailRoutePane {
                       (this.world.status.connectAddress.length > 0 || this.world.status.mcpUrl.length > 0)
                     ) {
                       Row() {
-                        Row()
-                          .width('100%')
-                          .height(0.5)
-                          .backgroundColor(this.palette.separator)
+                        Divider()
+                          .strokeWidth(0.5)
+                          .color(this.palette.separator)
                       }
                       .width('100%')
                       .padding({ left: 16 })
@@ -1641,11 +1611,11 @@ struct AccountDetailRoutePane {
                 .height(46)
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.warningSoft)
                 .fontColor(this.palette.warning)
                 .borderRadius(23)
                 .onClick(() => {
-                  triggerLightHaptic();
                   AppStore.instance.exitDemoMode(false);
                 })
             } else {
@@ -1657,32 +1627,9 @@ struct AccountDetailRoutePane {
                   .padding({ left: 12 })
 
                 Column() {
-                  Row() {
-                    Text(L('Sign Out…'))
-                      .fontSize(15)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.danger)
-                      .textAlign(TextAlign.Center)
-                      .width('100%')
-                  }
-                  .width('100%')
-                  .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-                  .onClick(() => {
-                    triggerLightHaptic();
-                    this.confirmSignOutOpen = true;
-                  })
-
-                  if (!this.world.status.removed) {
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
                     Row() {
-                      Row()
-                        .width('100%')
-                        .height(0.5)
-                        .backgroundColor(this.palette.separator)
-                    }
-                    .width('100%')
-
-                    Row() {
-                      Text(L('Erase Everything…'))
+                      Text(L('Sign Out…'))
                         .fontSize(15)
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.danger)
@@ -1690,9 +1637,73 @@ struct AccountDetailRoutePane {
                         .width('100%')
                     }
                     .width('100%')
+                  }
+                  .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
+                  .width('100%')
+                  .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+                  .onClick(() => {
+                    this.confirmSignOutOpen = true;
+                  })
+
+                  if (hostedAccountDeletionUrl(this.world.status).length > 0) {
+                    Row() {
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
+                    }
+                    .width('100%')
+
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row() {
+                        Text(L('Delete Account…'))
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.danger)
+                          .textAlign(TextAlign.Center)
+                          .width('100%')
+                      }
+                      .width('100%')
+                    }
+                    .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
+                    .backgroundColor(Color.Transparent)
+                    .width('100%')
                     .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                     .onClick(() => {
-                      triggerLightHaptic();
+                      const url = hostedAccountDeletionUrl(this.world.status);
+                      if (url.length > 0) {
+                        AppStore.instance.openExternalUrl(url);
+                      }
+                    })
+                  }
+
+                  if (!this.world.status.removed) {
+                    Row() {
+                      Divider()
+                        .strokeWidth(0.5)
+                        .color(this.palette.separator)
+                    }
+                    .width('100%')
+
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
+                      Row() {
+                        Text(L('Erase Everything…'))
+                          .fontSize(15)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.danger)
+                          .textAlign(TextAlign.Center)
+                          .width('100%')
+                      }
+                      .width('100%')
+                    }
+                    .borderRadius(0)
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
+                    .backgroundColor(Color.Transparent)
+                    .width('100%')
+                    .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+                    .onClick(() => {
                       AppStore.instance.pushRoute(createRouteEntry('Erase'));
                     })
                   }
@@ -1701,6 +1712,17 @@ struct AccountDetailRoutePane {
                 .backgroundColor(this.palette.surface)
                 .borderRadius(18)
                 .border({ width: 0.5, color: this.palette.border })
+
+                if (hostedAccountDeletionUrl(this.world.status).length > 0) {
+                  Text(
+                    L(
+                      'Delete Account opens the hosted account page in your browser. Erase Everything resets your workspace and its devices.'
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkTertiary)
+                    .padding({ left: 12, right: 12 })
+                }
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
@@ -1770,7 +1792,7 @@ struct AccountDetailRoutePane {
   @Builder
   renderSubHeader(title: string) {
     Row() {
-      Stack({ alignContent: Alignment.Center }) {
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
         HermeshSymbol({
           name: 'chevron.left',
           sizeVp: 17,
@@ -1778,12 +1800,14 @@ struct AccountDetailRoutePane {
           strokeWidth: 2.0,
         })
       }
+      .padding(0)
       .width(36)
       .height(36)
       .borderRadius(18)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surfaceElevated)
+      .accessibilityText(L('Back'))
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.popRoute();
       })
 
@@ -1828,17 +1852,15 @@ struct AccountDetailRoutePane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
       .onClick(() => {
-        triggerLightHaptic();
         copyTextToClipboard(address);
         AppStore.instance.showToast(L('Copied'));
       })
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -1900,10 +1922,9 @@ struct AccountDetailRoutePane {
       })
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 16 })
@@ -1920,59 +1941,16 @@ struct AccountDetailRoutePane {
     onConfirm: () => void,
     onCancel: () => void
   ) {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          onCancel();
-        })
-
-      Column({ space: 14 }) {
-        Text(title)
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-        Text(body)
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              onCancel();
-            })
-          Button(confirmLabel)
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(destructive ? this.palette.danger : this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(21)
-            .onClick(() => {
-              onConfirm();
-            })
-        }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: title,
+      message: body,
+      confirmLabel: confirmLabel,
+      cancelLabel: L('Cancel'),
+      destructive: destructive,
+      palette: this.palette,
+      onConfirm: onConfirm,
+      onCancel: onCancel,
+    })
   }
 }
 
@@ -2084,7 +2062,6 @@ struct SharingSettingsRoutePane {
     if (eng === null) return;
     this.savingName = true;
     this.nameError = '';
-    triggerLightHaptic();
     try {
       await eng.setOwnerAccountName(clean);
       this.editingName = false;
@@ -2101,7 +2078,6 @@ struct SharingSettingsRoutePane {
     const targetName = this.revokingPersonName;
     const ids = this.revokingShareIds.slice();
     this.busyAction = true;
-    triggerLightHaptic();
     try {
       for (let i = 0; i < ids.length; i++) {
         await eng.revokeCollaboratorShare(ids[i]);
@@ -2122,7 +2098,6 @@ struct SharingSettingsRoutePane {
     const eng = AppStore.instance.getEngine();
     if (item === null || eng === null || this.busyAction) return;
     this.busyAction = true;
-    triggerLightHaptic();
     try {
       await eng.leaveSharedSession(item.shareId);
       this.leavingItem = null;
@@ -2138,7 +2113,6 @@ struct SharingSettingsRoutePane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busyAction) return;
     this.busyAction = true;
-    triggerLightHaptic();
     try {
       await eng.decideShareRequest(req.offerId, approve);
       await this.loadMyShares();
@@ -2155,7 +2129,6 @@ struct SharingSettingsRoutePane {
   }
 
   private promptStopSharingAll(grp: SharedByMePersonGroup): void {
-    triggerLightHaptic();
     const allIds: Array<string> = [];
     for (let i = 0; i < grp.shares.length; i++) {
       allIds.push(grp.shares[i].shareId);
@@ -2165,7 +2138,6 @@ struct SharingSettingsRoutePane {
   }
 
   private openAcceptShareInvite(link: string): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('AcceptShare', link);
     s.extra = link;
     AppStore.instance.openSheet(s);
@@ -2174,21 +2146,8 @@ struct SharingSettingsRoutePane {
   build() {
     Stack() {
       Column() {
-        if (AppStore.instance.accountSheetOpen) {
-          Row() {
-            Row()
-              .width(36)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor(this.palette.border)
-          }
-          .width('100%')
-          .padding({ top: 8, bottom: 2 })
-          .justifyContent(FlexAlign.Center)
-        }
-
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -2196,12 +2155,14 @@ struct SharingSettingsRoutePane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
 
@@ -2246,6 +2207,7 @@ struct SharingSettingsRoutePane {
                         .height(38)
                         .fontSize(14)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.NORMAL)
                         .backgroundColor(this.palette.surfaceElevated)
                         .fontColor(this.palette.ink)
                         .borderRadius(19)
@@ -2258,11 +2220,12 @@ struct SharingSettingsRoutePane {
                         .height(38)
                         .fontSize(14)
                         .fontWeight(FontWeight.Medium)
+                        .buttonStyle(ButtonStyleMode.EMPHASIZED)
                         .backgroundColor(this.palette.brandAccent)
-                        .fontColor('#FFFFFF')
+                        .fontColor($r('app.color.fixed_light_content'))
                         .borderRadius(19)
                         .enabled(!this.savingName && this.draftName.trim().length > 0)
-                        .opacity(!this.savingName && this.draftName.trim().length > 0 ? 1.0 : 0.42)
+                        .opacity(!this.savingName && this.draftName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
                         .onClick(() => {
                           this.saveAccountName();
                         })
@@ -2290,7 +2253,6 @@ struct SharingSettingsRoutePane {
                   .width('100%')
                   .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.draftName = this.currentOverview().accountName;
                     this.nameError = '';
                     this.editingName = true;
@@ -2440,64 +2402,25 @@ struct SharingSettingsRoutePane {
 
       // Stop Sharing Confirmation Modal
       if (this.revokingShareIds.length > 0) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              if (!this.busyAction) {
-                this.revokingShareIds = [];
-                this.revokingPersonName = '';
-              }
-            })
-
-          Column({ space: 14 }) {
-            Text(L('Stop sharing with “%@”?', this.revokingPersonName))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .textAlign(TextAlign.Center)
-            Text(L('They can no longer see this session, and what their devices saved of it is cleared.'))
-              .fontSize(13.5)
-              .lineHeight(19)
-              .fontColor(this.palette.inkSecondary)
-              .textAlign(TextAlign.Center)
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.revokingShareIds = [];
-                  this.revokingPersonName = '';
-                })
-              Button(L('Stop Sharing'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(21)
-                .enabled(!this.busyAction)
-                .onClick(() => {
-                  this.confirmRevokeShares();
-                })
+        NativeConfirmDialogHost({
+          title: L('Stop sharing with “%@”?', this.revokingPersonName),
+          message: L('They can no longer see this session, and what their devices saved of it is cleared.'),
+          confirmLabel: L('Stop Sharing'),
+          cancelLabel: L('Cancel'),
+          destructive: true,
+          palette: this.palette,
+          onConfirm: () => {
+            if (!this.busyAction) {
+              this.confirmRevokeShares();
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            if (!this.busyAction) {
+              this.revokingShareIds = [];
+              this.revokingPersonName = '';
+            }
+          },
+        })
       }
 
       // Leave Shared Session Confirmation Modal
@@ -2526,6 +2449,7 @@ struct SharingSettingsRoutePane {
             .height(36)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(18)
@@ -2538,8 +2462,9 @@ struct SharingSettingsRoutePane {
             .height(36)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(18)
             .enabled(!this.busyAction)
             .onClick(() => {
@@ -2572,13 +2497,19 @@ struct SharingSettingsRoutePane {
           .fontColor(this.palette.inkSecondary)
         Blank()
         if (grp.shares.length > 1) {
-          Text(L('Stop Sharing All'))
-            .fontSize(12.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.danger)
-            .onClick(() => {
-              this.promptStopSharingAll(grp);
-            })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Text(L('Stop Sharing All'))
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.danger)
+          }
+          .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+          .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.promptStopSharingAll(grp);
+          })
         }
       }
       .width('100%')
@@ -2619,30 +2550,33 @@ struct SharingSettingsRoutePane {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeAccountSettings();
           AppStore.instance.openSessionById(entry.sessionId, entry.machineId, false);
         })
 
-        Text(L('Stop Sharing'))
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.danger)
-          .onClick(() => {
-            triggerLightHaptic();
-            this.revokingPersonName = entry.personName;
-            this.revokingShareIds = [entry.shareId];
-          })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Text(L('Stop Sharing'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.danger)
+        }
+        .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+        .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.revokingPersonName = entry.personName;
+          this.revokingShareIds = [entry.shareId];
+        })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -2668,8 +2602,9 @@ struct SharingSettingsRoutePane {
         .padding({ left: 14, right: 14 })
         .fontSize(12.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(16)
         .onClick(() => {
           this.openAcceptShareInvite(inv.link);
@@ -2690,7 +2625,7 @@ struct SharingSettingsRoutePane {
           Text(item.sharerName.length > 0 ? item.sharerName.slice(0, 1).toUpperCase() : '?')
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
         }
         .width(30)
         .height(30)
@@ -2713,29 +2648,32 @@ struct SharingSettingsRoutePane {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeAccountSettings();
           AppStore.instance.openSessionById(item.sessionId, item.machineId, false);
         })
 
-        Text(L('Remove'))
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.danger)
-          .onClick(() => {
-            triggerLightHaptic();
-            this.leavingItem = item;
-          })
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Text(L('Remove'))
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.danger)
+        }
+        .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+        .borderRadius(6)
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.leavingItem = item;
+        })
       }
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 58 })
@@ -2746,67 +2684,27 @@ struct SharingSettingsRoutePane {
 
   @Builder
   renderLeaveConfirmModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          if (!this.busyAction) {
-            this.leavingItem = null;
-          }
-        })
-
-      Column({ space: 14 }) {
-        Text(L('Remove this share?'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-        Text(
-          L(
-            'You can no longer see this session, and what this device saved of it is cleared. To see it again, %@ needs to invite you again.',
-            this.leavingItem !== null ? this.leavingItem.sharerName : ''
-          )
-        )
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              this.leavingItem = null;
-            })
-          Button(L('Remove'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(21)
-            .enabled(!this.busyAction)
-            .onClick(() => {
-              this.confirmLeaveSharedSession();
-            })
+    NativeConfirmDialogHost({
+      title: L('Remove this share?'),
+      message: L(
+        'You can no longer see this session, and what this device saved of it is cleared. To see it again, %@ needs to invite you again.',
+        this.leavingItem !== null ? this.leavingItem.sharerName : ''
+      ),
+      confirmLabel: L('Remove'),
+      cancelLabel: L('Cancel'),
+      destructive: true,
+      palette: this.palette,
+      onConfirm: () => {
+        if (!this.busyAction) {
+          this.confirmLeaveSharedSession();
         }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      },
+      onCancel: () => {
+        if (!this.busyAction) {
+          this.leavingItem = null;
+        }
+      },
+    })
   }
 }
 
@@ -2867,9 +2765,7 @@ struct TrustedDevicesRoutePane {
     const eng = AppStore.instance.getEngine();
     if (target === null || eng === null || this.busyRemoving) return;
     this.busyRemoving = true;
-    triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.removeDevice(target.keyId);
       this.removingDevice = null;
     } catch (err) {
@@ -2882,21 +2778,8 @@ struct TrustedDevicesRoutePane {
   build() {
     Stack() {
       Column() {
-        if (AppStore.instance.accountSheetOpen) {
-          Row() {
-            Row()
-              .width(36)
-              .height(4)
-              .borderRadius(2)
-              .backgroundColor(this.palette.border)
-          }
-          .width('100%')
-          .padding({ top: 8, bottom: 2 })
-          .justifyContent(FlexAlign.Center)
-        }
-
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -2904,12 +2787,14 @@ struct TrustedDevicesRoutePane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
 
@@ -2959,7 +2844,6 @@ struct TrustedDevicesRoutePane {
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   AppStore.instance.openSheet(createSheetEntry('AddDevice'));
                 })
               }
@@ -3037,7 +2921,7 @@ struct TrustedDevicesRoutePane {
             TrustedShieldGlyphView({
               sizeVp: 14,
               color: this.palette.success,
-              checkColor: '#FFFFFF',
+              checkColor: this.palette.fixedLight,
             })
           }
           Text(this.deviceRoleSubtitle(d))
@@ -3048,24 +2932,25 @@ struct TrustedDevicesRoutePane {
         .alignItems(HorizontalAlign.Start)
 
         if (!this.isThisDevice(d)) {
-          Row({ space: 4 }) {
-            HermeshSymbol({
-              name: 'trash',
-              sizeVp: 13,
-              color: this.palette.danger,
-            })
-            Text(L('Remove'))
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.danger)
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 4 }) {
+              HermeshSymbol({
+                name: 'trash',
+                sizeVp: 13,
+                color: this.palette.danger,
+              })
+              Text(L('Remove'))
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.danger)
+            }
           }
           .height(30)
           .padding({ left: 10, right: 12 })
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.dangerSoft)
           .borderRadius(15)
-          .alignItems(VerticalAlign.Center)
           .onClick(() => {
-            triggerLightHaptic();
             this.removingDevice = d;
           })
         }
@@ -3074,10 +2959,9 @@ struct TrustedDevicesRoutePane {
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 62 })
@@ -3087,66 +2971,26 @@ struct TrustedDevicesRoutePane {
 
   @Builder
   renderRemoveDeviceModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          if (!this.busyRemoving) {
-            this.removingDevice = null;
-          }
-        })
-
-      Column({ space: 14 }) {
-        Text(L('Remove the trusted device “%@”?', this.removingDevice !== null ? this.removingDevice.label : ''))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-          .textAlign(TextAlign.Center)
-        Text(
-          L(
-            'This device will immediately lose approval rights and its own machine will be removed. Machines and agents it previously approved will be re-signed by this iPhone so they keep working (requires Face ID).'
-          )
-        )
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              this.removingDevice = null;
-            })
-          Button(L('Remove'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.danger)
-            .fontColor('#FFFFFF')
-            .borderRadius(21)
-            .enabled(!this.busyRemoving)
-            .onClick(() => {
-              this.confirmRemoveDevice();
-            })
+    NativeConfirmDialogHost({
+      title: L('Remove the trusted device “%@”?', this.removingDevice !== null ? this.removingDevice.label : ''),
+      message: L(
+        'This device will immediately lose approval rights and its own machine will be removed. Machines and agents it previously approved will be re-signed by this iPhone so they keep working (requires Face ID).'
+      ),
+      confirmLabel: L('Remove'),
+      cancelLabel: L('Cancel'),
+      destructive: true,
+      palette: this.palette,
+      onConfirm: () => {
+        if (!this.busyRemoving) {
+          this.confirmRemoveDevice();
         }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 390 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      },
+      onCancel: () => {
+        if (!this.busyRemoving) {
+          this.removingDevice = null;
+        }
+      },
+    })
   }
 }
 
@@ -3166,28 +3010,14 @@ struct AppearanceRoutePane {
   }
 
   private selectMode(mode: string): void {
-    triggerLightHaptic();
     this.currentMode = mode;
     AppStore.instance.setAppearanceMode(mode);
   }
 
   build() {
     Column() {
-      if (AppStore.instance.accountSheetOpen) {
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
       Row() {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 17,
@@ -3195,12 +3025,14 @@ struct AppearanceRoutePane {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(36)
         .height(36)
         .borderRadius(18)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Back'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.popRoute();
         })
 
@@ -3242,53 +3074,50 @@ struct AppearanceRoutePane {
 
   @Builder
   renderAppearanceCard(tag: string, title: string) {
-    Column({ space: 8 }) {
-      // Miniature Phone Preview
-      Row() {
-        if (tag === 'system') {
-          this.renderMiniHalf('#F2F2F7', '#FFFFFF', '#AEAEB2', true)
-          this.renderMiniHalf('#0B0B0D', '#222227', '#6E6E73', false)
-        } else if (tag === 'dark') {
-          this.renderMiniFull('#0B0B0D', '#222227', '#6E6E73')
-        } else {
-          this.renderMiniFull('#F2F2F7', '#FFFFFF', '#AEAEB2')
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 8 }) {
+        // Miniature Phone Preview
+        Row() {
+          if (tag === 'system') {
+            this.renderMiniHalf('#F2F2F7', '#FFFFFF', '#AEAEB2', true)
+            this.renderMiniHalf('#0B0B0D', '#222227', '#6E6E73', false)
+          } else if (tag === 'dark') {
+            this.renderMiniFull('#0B0B0D', '#222227', '#6E6E73')
+          } else {
+            this.renderMiniFull('#F2F2F7', '#FFFFFF', '#AEAEB2')
+          }
         }
-      }
-      .width(68)
-      .height(80)
-      .borderRadius(14)
-      .clip(true)
-      .border({
-        width: this.currentMode === tag ? 2.5 : 1,
-        color: this.currentMode === tag ? this.palette.brandAccent : this.palette.border,
-      })
+        .width(68)
+        .height(80)
+        .borderRadius(14)
+        .clip(true)
+        .border({
+          width: this.currentMode === tag ? 2.5 : 1,
+          color: this.currentMode === tag ? this.palette.brandAccent : this.palette.border,
+        })
 
-      Text(title)
-        .fontSize(13.5)
-        .fontWeight(this.currentMode === tag ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(this.palette.ink)
+        Text(title)
+          .fontSize(13.5)
+          .fontWeight(this.currentMode === tag ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.palette.ink)
 
-      Stack({ alignContent: Alignment.Center }) {
-        if (this.currentMode === tag) {
-          HermeshSymbol({
-            name: 'checkmark',
-            sizeVp: 12.5,
-            color: '#FFFFFF',
-            strokeWidth: 2.3,
-          })
-        }
+        Radio({ value: tag, group: 'appearance-mode' })
+          .checked(this.currentMode === tag)
+          .radioStyle({ checkedBackgroundColor: this.palette.brandAccent })
+          .width(20)
+          .height(20)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
       }
-      .width(22)
-      .height(22)
-      .borderRadius(11)
-      .backgroundColor(this.currentMode === tag ? this.palette.brandAccent : 'transparent')
-      .border({
-        width: 1.5,
-        color: this.currentMode === tag ? this.palette.brandAccent : this.palette.inkTertiary,
-      })
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
     }
     .layoutWeight(1)
-    .alignItems(HorizontalAlign.Center)
+    .padding(0)
+    .borderRadius(14)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
+    .accessibilitySelected(this.currentMode === tag)
     .onClick(() => {
       this.selectMode(tag);
     })
@@ -3349,14 +3178,28 @@ struct NotificationsRoutePane {
 
   @State prefs: NotificationPrefsDto = AppStore.instance.getNotificationPrefs();
   @State osNotificationsEnabled: boolean = checkOsNotificationsEnabledSync();
+  @State asksOnlyInUse: boolean = false;
+  @State onlyInUseToggleOn: boolean = AppStore.instance.getNotificationPrefs().onlyInUse;
+  @State activitySupported: boolean = AppStore.instance.world.activity !== null;
 
   private unsubscribeStore: (() => void) | null = null;
   private lastBgEpoch: number = -1;
 
   aboutToAppear(): void {
     this.lastBgEpoch = AppStore.instance.backgroundEpoch;
+    this.prefs = AppStore.instance.getNotificationPrefs();
+    this.onlyInUseToggleOn = this.prefs.onlyInUse;
+    this.activitySupported = AppStore.instance.world.activity !== null;
     this.refreshOsNotificationPermission();
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
+      this.activitySupported = AppStore.instance.world.activity !== null;
+      const latestPrefs = AppStore.instance.getNotificationPrefs();
+      if (latestPrefs.onlyInUse !== this.prefs.onlyInUse) {
+        this.prefs = latestPrefs;
+        if (!this.asksOnlyInUse) {
+          this.onlyInUseToggleOn = latestPrefs.onlyInUse;
+        }
+      }
       if (AppStore.instance.backgroundEpoch !== this.lastBgEpoch) {
         this.lastBgEpoch = AppStore.instance.backgroundEpoch;
         this.refreshOsNotificationPermission();
@@ -3386,7 +3229,6 @@ struct NotificationsRoutePane {
   }
 
   private async openSystemNotificationSettings(): Promise<void> {
-    triggerLightHaptic();
     const ctx = AppStore.instance.getAbilityContext();
     if (ctx === null) return;
     try {
@@ -3394,6 +3236,7 @@ struct NotificationsRoutePane {
     } catch {
       try {
         await notificationManager.requestEnableNotification(ctx);
+        AppStore.instance.refreshPushRegistration();
       } catch {
         // Best-effort system notification settings open
       }
@@ -3402,6 +3245,7 @@ struct NotificationsRoutePane {
   }
 
   private isPrefFieldEnabled(field: string): boolean {
+    if (field === 'onlyInUse') return this.prefs.onlyInUse;
     if (field === 'herReplies') return this.prefs.herReplies;
     if (field === 'results') return this.prefs.results;
     if (field === 'sessionsStarted') return this.prefs.sessionsStarted;
@@ -3412,6 +3256,7 @@ struct NotificationsRoutePane {
 
   private updatePrefField(field: string, value: boolean): void {
     const next: NotificationPrefsDto = {
+      onlyInUse: field === 'onlyInUse' ? value : this.prefs.onlyInUse,
       herReplies: field === 'herReplies' ? value : this.prefs.herReplies,
       results: field === 'results' ? value : this.prefs.results,
       sessionsStarted: field === 'sessionsStarted' ? value : this.prefs.sessionsStarted,
@@ -3422,40 +3267,36 @@ struct NotificationsRoutePane {
     AppStore.instance.setNotificationPrefs(next);
   }
 
+  private setOnlyInUse(on: boolean): void {
+    AppStore.instance.setBoolPref('notificationPrefs.onlyInUseTold', true);
+    this.onlyInUseToggleOn = on;
+    this.updatePrefField('onlyInUse', on);
+  }
+
   build() {
-    Column() {
-      if (AppStore.instance.accountSheetOpen) {
+    Stack() {
+      Column() {
         Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
-      Row() {
-        Stack({ alignContent: Alignment.Center }) {
-          HermeshSymbol({
-            name: 'chevron.left',
-            sizeVp: 17,
-            color: this.palette.ink,
-            strokeWidth: 2.0,
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            HermeshSymbol({
+              name: 'chevron.left',
+              sizeVp: 17,
+              color: this.palette.ink,
+              strokeWidth: 2.0,
+            })
+          }
+          .padding(0)
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
+          .onClick(() => {
+            AppStore.instance.popRoute();
           })
-        }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .backgroundColor(this.palette.surfaceElevated)
-        .onClick(() => {
-          triggerLightHaptic();
-          AppStore.instance.popRoute();
-        })
 
-        Text(L('Notifications'))
+          Text(L('Notifications'))
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
@@ -3573,6 +3414,52 @@ struct NotificationsRoutePane {
           .width('100%')
           .alignItems(HorizontalAlign.Start)
 
+          // Section 2.5: Only Notify the Device in Use (iOS AccountSheet.swift:400-420 parity)
+          if (this.activitySupported || this.prefs.onlyInUse) {
+            Column({ space: 6 }) {
+              Column() {
+                Row({ space: 12 }) {
+                  Text(L('Only Notify the Device in Use'))
+                    .fontSize(15)
+                    .fontColor(this.palette.ink)
+                    .layoutWeight(1)
+
+                  Toggle({ type: ToggleType.Switch, isOn: this.onlyInUseToggleOn })
+                    .id('notify-only-in-use')
+                    .selectedColor(this.palette.brandAccent)
+                    .enabled(this.osNotificationsEnabled || this.prefs.onlyInUse)
+                    .onChange((val: boolean) => {
+                      if (val === this.onlyInUseToggleOn) return;
+                      if (val) {
+                        this.onlyInUseToggleOn = true;
+                        this.asksOnlyInUse = true;
+                      } else {
+                        this.setOnlyInUse(false);
+                      }
+                    })
+                }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 11, bottom: 11 })
+              }
+              .width('100%')
+              .backgroundColor(this.palette.surface)
+              .borderRadius(18)
+              .border({ width: 0.5, color: this.palette.border })
+
+              Text(
+                L(
+                  'While you use your Mac, %@ stays quiet. It notifies you once you leave.',
+                  AppStore.instance.wideLayout ? 'Tablet' : 'Phone'
+                )
+              )
+                .fontSize(12)
+                .fontColor(this.palette.inkTertiary)
+                .padding({ left: 12, right: 12 })
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Start)
+          }
+
           // Section 3: System Notification Settings
           Column({ space: 6 }) {
             Column() {
@@ -3619,6 +3506,29 @@ struct NotificationsRoutePane {
     }
     .width('100%')
     .height('100%')
+
+    if (this.asksOnlyInUse) {
+      NativeConfirmDialogHost({
+        title: L('Turn On “Only Notify the Device in Use”?'),
+        message: L(
+          'To know which device to notify, your devices regularly report whether they are in use. Only this state is reported, and no other information.'
+        ),
+        confirmLabel: L('Turn On (Only Notify the Device in Use)'),
+        cancelLabel: L('Cancel'),
+        palette: this.palette,
+        onConfirm: () => {
+          this.asksOnlyInUse = false;
+          this.setOnlyInUse(true);
+        },
+        onCancel: () => {
+          this.asksOnlyInUse = false;
+          this.onlyInUseToggleOn = this.prefs.onlyInUse;
+        },
+      })
+    }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -3643,10 +3553,9 @@ struct NotificationsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -3663,6 +3572,7 @@ struct NotificationsRoutePane {
 
 @Component
 struct NetworkDiagnosticsRoutePane {
+  @Prop machineId: string = '';
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
@@ -3689,7 +3599,6 @@ struct NetworkDiagnosticsRoutePane {
 
   private async saveDiagnosticsToFile(): Promise<void> {
     if (this.diagnosticsText.length === 0) return;
-    triggerLightHaptic();
     const enc = new util.TextEncoder();
     const bytes = enc.encodeInto(this.diagnosticsText);
     await AppStore.instance.saveBytesWithDocumentPicker('hermesh-diagnostics.txt', bytes);
@@ -3723,13 +3632,14 @@ struct NetworkDiagnosticsRoutePane {
   }
 
   private primaryMachine(): MachineDto | null {
-    const herMid = AppStore.instance.herState.machineId;
-    if (herMid.length > 0) {
+    const preferredId = this.machineId || AppStore.instance.herState.machineId;
+    if (preferredId.length > 0) {
       for (let i = 0; i < this.world.machines.length; i++) {
-        if (this.world.machines[i].machineId === herMid) {
+        if (this.world.machines[i].machineId === preferredId) {
           return this.world.machines[i];
         }
       }
+      if (this.machineId.length > 0) return null;
     }
     for (let i = 0; i < this.world.machines.length; i++) {
       if (this.world.machines[i].online) {
@@ -3742,7 +3652,7 @@ struct NetworkDiagnosticsRoutePane {
   private heroPresentation(): DiagnosticPresentation {
     const st = this.world.status;
     const m = this.primaryMachine();
-    if (!st.relayConnected && st.relayPhase === 'offline') {
+    if (AppStore.instance.isNetworkOffline() || (!st.relayConnected && st.relayPhase === 'offline')) {
       return {
         symbol: 'wifi.slash',
         statusSymbol: 'exclamationmark.triangle.fill',
@@ -4035,26 +3945,54 @@ struct NetworkDiagnosticsRoutePane {
     };
   }
 
+  private displayMachinesForDiag(): Array<MachineDto> {
+    if (this.machineId.length > 0) {
+      const only = this.world.machines.filter((m: MachineDto) => m.machineId === this.machineId);
+      if (only.length > 0) return only;
+    }
+    return this.world.machines;
+  }
+
+  private networkKindDisplayLabel(kind: string): string {
+    if (kind === 'offline') return L('Offline');
+    if (kind === 'wifi+cell') return `${L('Wi-Fi')} + ${L('Cellular')}`;
+    if (kind === 'wifi') return L('Wi-Fi');
+    if (kind === 'cell') return L('Cellular');
+    return '';
+  }
+
   private thisDevicePresentation(): DiagnosticPresentation {
+    const netKind: string = AppStore.instance.networkKind;
     const isOffline: boolean =
-      !this.world.status.relayConnected && this.world.status.relayPhase === 'offline';
+      AppStore.instance.isNetworkOffline() ||
+      (!this.world.status.relayConnected && this.world.status.relayPhase === 'offline');
     const curDev: DeviceDto | null = this.findCurrentDevice();
     const rawLabel: string = curDev !== null ? curDev.label.trim() : '';
     const hasDistinctLabel: boolean =
       rawLabel.length > 0 && rawLabel !== L('This phone') && rawLabel !== L('This iPhone');
-    const subText: string = isOffline
-      ? hasDistinctLabel
-        ? `${rawLabel} · ${L('No network')}`
-        : L('No network')
-      : hasDistinctLabel
-        ? rawLabel
-        : 'HarmonyOS';
+    const netLabel: string = this.networkKindDisplayLabel(netKind);
+    const subParts: Array<string> = [];
+    if (hasDistinctLabel) subParts.push(rawLabel);
+    if (isOffline) {
+      subParts.push(L('No network'));
+    } else if (netLabel.length > 0) {
+      subParts.push(netLabel);
+    } else if (!hasDistinctLabel) {
+      subParts.push('HarmonyOS');
+    }
+    const sym: string = isOffline
+      ? 'wifi.slash'
+      : netKind.includes('wifi')
+        ? 'wifi'
+        : netKind === 'cell'
+          ? 'waveform'
+          : 'iphone';
     const info: DiagnosticPresentation = {
-      symbol: 'iphone',
+      symbol: sym,
       statusSymbol: isOffline ? 'exclamationmark.triangle.fill' : 'checkmark.circle.fill',
       title: L('This phone'),
-      subtitle: subText,
-      badge: isOffline ? L('No network') : L('Healthy'),
+      subtitle: subParts.join(' · '),
+      badge: isOffline ? L('No network') : (netLabel.length > 0 ? netLabel : L('Healthy')),
       colorHex: isOffline ? this.palette.warning : this.palette.success,
       softBgHex: isOffline ? this.palette.warningSoft : this.palette.successSoft,
       iconColorHex: isOffline ? this.palette.danger : this.palette.brandAccent,
@@ -4066,21 +4004,8 @@ struct NetworkDiagnosticsRoutePane {
 
   build() {
     Column() {
-      if (AppStore.instance.accountSheetOpen) {
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
       Row() {
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'chevron.left',
             sizeVp: 17,
@@ -4088,12 +4013,14 @@ struct NetworkDiagnosticsRoutePane {
             strokeWidth: 2.0,
           })
         }
+        .padding(0)
         .width(36)
         .height(36)
         .borderRadius(18)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Back'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.popRoute();
         })
 
@@ -4135,7 +4062,7 @@ struct NetworkDiagnosticsRoutePane {
           .alignItems(HorizontalAlign.Start)
 
           // 3. Machines Tunnels
-          if (this.world.machines.length > 0) {
+          if (this.displayMachinesForDiag().length > 0) {
             Column({ space: 6 }) {
               Text(L('Machines'))
                 .fontSize(12.5)
@@ -4145,12 +4072,12 @@ struct NetworkDiagnosticsRoutePane {
 
               Column() {
                 ForEach(
-                  this.world.machines,
+                  this.displayMachinesForDiag(),
                   (m: MachineDto, idx: number) => {
-                    this.renderMachineDiagRow(m, idx < this.world.machines.length - 1)
+                    this.renderMachineDiagRow(m, idx < this.displayMachinesForDiag().length - 1)
                   },
                   (m: MachineDto, idx: number) =>
-                    `diag-m-${idx}-${this.world.machines.length}-${m.machineId}-${m.name}-${m.platform}-${m.online}-${m.tunnelPhase}-${m.tunnelPath}-${m.tunnelRttMs}-${m.tunnelLastError}-${m.unreachableError}-${this.isTrustedDeviceMachine(m.machineId)}`
+                    `diag-m-${idx}-${this.displayMachinesForDiag().length}-${m.machineId}-${m.name}-${m.platform}-${m.online}-${m.tunnelPhase}-${m.tunnelPath}-${m.tunnelRttMs}-${m.tunnelLastError}-${m.unreachableError}-${this.isTrustedDeviceMachine(m.machineId)}`
                 )
               }
               .width('100%')
@@ -4187,22 +4114,22 @@ struct NetworkDiagnosticsRoutePane {
               HermeshSymbol({
                 name: 'arrow.clockwise',
                 sizeVp: 16,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 2.0,
               })
               Text(L('Reconnect Now'))
                 .fontSize(15)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .alignItems(VerticalAlign.Center)
           }
           .width('100%')
           .height(46)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(23)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.reconnectNetworkNow();
             this.refreshDiagnosticsLog();
           })
@@ -4215,14 +4142,19 @@ struct NetworkDiagnosticsRoutePane {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.inkSecondary)
               Blank()
-              Text(L('Refresh'))
-                .fontSize(12.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .onClick(() => {
-                  triggerLightHaptic();
-                  this.refreshDiagnosticsLog();
-                })
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Text(L('Refresh'))
+                  .fontSize(12.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .borderRadius(6)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .backgroundColor(Color.Transparent)
+              .onClick(() => {
+                this.refreshDiagnosticsLog();
+              })
             }
             .width('100%')
             .padding({ left: 12, right: 12 })
@@ -4273,12 +4205,12 @@ struct NetworkDiagnosticsRoutePane {
                 }
                 .layoutWeight(1)
                 .height(38)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(19)
                 .enabled(this.diagnosticsText.length > 0)
-                .opacity(this.diagnosticsText.length > 0 ? 1.0 : 0.42)
+                .opacity(this.diagnosticsText.length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
-                  triggerLightHaptic();
                   copyTextToClipboard(this.diagnosticsText);
                   AppStore.instance.showToast(L('Copied'));
                 })
@@ -4299,10 +4231,11 @@ struct NetworkDiagnosticsRoutePane {
                 }
                 .layoutWeight(1)
                 .height(38)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .borderRadius(19)
                 .enabled(this.diagnosticsText.length > 0)
-                .opacity(this.diagnosticsText.length > 0 ? 1.0 : 0.42)
+                .opacity(this.diagnosticsText.length > 0 ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
                   this.saveDiagnosticsToFile();
                 })
@@ -4419,7 +4352,7 @@ struct NetworkDiagnosticsRoutePane {
                 TrustedShieldGlyphView({
                   sizeVp: 14,
                   color: this.palette.success,
-                  checkColor: '#FFFFFF',
+                  checkColor: this.palette.fixedLight,
                 })
               }
             }
@@ -4472,10 +4405,9 @@ struct NetworkDiagnosticsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 62 })
@@ -4565,10 +4497,9 @@ struct NetworkDiagnosticsRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 60 })
@@ -4702,9 +4633,7 @@ struct TwoStepEraseRoutePane {
     this.working = true;
     this.errorText = '';
     AppStore.instance.eraseInProgress = true;
-    triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       const id = await eng.startTwoStepErase();
       if (this.unmounted) return;
       this.eraseId = id;
@@ -4747,17 +4676,13 @@ struct TwoStepEraseRoutePane {
     this.errorText = '';
     AppStore.instance.eraseInProgress = true;
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.finishTwoStepErase();
       this.working = false;
       AppStore.instance.eraseInProgress = false;
-      AppStore.instance.routeStack = [];
-      AppStore.instance.selectedSessionId = '';
-      AppStore.instance.rootSessionId = '';
-      AppStore.instance.rootMachineId = '';
-      AppStore.instance.closeAccountSettings();
+      await AppStore.instance.ownerGone(false);
+      AppStore.instance.clearErasedDeviceSettings();
     } catch (err) {
-      AppStore.instance.eraseInProgress = false;
+      AppStore.instance.eraseInProgress = this.eraseId.length > 0;
       const msg = err instanceof Error ? err.message : String(err);
       if (!this.unmounted) {
         this.working = false;
@@ -4768,23 +4693,10 @@ struct TwoStepEraseRoutePane {
 
   build() {
     Column() {
-      if (AppStore.instance.accountSheetOpen) {
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-      }
-
       // Header (Back button hidden while erase is in progress)
       Row() {
         if (this.eraseId.length === 0 && !this.working && !AppStore.instance.eraseInProgress) {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -4792,12 +4704,14 @@ struct TwoStepEraseRoutePane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.popRoute();
           })
         } else {
@@ -4970,11 +4884,12 @@ struct TwoStepEraseRoutePane {
         .height(46)
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.danger)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
         .enabled(this.confirmationMatches() && this.itemsLoaded && !this.working)
-        .opacity(this.confirmationMatches() && this.itemsLoaded && !this.working ? 1.0 : 0.42)
+        .opacity(this.confirmationMatches() && this.itemsLoaded && !this.working ? 1.0 : this.palette.disabledOpacity)
         .onClick(() => {
           this.startTwoStepWipe();
         })
@@ -5010,10 +4925,9 @@ struct TwoStepEraseRoutePane {
       .alignItems(HorizontalAlign.Start)
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 14 })
@@ -5061,11 +4975,11 @@ struct TwoStepEraseRoutePane {
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.danger)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
           .onClick(() => {
-            triggerLightHaptic();
             this.finishSecondStep();
           })
       }
@@ -5128,10 +5042,9 @@ struct TwoStepEraseRoutePane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -5147,13 +5060,65 @@ struct TwoStepEraseRoutePane {
 
 @Component
 export struct ManagementSheetDispatcherView {
-  @Prop sheet: AppSheetEntry = createSheetEntry('AddMachine');
+  @Prop @Watch('onDemoSheetChanged') sheet: AppSheetEntry = createSheetEntry('AddMachine');
   @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
+  @State demoPreparing: boolean = false;
+
+  aboutToAppear(): void {
+    this.maybeStartDemoPairing();
+  }
+
+  private onDemoSheetChanged(): void {
+    this.maybeStartDemoPairing();
+  }
+
+  private isDemoPairingSheet(): boolean {
+    return (
+      AppStore.instance.isDemo &&
+      (this.sheet.kind === 'AddMachine' ||
+        this.sheet.kind === 'Scan' ||
+        this.sheet.kind === 'AddDevice' ||
+        this.sheet.kind === 'ConnectAgent')
+    );
+  }
+
+  private maybeStartDemoPairing(): void {
+    if (!this.isDemoPairingSheet() || this.demoPreparing) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    this.demoPreparing = true;
+    const kind: string =
+      this.sheet.kind === 'ConnectAgent' ? 'client' : this.sheet.kind === 'AddDevice' ? 'device' : 'machine';
+    eng
+      .simulateDemoPairing(kind)
+      .then((code: string) => {
+        this.demoPreparing = false;
+        if (code.length > 0) {
+          AppStore.instance.openSheet(createSheetEntry('Pairing', code));
+        }
+      })
+      .catch(() => {
+        this.demoPreparing = false;
+      });
+  }
 
   build() {
     Column() {
-      if (this.sheet.kind === 'AddMachine') {
+      if (this.isDemoPairingSheet()) {
+        Column({ space: 12 }) {
+          LoadingProgress()
+            .width(28)
+            .height(28)
+            .color(this.palette.inkSecondary)
+          Text(L('Preparing a simulated request…'))
+            .fontSize(14)
+            .fontColor(this.palette.inkSecondary)
+        }
+        .width('100%')
+        .padding(36)
+        .justifyContent(FlexAlign.Center)
+      } else if (this.sheet.kind === 'AddMachine') {
         AddMachineSheetPane({
           world: this.world,
           palette: this.palette,
@@ -5299,9 +5264,26 @@ struct AddMachineSheetPane {
     if (viaApp && this.osKind === 'linux') {
       return;
     }
-    triggerLightHaptic();
     this.preferApp = viaApp;
     this.forThisDevice = false;
+  }
+
+  private chooseTerminalOnThisDevice(): void {
+    this.forThisDevice = true;
+  }
+
+  @Builder
+  renderCantScanMenu() {
+    Menu() {
+      MenuItem({ content: L('Enter a Pairing Code') })
+        .onClick(() => {
+          AppStore.instance.openSheet(createSheetEntry('EnterCode'));
+        })
+      MenuItem({ content: L('Install from a Terminal on This iPhone') })
+        .onClick(() => {
+          this.chooseTerminalOnThisDevice();
+        })
+    }
   }
 
   private codeCardDisplayText(kind: string): string {
@@ -5324,18 +5306,6 @@ struct AddMachineSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
@@ -5345,7 +5315,7 @@ struct AddMachineSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -5355,10 +5325,10 @@ struct AddMachineSheetPane {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -5375,15 +5345,17 @@ struct AddMachineSheetPane {
           }
           .width('100%')
 
-          // Install Mode Segmented Toggle
-          Row({ space: 4 }) {
-            this.renderModeTab(true, L('Install the App'))
-            this.renderModeTab(false, L('Terminal Command'))
-          }
-          .width('100%')
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(11)
+          // Install Mode Segmented Toggle (native CapsuleSegmentButtonV2)
+          HermeshSegmentControl({
+            labels: [L('Install the App'), L('Terminal Command')],
+            selectedIndex: this.isViaApp() ? 0 : 1,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              this.selectInstallMode(idx === 0);
+            },
+          })
+            .width('100%')
 
           Text(
             this.osKind === 'linux'
@@ -5419,6 +5391,37 @@ struct AddMachineSheetPane {
 
               if (this.usesQrScanFlow()) {
                 this.renderStepHeader('2', L('Scan the code it shows'))
+                Button({ type: ButtonType.Capsule }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'qrcode.viewfinder',
+                      sizeVp: 17,
+                      color: this.palette.fixedLight,
+                      strokeWidth: 1.9,
+                    })
+                    Text(L('Scan the Code'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.fixed_light_content'))
+                  }
+                  .alignItems(VerticalAlign.Center)
+                }
+                .width('100%')
+                .height(44)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
+                .backgroundColor(this.palette.brandAccent)
+                .borderRadius(22)
+                .onClick(() => {
+                  AppStore.instance.scanAndRouteQr();
+                })
+
+                Button(L('Can’t Scan?'))
+                  .height(34)
+                  .fontSize(13)
+                  .fontColor(this.palette.brandAccent)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
+                  .bindMenu(this.renderCantScanMenu())
               } else {
                 this.renderStepHeader('2', L('Approve it here'))
               }
@@ -5431,70 +5434,47 @@ struct AddMachineSheetPane {
           .border({ width: 0.5, color: this.palette.border })
           .alignItems(HorizontalAlign.Start)
 
-          // Primary Scan QR & Enter Pairing Code Actions
-          Button({ type: ButtonType.Capsule }) {
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'qrcode.viewfinder',
-                sizeVp: 17,
-                color: '#FFFFFF',
-                strokeWidth: 1.9,
-              })
-              Text(L('Scan the QR Code'))
-                .fontSize(15)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+          // Waiting line and Enter a Pairing Code (hidden while the scan flow offers both under "Can’t Scan?")
+          if (!this.usesQrScanFlow()) {
+            if (this.pendingMachinePairing() !== null) {
+              this.renderLivePairingButton()
+            } else {
+              Row({ space: 8 }) {
+                MovingMarkView({
+                  sizeVp: 18,
+                  motion: 'wait',
+                  isDark: this.palette.isDark,
+                })
+                Text(L('Waiting for that machine to connect…'))
+                  .fontSize(12.5)
+                  .fontColor(this.palette.inkSecondary)
+              }
+              .width('100%')
+              .justifyContent(FlexAlign.Center)
             }
-            .alignItems(VerticalAlign.Center)
-          }
-          .width('100%')
-          .height(46)
-          .backgroundColor(this.palette.brandAccent)
-          .borderRadius(23)
-          .onClick(() => {
-            triggerLightHaptic();
-            AppStore.instance.scanAndRouteQr();
-          })
 
-          Button({ type: ButtonType.Capsule }) {
-            Row({ space: 8 }) {
-              HermeshSymbol({
-                name: 'keyboard',
-                sizeVp: 16,
-                color: this.palette.ink,
-              })
-              Text(L('Enter a Pairing Code…'))
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-            }
-            .alignItems(VerticalAlign.Center)
-          }
-          .width('100%')
-          .height(44)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(22)
-          .onClick(() => {
-            triggerLightHaptic();
-            AppStore.instance.openSheet(createSheetEntry('EnterCode'));
-          })
-
-          // Live Incoming Machine Pairing Banner or Waiting Line
-          if (this.pendingMachinePairing() !== null) {
-            this.renderLivePairingButton()
-          } else {
-            Row({ space: 8 }) {
-              MovingMarkView({
-                sizeVp: 18,
-                motion: 'wait',
-                isDark: this.palette.isDark,
-              })
-              Text(L('Waiting for that machine to connect…'))
-                .fontSize(12.5)
-                .fontColor(this.palette.inkSecondary)
+            Button({ type: ButtonType.Capsule }) {
+              Row({ space: 8 }) {
+                HermeshSymbol({
+                  name: 'keyboard',
+                  sizeVp: 16,
+                  color: this.palette.ink,
+                })
+                Text(L('Enter a Pairing Code'))
+                  .fontSize(14.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .alignItems(VerticalAlign.Center)
             }
             .width('100%')
-            .justifyContent(FlexAlign.Center)
+            .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surfaceElevated)
+            .borderRadius(22)
+            .onClick(() => {
+              AppStore.instance.openSheet(createSheetEntry('EnterCode'));
+            })
           }
         }
         .width('100%')
@@ -5509,28 +5489,33 @@ struct AddMachineSheetPane {
 
   @Builder
   renderOsTile(tag: string, label: string) {
-    Column({ space: 7 }) {
-      HermeshSymbol({
-        name: this.osSymbolForTag(tag),
-        sizeVp: 22,
-        color: this.osKind === tag ? this.palette.brandAccent : this.palette.inkSecondary,
-      })
-      Text(label)
-        .fontSize(13)
-        .fontWeight(this.osKind === tag ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(this.osKind === tag ? this.palette.ink : this.palette.inkSecondary)
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 7 }) {
+        HermeshSymbol({
+          name: this.osSymbolForTag(tag),
+          sizeVp: 22,
+          color: this.osKind === tag ? this.palette.brandAccent : this.palette.inkSecondary,
+        })
+        Text(label)
+          .fontSize(13)
+          .fontWeight(this.osKind === tag ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.osKind === tag ? this.palette.ink : this.palette.inkSecondary)
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(72)
-    .justifyContent(FlexAlign.Center)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.osKind === tag ? this.palette.surface : this.palette.surfaceElevated)
     .borderRadius(18)
     .border({
       width: this.osKind === tag ? 1.5 : 0.5,
       color: this.osKind === tag ? this.palette.brandAccent : this.palette.border,
     })
+    .accessibilitySelected(this.osKind === tag)
     .onClick(() => {
-      triggerLightHaptic();
       this.osKind = tag;
       this.forThisDevice = false;
     })
@@ -5538,7 +5523,7 @@ struct AddMachineSheetPane {
 
   @Builder
   renderModeTab(isAppTab: boolean, label: string) {
-    Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(label)
         .fontSize(12.5)
         .fontWeight(this.isViaApp() === isAppTab ? FontWeight.Medium : FontWeight.Medium)
@@ -5550,11 +5535,13 @@ struct AddMachineSheetPane {
               : this.palette.inkSecondary
         )
     }
+    .padding(0)
     .layoutWeight(1)
     .height(34)
-    .justifyContent(FlexAlign.Center)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.isViaApp() === isAppTab ? this.palette.surface : 'transparent')
     .borderRadius(8)
+    .accessibilitySelected(this.isViaApp() === isAppTab)
     .onClick(() => {
       this.selectInstallMode(isAppTab);
     })
@@ -5595,27 +5582,52 @@ struct AddMachineSheetPane {
         .copyOption(CopyOptions.LocalDevice)
         .layoutWeight(1)
 
-      Row({ space: 5 }) {
-        HermeshSymbol({
-          name: 'doc.on.doc',
-          sizeVp: 13,
-          color: this.palette.ink,
+      Row({ space: 6 }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'doc.on.doc',
+              sizeVp: 13,
+              color: this.palette.ink,
+            })
+            Text(L('Copy'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
+        }
+        .height(30)
+        .padding({ left: 10, right: 12 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
+        .backgroundColor(this.palette.surfaceElevated)
+        .borderRadius(15)
+        .onClick(() => {
+          copyTextToClipboard(this.codeCardCopyValue(kind));
+          AppStore.instance.showToast(L('Copied'));
         })
-        Text(L('Copy'))
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 4 }) {
+            HermeshSymbol({
+              name: 'square.and.arrow.up',
+              sizeVp: 13,
+              color: this.palette.brandAccent,
+            })
+            Text(L('Send…'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
+        }
+        .height(30)
+        .padding({ left: 10, right: 10 })
+        .buttonStyle(ButtonStyleMode.NORMAL)
+        .backgroundColor(this.palette.surfaceElevated)
+        .borderRadius(15)
+        .onClick(() => {
+          AppStore.instance.shareText(this.codeCardCopyValue(kind));
+        })
       }
-      .height(30)
-      .padding({ left: 10, right: 12 })
-      .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(15)
-      .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        triggerLightHaptic();
-        copyTextToClipboard(this.codeCardCopyValue(kind));
-        AppStore.instance.showToast(L('Copied'));
-      })
     }
     .width('100%')
     .padding(12)
@@ -5630,11 +5642,11 @@ struct AddMachineSheetPane {
       .height(44)
       .fontSize(13.5)
       .fontWeight(FontWeight.Medium)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.successSoft)
       .fontColor(this.palette.success)
       .borderRadius(22)
       .onClick(() => {
-        triggerLightHaptic();
         this.openPendingMachinePairing();
       })
   }
@@ -5665,7 +5677,6 @@ struct EnterPairingCodeSheetPane {
     if (clean.length === 0 || eng === null || this.busy) return;
     this.busy = true;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const p = await eng.lookupPairingCode(clean);
       AppStore.instance.openSheet(createSheetEntry('Pairing', p.code));
@@ -5678,21 +5689,9 @@ struct EnterPairingCodeSheetPane {
 
   build() {
     Column({ space: 16 }) {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8 })
-      .justifyContent(FlexAlign.Center)
-
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -5700,12 +5699,14 @@ struct EnterPairingCodeSheetPane {
               strokeWidth: 2.1,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -5724,11 +5725,12 @@ struct EnterPairingCodeSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(!this.busy && this.codeInput.trim().length > 0)
-            .opacity(!this.busy && this.codeInput.trim().length > 0 ? 1.0 : 0.42)
+            .opacity(!this.busy && this.codeInput.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.lookupCode();
             })
@@ -5806,18 +5808,6 @@ struct ScanPairingQrSheetPane {
 
   build() {
     Column({ space: 16 }) {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8 })
-      .justifyContent(FlexAlign.Center)
-
       Row() {
         Row().width(30).height(30)
         Text(L('Scan the Code'))
@@ -5826,7 +5816,7 @@ struct ScanPairingQrSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -5836,10 +5826,10 @@ struct ScanPairingQrSheetPane {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -5868,13 +5858,13 @@ struct ScanPairingQrSheetPane {
         .height(46)
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
         .enabled(!this.scanning)
-        .opacity(!this.scanning ? 1.0 : 0.42)
+        .opacity(!this.scanning ? 1.0 : this.palette.disabledOpacity)
         .onClick(() => {
-          triggerLightHaptic();
           this.launchScanner();
         })
 
@@ -5883,11 +5873,11 @@ struct ScanPairingQrSheetPane {
         .height(44)
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .fontColor(this.palette.ink)
         .borderRadius(22)
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.openSheet(createSheetEntry('EnterCode'));
         })
     }
@@ -5931,7 +5921,7 @@ struct AddTrustedDeviceSheetPane {
     this.loadingInvite = true;
     this.errorText = '';
     try {
-      const url = await eng.createJoinInviteUrl('HUAWEI HarmonyOS');
+      const url = await eng.createJoinInviteUrl(harmonyDeviceDisplayName());
       if (this.unmounted) return;
       this.inviteUrl = url;
       const pm = await AppStore.instance.generateQrPixelMap(url, 480);
@@ -5976,18 +5966,6 @@ struct AddTrustedDeviceSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
@@ -5997,7 +5975,7 @@ struct AddTrustedDeviceSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -6007,10 +5985,10 @@ struct AddTrustedDeviceSheetPane {
         }
         .width(30)
         .height(30)
-        .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -6045,7 +6023,7 @@ struct AddTrustedDeviceSheetPane {
                     .objectFit(ImageFit.Contain)
                 }
                 .padding(14)
-                .backgroundColor('#FFFFFF')
+                .backgroundColor($r('app.color.fixed_light_bg'))
                 .borderRadius(18)
                 .border({ width: 0.5, color: this.palette.border })
               } else if (this.loadingInvite) {
@@ -6089,29 +6067,60 @@ struct AddTrustedDeviceSheetPane {
                     .backgroundColor(this.palette.surfaceCode)
                     .borderRadius(12)
 
-                  Button({ type: ButtonType.Capsule }) {
-                    Row({ space: 7 }) {
-                      HermeshSymbol({
-                        name: 'doc.on.doc',
-                        sizeVp: 15,
-                        color: '#FFFFFF',
-                      })
-                      Text(L('Copy Invite Link'))
-                        .fontSize(14)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor('#FFFFFF')
+                  Row({ space: 10 }) {
+                    Button({ type: ButtonType.Capsule }) {
+                      Row({ space: 7 }) {
+                        HermeshSymbol({
+                          name: 'doc.on.doc',
+                          sizeVp: 15,
+                          color: this.palette.fixedLight,
+                        })
+                        Text(L('Copy Invite Link'))
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('app.color.fixed_light_content'))
+                      }
+                      .alignItems(VerticalAlign.Center)
                     }
-                    .alignItems(VerticalAlign.Center)
+                    .layoutWeight(1)
+                    .height(42)
+                    .buttonStyle(ButtonStyleMode.EMPHASIZED)
+                    .backgroundColor(this.palette.brandAccent)
+                    .borderRadius(21)
+                    .onClick(() => {
+                      copyTextToClipboard(this.effectiveCopyLink());
+                      AppStore.instance.showToast(L('Invite Link Copied'));
+                    })
+
+                    Button({ type: ButtonType.Capsule }) {
+                      Row({ space: 7 }) {
+                        HermeshSymbol({
+                          name: 'square.and.arrow.up',
+                          sizeVp: 15,
+                          color: this.palette.ink,
+                        })
+                        Text(L('Share…'))
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.ink)
+                      }
+                      .alignItems(VerticalAlign.Center)
+                    }
+                    .height(42)
+                    .padding({ left: 14, right: 14 })
+                    .buttonStyle(ButtonStyleMode.NORMAL)
+                    .backgroundColor(this.palette.surfaceElevated)
+                    .borderRadius(21)
+                    .onClick(() => {
+                      AppStore.instance.shareText(this.effectiveCopyLink(), L('Share…')).then((shared: boolean) => {
+                        if (!shared) {
+                          copyTextToClipboard(this.effectiveCopyLink());
+                          AppStore.instance.showToast(L('Invite Link Copied'));
+                        }
+                      });
+                    })
                   }
                   .width('100%')
-                  .height(42)
-                  .backgroundColor(this.palette.brandAccent)
-                  .borderRadius(21)
-                  .onClick(() => {
-                    triggerLightHaptic();
-                    copyTextToClipboard(this.effectiveCopyLink());
-                    AppStore.instance.showToast(L('Invite Link Copied'));
-                  })
                 }
                 .width('100%')
               }
@@ -6185,11 +6194,11 @@ struct AddTrustedDeviceSheetPane {
       .height(46)
       .fontSize(14.5)
       .fontWeight(FontWeight.Medium)
+      .buttonStyle(ButtonStyleMode.EMPHASIZED)
       .backgroundColor(this.palette.brandAccent)
-      .fontColor('#FFFFFF')
+      .fontColor($r('app.color.fixed_light_content'))
       .borderRadius(23)
       .onClick(() => {
-        triggerLightHaptic();
         this.openIncomingDevicePairing();
       })
   }
@@ -6204,7 +6213,7 @@ struct AddTrustedDeviceSheetPane {
 @Component
 struct AddProjectSheetPane {
   @Prop sheet: AppSheetEntry = createSheetEntry('AddProject');
-  @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
+  @Prop @Watch('retryBrowser') world: WorldSnapshotDto = createEmptyWorldSnapshot();
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State selectedMachineId: string = '';
@@ -6226,6 +6235,7 @@ struct AddProjectSheetPane {
   // Interactive Remote FolderBrowser state
   @State browserOpen: boolean = false;
   @State browsePath: string = '~';
+  @State homeFullPath: string = '';
   @State showHiddenFolders: boolean = false;
   @State browserListing: MachineFolderListDto | null = null;
   @State browserLoading: boolean = false;
@@ -6303,6 +6313,23 @@ struct AddProjectSheetPane {
     return this.selectedMachineId;
   }
 
+  private pathPlaceholder(): string {
+    const m = this.currentMachine();
+    if (m !== null && m.platform.toLowerCase().startsWith('windows')) {
+      return 'C:\\code\\my-app';
+    }
+    return '/path/to/my-app';
+  }
+
+  private breadcrumbsForDisplay(): Array<FolderBreadcrumb> {
+    const shown =
+      this.browserListing !== null && this.browserListing.path.length > 0
+        ? this.browserListing.path
+        : this.browsePath;
+    const full = this.browserListing !== null ? this.browserListing.fullPath : '';
+    return buildFolderBreadcrumbs(shown, full, this.homeFullPath);
+  }
+
   private isCurrentMachineOnline(): boolean {
     const m = this.currentMachine();
     return m !== null && m.online;
@@ -6325,7 +6352,7 @@ struct AddProjectSheetPane {
       let already = false;
       for (let j = 0; j < this.world.projects.length; j++) {
         const p = this.world.projects[j];
-        if (p.machineId === this.selectedMachineId && p.path === r.path) {
+        if (!p.unlisted && p.machineId === this.selectedMachineId && p.path === r.path) {
           already = true;
           break;
         }
@@ -6345,7 +6372,25 @@ struct AddProjectSheetPane {
     if (full.length === 0) return null;
     for (let i = 0; i < this.world.projects.length; i++) {
       const p = this.world.projects[i];
-      if (p.machineId === this.selectedMachineId && p.path === full) {
+      if (!p.unlisted && p.machineId === this.selectedMachineId && p.path === full) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  private unlistedMatchForChosenPath(): ProjectDto | null {
+    const full =
+      this.chosenListing !== null && this.chosenListing.fullPath.length > 0
+        ? this.chosenListing.fullPath
+        : '';
+    for (let i = 0; i < this.world.projects.length; i++) {
+      const p = this.world.projects[i];
+      if (
+        p.machineId === this.selectedMachineId &&
+        p.unlisted &&
+        ((full.length > 0 && p.path === full) || (this.chosenPath.length > 0 && p.path === this.chosenPath))
+      ) {
         return p;
       }
     }
@@ -6355,6 +6400,40 @@ struct AddProjectSheetPane {
   private existingProjectIdForChosenPath(): string {
     const p = this.existingProjectForChosenPath();
     return p !== null ? p.projectId : '';
+  }
+
+  private anyScriptNames(): boolean {
+    return this.currentMachine()?.namesInAnyScript === true;
+  }
+
+  private derivedProjectNameBase(): string {
+    return projectIdFromFolder(folderDisplayName(this.chosenPath), [], this.anyScriptNames());
+  }
+
+  private reachAllLabels(): Array<string> {
+    const reaching = grantsReaching(
+      this.world.clients,
+      this.selectedMachineId,
+      this.projectIdInput.trim()
+    );
+    const out: Array<string> = [];
+    for (let i = 0; i < reaching.length; i++) {
+      if (reaching[i].all) out.push(reaching[i].label);
+    }
+    return out;
+  }
+
+  private reachNamedLabels(): Array<string> {
+    const reaching = grantsReaching(
+      this.world.clients,
+      this.selectedMachineId,
+      this.projectIdInput.trim()
+    );
+    const out: Array<string> = [];
+    for (let i = 0; i < reaching.length; i++) {
+      if (!reaching[i].all) out.push(reaching[i].label);
+    }
+    return out;
   }
 
   private async loadRecentRepos(machineId: string): Promise<void> {
@@ -6377,11 +6456,23 @@ struct AddProjectSheetPane {
     await this.browseTo(targetPath);
   }
 
+  private retryBrowser(): void {
+    if (this.browserOpen && !this.browserLoading && needsUpdate([], '', this.browserError) &&
+      this.currentMachine()?.methods.includes('ListFolders')) {
+      this.browseTo(this.browsePath);
+    }
+  }
+
   private async browseTo(targetPath: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.selectedMachineId.length === 0) return;
     const clean = targetPath.trim().length > 0 ? targetPath.trim() : '~';
     this.browsePath = clean;
+    if (needsUpdate(this.currentMachine()?.methods, 'ListFolders')) {
+      this.browserError = 'unimplemented';
+      this.browserListing = null;
+      return;
+    }
     this.browserLoading = true;
     this.browserError = '';
     try {
@@ -6389,6 +6480,9 @@ struct AddProjectSheetPane {
       this.browserListing = listing;
       if (listing.path.length > 0) {
         this.browsePath = listing.path;
+      }
+      if (listing.path === '~' && listing.fullPath.length > 0) {
+        this.homeFullPath = listing.fullPath;
       }
     } catch (err) {
       this.browserListing = null;
@@ -6403,10 +6497,8 @@ struct AddProjectSheetPane {
     const eng = AppStore.instance.getEngine();
     if (name.length === 0 || eng === null || this.creatingFolder) return;
     this.creatingFolder = true;
-    triggerLightHaptic();
     try {
       const parent = this.browserListing !== null ? this.browserListing.path : this.browsePath;
-      AppStore.instance.expectInAppSigning();
       const createdPath = await eng.createRemoteFolder(
         this.selectedMachineId,
         parent,
@@ -6430,7 +6522,18 @@ struct AddProjectSheetPane {
     this.browserOpen = false;
     this.nestedReposCount = 0;
     this.defaultBranch = '';
-    const derived = projectIdFromFolder(folderDisplayName(clean), this.takenProjectIdsOnMachine(), true);
+    const existingMatch = this.existingProjectForChosenPath();
+    const unlistedMatch = this.unlistedMatchForChosenPath();
+    const derived =
+      existingMatch !== null
+        ? existingMatch.projectId
+        : unlistedMatch !== null
+          ? unlistedMatch.projectId
+          : projectIdFromFolder(
+              folderDisplayName(clean),
+              this.takenProjectIdsOnMachine(),
+              this.anyScriptNames()
+            );
     this.projectIdInput = derived;
     this.projectIdEdited = false;
 
@@ -6444,6 +6547,9 @@ struct AddProjectSheetPane {
       const l = await eng.browseMachineFolders(this.selectedMachineId, clean, this.showHiddenFolders);
       if (this.chosenPath === clean) {
         this.chosenListing = l;
+        if (l.path === '~' && l.fullPath.length > 0) {
+          this.homeFullPath = l.fullPath;
+        }
         this.applyChosenListing(l);
       }
     } catch {
@@ -6452,8 +6558,21 @@ struct AddProjectSheetPane {
   }
 
   private async applyChosenListing(listing: MachineFolderListDto): Promise<void> {
+    if (!this.projectIdEdited) {
+      const existingMatch = this.existingProjectForChosenPath();
+      const unlistedMatch = this.unlistedMatchForChosenPath();
+      if (existingMatch !== null) {
+        this.projectIdInput = existingMatch.projectId;
+      } else if (unlistedMatch !== null) {
+        this.projectIdInput = unlistedMatch.projectId;
+      }
+    }
     this.useWorktree = listing.isRepo;
+    this.nestedReposCount = 0;
     if (!listing.isRepo) {
+      if (!(this.currentMachine()?.abilities.includes('project_group_root') === true)) {
+        return;
+      }
       const eng = AppStore.instance.getEngine();
       if (eng !== null) {
         try {
@@ -6483,7 +6602,6 @@ struct AddProjectSheetPane {
     if (eng === null || !this.canSaveProject()) return;
     const existing = this.existingProjectForChosenPath();
     if (existing !== null && this.isForSession()) {
-      triggerLightHaptic();
       AppStore.instance.newSessionTargetMachineId = this.selectedMachineId;
       AppStore.instance.newSessionTargetProjectId = existing.projectId;
       AppStore.instance.closeSheet();
@@ -6495,9 +6613,7 @@ struct AddProjectSheetPane {
         ? this.chosenListing.fullPath
         : this.chosenPath.trim();
     this.saving = true;
-    triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.saveProjectConfig(
         this.selectedMachineId,
         pid,
@@ -6520,7 +6636,6 @@ struct AddProjectSheetPane {
   }
 
   private openNewProjectGroupSheet(): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('AddGroup', '', this.selectedMachineId);
     if (this.isForSession()) {
       s.extra = 'forSession';
@@ -6530,7 +6645,6 @@ struct AddProjectSheetPane {
   }
 
   private openMakeProjectGroupSheet(): void {
-    triggerLightHaptic();
     const root: string =
       this.chosenListing !== null && this.chosenListing.fullPath.length > 0
         ? this.chosenListing.fullPath
@@ -6542,9 +6656,10 @@ struct AddProjectSheetPane {
   }
 
   private submitTypedPathModal(): void {
-    const next: string = this.typedPathDraft.trim();
+    const next: string = normalizeBrowserPath(this.typedPathDraft);
     this.typePathModalOpen = false;
-    if (this.browserOpen) {
+    const tooOld: boolean = needsUpdate(this.currentMachine()?.methods, 'ListFolders', this.browserError);
+    if (this.browserOpen && !tooOld) {
       this.browseTo(next);
     } else {
       this.chooseFolder(next, null);
@@ -6573,172 +6688,6 @@ struct AddProjectSheetPane {
         this.renderProjectFormView()
       }
 
-      // Type a Path Modal
-      if (this.typePathModalOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.typePathModalOpen = false;
-            })
-          Column({ space: 12 }) {
-            Text(L('Type a Path'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-            Text(L('A folder on %@.', this.currentMachineName()))
-              .fontSize(13)
-              .fontColor(this.palette.inkSecondary)
-            TextInput({ text: this.typedPathDraft, placeholder: '~/code/my-app' })
-              .height(44)
-              .fontSize(14)
-              .fontColor(this.palette.ink)
-              .placeholderColor(this.palette.inkTertiary)
-              .placeholderFont({ size: 14, family: 'sans-serif' })
-              .backgroundColor(this.palette.bg)
-              .borderRadius(12)
-              .onChange((v: string) => {
-                this.typedPathDraft = v;
-              })
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.typePathModalOpen = false;
-                })
-              Button(L('Go'))
-                .layoutWeight(1)
-                .height(42)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
-                .borderRadius(21)
-                .enabled(this.typedPathDraft.trim().length > 0)
-                .opacity(this.typedPathDraft.trim().length > 0 ? 1.0 : 0.42)
-                .onClick(() => {
-                  this.submitTypedPathModal();
-                })
-            }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 380 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
-      }
-
-      // New Folder Modal (with gitInit switch)
-      if (this.newFolderModalOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              if (!this.creatingFolder) {
-                this.newFolderModalOpen = false;
-              }
-            })
-          Column({ space: 12 }) {
-            Text(L('New Folder'))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-            Text(
-              L(
-                'In %@ on %@. A git repository can give each session its own worktree.',
-                folderDisplayName(this.browsePath),
-                this.currentMachineName()
-              )
-            )
-              .fontSize(12.5)
-              .fontColor(this.palette.inkSecondary)
-              .textAlign(TextAlign.Center)
-
-            TextInput({ text: this.newFolderName, placeholder: L('Folder name') })
-              .height(44)
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .placeholderColor(this.palette.inkTertiary)
-              .placeholderFont({ size: 14.5, family: 'sans-serif' })
-              .backgroundColor(this.palette.bg)
-              .borderRadius(12)
-              .onChange((v: string) => {
-                this.newFolderName = v;
-              })
-              .onSubmit(() => {
-                if (!this.creatingFolder && this.newFolderName.trim().length > 0) {
-                  this.createFolderAndEnter(true);
-                }
-              })
-
-            Column({ space: 8 }) {
-              Button(L('Create Git Repository'))
-                .width('100%')
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
-                .borderRadius(21)
-                .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
-                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : 0.42)
-                .onClick(() => {
-                  this.createFolderAndEnter(true);
-                })
-
-              Button(L('Create Empty Folder'))
-                .width('100%')
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
-                .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : 0.42)
-                .onClick(() => {
-                  this.createFolderAndEnter(false);
-                })
-
-              Button(L('Cancel'))
-                .width('100%')
-                .height(38)
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor('transparent')
-                .fontColor(this.palette.inkSecondary)
-                .borderRadius(19)
-                .enabled(!this.creatingFolder)
-                .onClick(() => {
-                  this.newFolderModalOpen = false;
-                })
-            }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 390 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
-      }
-
       // macOS Protected Folder Confirmation
       if (this.protectedPromptFolder !== null) {
         this.renderProtectedFolderModal()
@@ -6746,27 +6695,166 @@ struct AddProjectSheetPane {
     }
     .width('100%')
     .height('100%')
+    .bindSheet(this.typePathModalOpen || this.newFolderModalOpen, this.renderAddProjectModalSheet(), {
+      preferType: SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
+      showClose: false,
+      dragBar: false,
+      backgroundColor: this.palette.surface,
+      onWillDismiss: (action: DismissSheetAction) => {
+        if (this.newFolderModalOpen && this.creatingFolder) return;
+        this.typePathModalOpen = false;
+        this.newFolderModalOpen = false;
+        action.dismiss();
+      },
+    })
+  }
+
+  @Builder
+  renderAddProjectModalSheet() {
+    if (this.typePathModalOpen) {
+      Column({ space: 12 }) {
+        Text(L('Type a Path'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(L('A folder on %@.', this.currentMachineName()))
+          .fontSize(13)
+          .fontColor(this.palette.inkSecondary)
+        TextInput({ text: this.typedPathDraft, placeholder: this.pathPlaceholder() })
+          .height(44)
+          .fontSize(14)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .placeholderFont({ size: 14, family: 'sans-serif' })
+          .backgroundColor(this.palette.bg)
+          .borderRadius(12)
+          .onChange((v: string) => {
+            this.typedPathDraft = v;
+          })
+        Row({ space: 10 }) {
+          Button(L('Cancel'))
+            .layoutWeight(1)
+            .height(42)
+            .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.ink)
+            .borderRadius(21)
+            .onClick(() => {
+              this.typePathModalOpen = false;
+            })
+          Button(L('Go'))
+            .layoutWeight(1)
+            .height(42)
+            .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor($r('app.color.fixed_light_content'))
+            .borderRadius(21)
+            .enabled(this.typedPathDraft.trim().length > 0)
+            .opacity(this.typedPathDraft.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+            .onClick(() => {
+              this.submitTypedPathModal();
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(20)
+    } else if (this.newFolderModalOpen) {
+      Column({ space: 12 }) {
+        Text(L('New Folder'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(
+          L(
+            'In %@ on %@. A git repository can give each session its own worktree.',
+            folderDisplayName(this.browsePath),
+            this.currentMachineName()
+          )
+        )
+          .fontSize(12.5)
+          .fontColor(this.palette.inkSecondary)
+          .textAlign(TextAlign.Center)
+
+        TextInput({ text: this.newFolderName, placeholder: L('Folder name') })
+          .height(44)
+          .fontSize(14.5)
+          .fontColor(this.palette.ink)
+          .placeholderColor(this.palette.inkTertiary)
+          .placeholderFont({ size: 14.5, family: 'sans-serif' })
+          .backgroundColor(this.palette.bg)
+          .borderRadius(12)
+          .onChange((v: string) => {
+            this.newFolderName = v;
+          })
+          .onSubmit(() => {
+            if (!this.creatingFolder && this.newFolderName.trim().length > 0) {
+              this.createFolderAndEnter(true);
+            }
+          })
+
+        Column({ space: 8 }) {
+          Button(L('Create Git Repository'))
+            .width('100%')
+            .height(42)
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor($r('app.color.fixed_light_content'))
+            .borderRadius(21)
+            .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
+            .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+            .onClick(() => {
+              this.createFolderAndEnter(true);
+            })
+
+          Button(L('Create Empty Folder'))
+            .width('100%')
+            .height(42)
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surfaceElevated)
+            .fontColor(this.palette.ink)
+            .borderRadius(21)
+            .enabled(!this.creatingFolder && this.newFolderName.trim().length > 0)
+            .opacity(!this.creatingFolder && this.newFolderName.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+            .onClick(() => {
+              this.createFolderAndEnter(false);
+            })
+
+          Button(L('Cancel'))
+            .width('100%')
+            .height(38)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
+            .backgroundColor(Color.Transparent)
+            .fontColor(this.palette.inkSecondary)
+            .borderRadius(19)
+            .enabled(!this.creatingFolder)
+            .onClick(() => {
+              this.newFolderModalOpen = false;
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding(20)
+    }
   }
 
   @Builder
   renderProjectFormView() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -6774,12 +6862,14 @@ struct AddProjectSheetPane {
               strokeWidth: 2.1,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -6805,11 +6895,12 @@ struct AddProjectSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(this.canSaveProject())
-            .opacity(this.canSaveProject() ? 1.0 : 0.42)
+            .opacity(this.canSaveProject() ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.saveProject();
             })
@@ -6907,10 +6998,9 @@ struct AddProjectSheetPane {
                   .padding(14)
 
                   Row() {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor(this.palette.separator)
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
                   }
                   .width('100%')
                   .padding({ left: 16 })
@@ -6946,48 +7036,48 @@ struct AddProjectSheetPane {
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 14, bottom: 14 })
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.openFolderBrowser('~');
                 })
 
-                Row() {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.separator)
-                }
-                .width('100%')
-                .padding({ left: 50 })
-
-                Row({ space: 12 }) {
+                if (this.currentMachine()?.abilities.includes('project_groups') === true) {
                   Row() {
+                    Divider()
+                      .strokeWidth(0.5)
+                      .color(this.palette.separator)
+                  }
+                  .width('100%')
+                  .padding({ left: 50 })
+
+                  Row({ space: 12 }) {
+                    Row() {
+                      HermeshSymbol({
+                        name: 'square.stack.3d.up',
+                        sizeVp: 19,
+                        color: this.palette.brandAccent,
+                      })
+                    }
+                    .width(22)
+                    .height(22)
+                    .justifyContent(FlexAlign.Center)
+
+                    Text(L('New Project Group…'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink)
+                      .layoutWeight(1)
                     HermeshSymbol({
-                      name: 'square.stack.3d.up',
-                      sizeVp: 19,
-                      color: this.palette.brandAccent,
+                      name: 'chevron.right',
+                      sizeVp: 15,
+                      color: this.palette.inkTertiary,
+                      strokeWidth: 2.0,
                     })
                   }
-                  .width(22)
-                  .height(22)
-                  .justifyContent(FlexAlign.Center)
-
-                  Text(L('New Project Group…'))
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1)
-                  HermeshSymbol({
-                    name: 'chevron.right',
-                    sizeVp: 15,
-                    color: this.palette.inkTertiary,
-                    strokeWidth: 2.0,
+                  .width('100%')
+                  .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+                  .onClick(() => {
+                    this.openNewProjectGroupSheet();
                   })
                 }
-                .width('100%')
-                .padding({ left: 16, right: 16, top: 14, bottom: 14 })
-                .onClick(() => {
-                  this.openNewProjectGroupSheet();
-                })
               }
               .width('100%')
               .backgroundColor(this.palette.surface)
@@ -7050,7 +7140,6 @@ struct AddProjectSheetPane {
               .borderRadius(18)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
-                triggerLightHaptic();
                 this.openFolderBrowser(parentFolderPath(this.chosenPath));
               })
 
@@ -7066,11 +7155,53 @@ struct AddProjectSheetPane {
                   .fontSize(12.5)
                   .fontColor(this.isForSession() ? this.palette.inkSecondary : this.palette.warning)
                   .padding({ left: 12 })
-              } else if (this.chosenListing !== null && !this.chosenListing.isRepo) {
-                Text(L('Not a git repository: agents change the files in this folder directly.'))
-                  .fontSize(12)
-                  .fontColor(this.palette.inkSecondary)
-                  .padding({ left: 12 })
+              } else {
+                if (this.projectIdInput !== this.derivedProjectNameBase()) {
+                  Text(
+                    L(
+                      'Agents call it “%@”: another project here is called “%@”.',
+                      this.projectIdInput,
+                      this.derivedProjectNameBase()
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                } else if (this.projectIdInput !== folderDisplayName(this.chosenPath)) {
+                  Text(L('Agents call it “%@”.', this.projectIdInput))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
+                if (this.chosenListing !== null && !this.chosenListing.isRepo) {
+                  Text(L('Not a git repository: agents change the files in this folder directly.'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
+                if (this.reachAllLabels().length > 0) {
+                  Text(
+                    L(
+                      '%@ may use every project on this machine, so this one too once it’s added.',
+                      formatReachLabels(this.reachAllLabels())
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
+                if (this.reachNamedLabels().length > 0) {
+                  Text(
+                    L(
+                      '%@ may use a project called “%@”, so this folder too once it’s added.',
+                      formatReachLabels(this.reachNamedLabels()),
+                      this.projectIdInput.trim()
+                    )
+                  )
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                    .padding({ left: 12 })
+                }
               }
             }
             .width('100%')
@@ -7108,7 +7239,8 @@ struct AddProjectSheetPane {
               this.chosenListing !== null &&
               !this.chosenListing.isRepo &&
               this.existingProjectForChosenPath() === null &&
-              this.nestedReposCount >= 2
+              this.nestedReposCount >= 2 &&
+              this.currentMachine()?.abilities.includes('project_group_root') === true
             ) {
               Column({ space: 6 }) {
                 Row({ space: 10 }) {
@@ -7206,36 +7338,39 @@ struct AddProjectSheetPane {
 
   @Builder
   renderMachineChip(m: MachineDto) {
-    Row({ space: 6 }) {
-      Row()
-        .width(7)
-        .height(7)
-        .borderRadius(3.5)
-        .backgroundColor(
-          this.selectedMachineId === m.machineId
-            ? '#FFFFFF'
-            : m.online
-              ? this.palette.success
-              : this.palette.inkTertiary
-        )
-      Text(m.name.length > 0 ? m.name : m.machineId)
-        .fontSize(13)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.selectedMachineId === m.machineId ? '#FFFFFF' : this.palette.ink)
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      Row({ space: 6 }) {
+        Row()
+          .width(7)
+          .height(7)
+          .borderRadius(3.5)
+          .backgroundColor(
+            this.selectedMachineId === m.machineId
+              ? this.palette.fixedLight
+              : m.online
+                ? this.palette.success
+                : this.palette.inkTertiary
+          )
+        Text(m.name.length > 0 ? m.name : m.machineId)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.selectedMachineId === m.machineId ? this.palette.fixedLight : this.palette.ink)
+      }
     }
     .padding({ left: 13, right: 13, top: 8, bottom: 8 })
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.selectedMachineId === m.machineId ? this.palette.brandAccent : this.palette.surface)
-    .borderRadius(999)
     .border({
       width: 0.5,
       color: this.selectedMachineId === m.machineId ? this.palette.brandAccent : this.palette.border,
     })
+    .accessibilitySelected(this.selectedMachineId === m.machineId)
     .onClick(() => {
       if (this.selectedMachineId !== m.machineId) {
-        triggerLightHaptic();
         this.selectedMachineId = m.machineId;
         this.chosenPath = '';
         this.chosenListing = null;
+        this.homeFullPath = '';
         this.loadRecentRepos(m.machineId);
       }
     })
@@ -7272,15 +7407,13 @@ struct AddProjectSheetPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
       .onClick(() => {
-        triggerLightHaptic();
         this.chooseFolder(repo.path, null);
       })
 
       Row() {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor(this.palette.separator)
+        Divider()
+          .strokeWidth(0.5)
+          .color(this.palette.separator)
       }
       .width('100%')
       .padding({ left: 52 })
@@ -7291,41 +7424,46 @@ struct AddProjectSheetPane {
   @Builder
   renderWorkspaceChoiceRow(worktreeVal: boolean, title: string, desc: string, showDivider: boolean) {
     Column() {
-      Row({ space: 12 }) {
-        Column({ space: 2 }) {
-          Text(title)
-            .fontSize(14.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-          Text(desc)
-            .fontSize(12)
-            .fontColor(this.palette.inkSecondary)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 12 }) {
+          Column({ space: 2 }) {
+            Text(title)
+              .fontSize(14.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+            Text(desc)
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
 
-        if (this.useWorktree === worktreeVal) {
-          HermeshSymbol({
-            name: 'checkmark',
-            sizeVp: 16,
-            color: this.palette.brandAccent,
-            strokeWidth: 2.2,
-          })
+          if (this.useWorktree === worktreeVal) {
+            HermeshSymbol({
+              name: 'checkmark',
+              sizeVp: 16,
+              color: this.palette.brandAccent,
+              strokeWidth: 2.2,
+            })
+          }
         }
+        .width('100%')
       }
+      .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
+      .backgroundColor(Color.Transparent)
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      .accessibilitySelected(this.useWorktree === worktreeVal)
       .onClick(() => {
-        triggerLightHaptic();
         this.useWorktree = worktreeVal;
       })
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -7345,45 +7483,46 @@ struct AddProjectSheetPane {
 
       Scroll() {
         Row({ space: 8 }) {
-          Text(
+          Button(
             L(
               'Current branch (%@)',
               this.chosenListing !== null && this.chosenListing.branch.length > 0
                 ? this.chosenListing.branch
                 : 'HEAD'
-            )
+            ),
+            { type: ButtonType.Capsule, stateEffect: true }
           )
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.defaultBranch.length === 0 ? '#FFFFFF' : this.palette.ink)
+            .fontColor(this.defaultBranch.length === 0 ? this.palette.fixedLight : this.palette.ink)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.defaultBranch.length === 0 ? this.palette.brandAccent : this.palette.surface)
-            .borderRadius(999)
             .border({
               width: 0.5,
               color: this.defaultBranch.length === 0 ? this.palette.brandAccent : this.palette.border,
             })
             .padding({ left: 13, right: 13, top: 7, bottom: 7 })
+            .accessibilitySelected(this.defaultBranch.length === 0)
             .onClick(() => {
-              triggerLightHaptic();
               this.defaultBranch = '';
             })
 
           ForEach(
             this.chosenListing !== null ? this.chosenListing.branches : [],
             (br: string) => {
-              Text(br)
+              Button(br, { type: ButtonType.Capsule, stateEffect: true })
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.defaultBranch === br ? '#FFFFFF' : this.palette.ink)
+                .fontColor(this.defaultBranch === br ? this.palette.fixedLight : this.palette.ink)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.defaultBranch === br ? this.palette.brandAccent : this.palette.surface)
-                .borderRadius(999)
                 .border({
                   width: 0.5,
                   color: this.defaultBranch === br ? this.palette.brandAccent : this.palette.border,
                 })
                 .padding({ left: 13, right: 13, top: 7, bottom: 7 })
+                .accessibilitySelected(this.defaultBranch === br)
                 .onClick(() => {
-                  triggerLightHaptic();
                   this.defaultBranch = br;
                 })
             },
@@ -7402,22 +7541,10 @@ struct AddProjectSheetPane {
   @Builder
   renderFolderBrowserView() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Browser Top Bar
       Row({ space: 8 }) {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'chevron.left',
               sizeVp: 17,
@@ -7425,12 +7552,14 @@ struct AddProjectSheetPane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
           .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Back'))
           .onClick(() => {
-            triggerLightHaptic();
             this.browserOpen = false;
           })
         }
@@ -7455,13 +7584,13 @@ struct AddProjectSheetPane {
             .padding({ left: 11, right: 11 })
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
             .borderRadius(15)
             .enabled(this.browserListing !== null)
-            .opacity(this.browserListing !== null ? 1.0 : 0.42)
+            .opacity(this.browserListing !== null ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
-              triggerLightHaptic();
               this.newFolderName = '';
               this.newFolderModalOpen = true;
             })
@@ -7476,8 +7605,8 @@ struct AddProjectSheetPane {
       // Breadcrumb Bar + Up + Type a Path… + Show Hidden Folders
       Column({ space: 8 }) {
         Row({ space: 8 }) {
-          if (this.browsePath !== '/') {
-            Stack({ alignContent: Alignment.Center }) {
+          if (parentFolderPath(this.browsePath) !== this.browsePath) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'arrow.up',
                 sizeVp: 14,
@@ -7485,12 +7614,13 @@ struct AddProjectSheetPane {
                 strokeWidth: 2.0,
               })
             }
+            .padding(0)
             .width(28)
             .height(28)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(14)
             .onClick(() => {
-              triggerLightHaptic();
               this.browseTo(parentFolderPath(this.browsePath));
             })
           }
@@ -7498,7 +7628,7 @@ struct AddProjectSheetPane {
           Scroll() {
             Row({ space: 4 }) {
               ForEach(
-                buildFolderBreadcrumbs(this.browsePath),
+                this.breadcrumbsForDisplay(),
                 (crumb: FolderBreadcrumb) => {
                   this.renderBreadcrumbChip(crumb)
                 },
@@ -7510,15 +7640,20 @@ struct AddProjectSheetPane {
           .scrollBar(BarState.Off)
           .layoutWeight(1)
 
-          Text(L('Type a Path…'))
-            .fontSize(12.5)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.brandAccent)
-            .onClick(() => {
-              triggerLightHaptic();
-              this.typedPathDraft = this.browsePath;
-              this.typePathModalOpen = true;
-            })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Text(L('Type a Path…'))
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.brandAccent)
+          }
+          .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+          .borderRadius(6)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.typedPathDraft = this.browsePath;
+            this.typePathModalOpen = true;
+          })
         }
         .width('100%')
 
@@ -7563,14 +7698,17 @@ struct AddProjectSheetPane {
             .justifyContent(FlexAlign.Center)
           } else if (this.browserError.length > 0) {
             Column({ space: 10 }) {
-              Text(this.browserError)
-                .fontSize(13.5)
-                .fontColor(this.palette.danger)
+              if (needsUpdate(this.currentMachine()?.methods, 'ListFolders', this.browserError)) {
+                NeedsUpdateView({ machineName: this.currentMachineName(), palette: this.palette })
+              } else {
+                Text(this.browserError).fontSize(13.5).fontColor(this.palette.danger)
+              }
               Button(L('Type a Path…'))
                 .height(36)
                 .padding({ left: 14, right: 14 })
                 .fontSize(13)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(18)
@@ -7606,14 +7744,14 @@ struct AddProjectSheetPane {
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
           .enabled(this.browserListing !== null && !isUnchoosableFolderRoot(this.browsePath))
-          .opacity(this.browserListing !== null && !isUnchoosableFolderRoot(this.browsePath) ? 1.0 : 0.42)
+          .opacity(this.browserListing !== null && !isUnchoosableFolderRoot(this.browsePath) ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             if (this.browserListing !== null) {
-              triggerLightHaptic();
               this.chooseFolder(this.browserListing.path, this.browserListing);
             }
           })
@@ -7630,17 +7768,22 @@ struct AddProjectSheetPane {
   @Builder
   renderBreadcrumbChip(crumb: FolderBreadcrumb) {
     Row({ space: 4 }) {
-      Text(crumb.label)
-        .fontSize(13)
-        .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(crumb.isCurrent ? this.palette.ink : this.palette.inkSecondary)
-        .padding({ left: 6, right: 6, top: 4, bottom: 4 })
-        .onClick(() => {
-          if (!crumb.isCurrent) {
-            triggerLightHaptic();
-            this.browseTo(crumb.targetPath);
-          }
-        })
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Text(crumb.label)
+          .fontSize(13)
+          .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(crumb.isCurrent ? this.palette.ink : this.palette.inkSecondary)
+      }
+      .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+      .borderRadius(6)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
+      .backgroundColor(Color.Transparent)
+      .enabled(!crumb.isCurrent)
+      .onClick(() => {
+        if (!crumb.isCurrent) {
+          this.browseTo(crumb.targetPath);
+        }
+      })
       if (!crumb.isCurrent) {
         HermeshSymbol({
           name: 'chevron.right',
@@ -7748,7 +7891,6 @@ struct AddProjectSheetPane {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12, bottom: 12 })
       .onClick(() => {
-        triggerLightHaptic();
         if (item.isProtected) {
           this.protectedPromptFolder = item;
         } else {
@@ -7758,10 +7900,9 @@ struct AddProjectSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 52 })
@@ -7772,62 +7913,22 @@ struct AddProjectSheetPane {
 
   @Builder
   renderProtectedFolderModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.protectedPromptFolder = null;
-        })
-      Column({ space: 14 }) {
-        Text(L('Open “%@”?', this.protectedPromptFolder !== null ? this.protectedPromptFolder.name : ''))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-        Text(
-          L(
-            'macOS asks on %@ whether Hermesh may read this folder. Someone at that Mac has to click Allow.',
-            this.currentMachineName()
-          )
-        )
-          .fontSize(13.5)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
-        Row({ space: 10 }) {
-          Button(L('Cancel'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(21)
-            .onClick(() => {
-              this.protectedPromptFolder = null;
-            })
-          Button(L('Open'))
-            .layoutWeight(1)
-            .height(42)
-            .fontWeight(FontWeight.Medium)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(21)
-            .onClick(() => {
-              this.confirmOpenProtectedFolder();
-            })
-        }
-        .width('100%')
-      }
-      .width('86%')
-      .constraintSize({ maxWidth: 380 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(22)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+    NativeConfirmDialogHost({
+      title: L('Open “%@”?', this.protectedPromptFolder !== null ? this.protectedPromptFolder.name : ''),
+      message: L(
+        'macOS asks on %@ whether Hermesh may read this folder. Someone at that Mac has to click Allow.',
+        this.currentMachineName()
+      ),
+      confirmLabel: L('Open'),
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.confirmOpenProtectedFolder();
+      },
+      onCancel: () => {
+        this.protectedPromptFolder = null;
+      },
+    })
   }
 }
 
@@ -7892,6 +7993,10 @@ struct AddProjectGroupSheetPane {
     return false;
   }
 
+  private groupMachine(): MachineDto | undefined {
+    return this.world.machines.find((m: MachineDto) => m.machineId === this.targetMachineId);
+  }
+
   private takenProjectIds(): Array<string> {
     const out: Array<string> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
@@ -7944,14 +8049,14 @@ struct AddProjectGroupSheetPane {
       this.groupName =
         this.sheet.secondExtra.trim().length > 0
           ? this.sheet.secondExtra.trim()
-          : projectIdFromFolder(folderDisplayName(root), taken, true);
+          : projectIdFromFolder(folderDisplayName(root), taken, this.groupMachine()?.namesInAnyScript === true);
     }
 
     if (root.length === 0) {
       const existingList: Array<GroupRepoCandidate> = [];
       for (let i = 0; i < this.world.projects.length; i++) {
         const p = this.world.projects[i];
-        if (p.machineId === this.targetMachineId && !p.isGroup) {
+        if (p.machineId === this.targetMachineId && p.isRepo && !p.isGroup) {
           existingList.push({
             path: p.path,
             projectId: p.projectId,
@@ -7992,7 +8097,7 @@ struct AddProjectGroupSheetPane {
             defaultInNewSessions: true,
           });
         } else {
-          const newId = projectIdFromFolder(folderDisplayName(r.path), usedNames, true);
+          const newId = memberProjectId(root, r.path, usedNames, this.groupMachine()?.namesInAnyScript === true);
           usedNames.push(newId);
           built.push({
             path: r.path,
@@ -8013,7 +8118,6 @@ struct AddProjectGroupSheetPane {
   }
 
   private toggleCandidateSelection(path: string): void {
-    triggerLightHaptic();
     const next: Array<GroupRepoCandidate> = [];
     for (let i = 0; i < this.candidates.length; i++) {
       const c = this.candidates[i];
@@ -8063,6 +8167,7 @@ struct AddProjectGroupSheetPane {
       this.isMachineOnline() &&
       this.groupName.trim().length > 0 &&
       !this.isGroupNameTaken() &&
+      this.defaultIncludedSelectedCount() > 0 &&
       this.selectedCandidates().length >= 2
     );
   }
@@ -8073,15 +8178,12 @@ struct AddProjectGroupSheetPane {
     const picked = this.selectedCandidates();
     const gid = this.groupName.trim();
     this.saving = true;
-    triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       const memberIds: Array<string> = [];
       const defaultIds: Array<string> = [];
       for (let i = 0; i < picked.length; i++) {
         const c = picked[i];
         if (!c.existing) {
-          AppStore.instance.expectInAppSigning();
           await eng.saveProjectConfig(this.targetMachineId, c.projectId, c.path, true, '', '');
         }
         memberIds.push(c.projectId);
@@ -8092,7 +8194,6 @@ struct AddProjectGroupSheetPane {
       if (defaultIds.length === 0 && memberIds.length > 0) {
         defaultIds.push(memberIds[0]);
       }
-      AppStore.instance.expectInAppSigning();
       await eng.saveProjectGroupConfig(
         this.targetMachineId,
         gid,
@@ -8116,22 +8217,10 @@ struct AddProjectGroupSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -8139,12 +8228,14 @@ struct AddProjectGroupSheetPane {
               strokeWidth: 2.2,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -8170,11 +8261,12 @@ struct AddProjectGroupSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(this.canSaveGroup())
-            .opacity(this.canSaveGroup() ? 1.0 : 0.42)
+            .opacity(this.canSaveGroup() ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.saveGroup();
             })
@@ -8191,6 +8283,7 @@ struct AddProjectGroupSheetPane {
           // Group Name, Root Folder & Description
           Column({ space: 8 }) {
             TextInput({ text: this.groupName, placeholder: L('Name') })
+              .enabled(this.sheet.secondExtra.trim().length === 0)
               .height(44)
               .fontSize(14.5)
               .fontColor(this.palette.ink)
@@ -8342,24 +8435,15 @@ struct AddProjectGroupSheetPane {
     Column() {
       Column({ space: 10 }) {
         Row({ space: 12 }) {
-          Stack({ alignContent: Alignment.Center }) {
-            if (cand.selected) {
-              HermeshSymbol({
-                name: 'checkmark',
-                sizeVp: 12,
-                color: '#FFFFFF',
-                strokeWidth: 2.3,
-              })
-            }
-          }
-          .width(22)
-          .height(22)
-          .borderRadius(11)
-          .backgroundColor(cand.selected ? this.palette.brandAccent : 'transparent')
-          .border({
-            width: 1.5,
-            color: cand.selected ? this.palette.brandAccent : this.palette.inkTertiary,
-          })
+          Checkbox()
+            .select(cand.selected)
+            .shape(CheckBoxShape.CIRCLE)
+            .selectedColor(this.palette.brandAccent)
+            .unselectedColor(this.palette.inkTertiary)
+            .width(20)
+            .height(20)
+            .margin(0)
+            .hitTestBehavior(HitTestMode.None)
 
           FolderBadgeIconView({
             sizeVp: 22,
@@ -8397,7 +8481,7 @@ struct AddProjectGroupSheetPane {
           this.toggleCandidateSelection(cand.path);
         })
 
-        if (cand.selected) {
+        if (cand.selected && this.groupMachine()?.abilities.includes('project_group_subset')) {
           Row() {
             Text(L('In New Sessions'))
               .fontSize(12.5)
@@ -8421,10 +8505,9 @@ struct AddProjectGroupSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 50 })
@@ -8453,6 +8536,8 @@ struct GrantScopeSheetPane {
   @State availableTtlDays: Array<number> = [7, 30, 90];
   @State saving: boolean = false;
 
+  @State scanningMachines: boolean = false;
+
   aboutToAppear(): void {
     const eng = AppStore.instance.getEngine();
     const initial: GrantScopeEditorDto =
@@ -8464,6 +8549,25 @@ struct GrantScopeSheetPane {
     this.ttlDays = initial.ttlDays > 0 ? initial.ttlDays : 30;
     this.availableTtlDays =
       initial.availableTtlDays.length > 0 ? initial.availableTtlDays.slice() : [7, 30, 90];
+    this.scanUnlistedMachines();
+  }
+
+  private scanUnlistedMachines(): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    const toScan: Array<string> = [];
+    for (let i = 0; i < this.world.machines.length; i++) {
+      const m = this.world.machines[i];
+      if (m.online && m.agents.length === 0) {
+        toScan.push(m.machineId);
+      }
+    }
+    if (toScan.length === 0) return;
+    this.scanningMachines = true;
+    Promise.all(toScan.map((mid: string) => eng.checkMachineAgents(mid, false, false).catch(() => {})))
+      .finally(() => {
+        this.scanningMachines = false;
+      });
   }
 
   private grantLabel(): string {
@@ -8499,6 +8603,7 @@ struct GrantScopeSheetPane {
     const order: Array<string> = [];
     for (let i = 0; i < this.world.projects.length; i++) {
       const p = this.world.projects[i];
+      if (p.unlisted) continue;
       if (sectionsMap[p.machineId] === undefined) {
         let mName: string = p.machineId;
         let mPlatform: string = '';
@@ -8548,7 +8653,7 @@ struct GrantScopeSheetPane {
       const m = this.world.machines[i];
       for (let j = 0; j < m.agents.length; j++) {
         const ag = m.agents[j];
-        if (ag.available && seen[ag.name] !== true) {
+        if (ag.available && !ag.disabled && seen[ag.name] !== true) {
           seen[ag.name] = true;
         }
       }
@@ -8573,7 +8678,6 @@ struct GrantScopeSheetPane {
   }
 
   private toggleProjectKey(key: string): void {
-    triggerLightHaptic();
     if (this.isProjectChecked(key)) {
       this.projectKeys = this.projectKeys.filter((k: string) => k !== key);
     } else {
@@ -8589,7 +8693,6 @@ struct GrantScopeSheetPane {
   }
 
   private toggleAgent(agent: string): void {
-    triggerLightHaptic();
     if (this.isAgentChecked(agent)) {
       this.agents = this.agents.filter((a: string) => a !== agent);
     } else {
@@ -8602,9 +8705,7 @@ struct GrantScopeSheetPane {
     if (eng === null || this.saving || !this.isChoiceComplete()) return;
     const label = this.grantLabel();
     this.saving = true;
-    triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.saveGrantScope(this.sheet.id, this.buildChoiceDto());
       AppStore.instance.showToast(L('“%@” works with the new settings', label));
       AppStore.instance.closeSheet();
@@ -8617,22 +8718,10 @@ struct GrantScopeSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row() {
-          Stack({ alignContent: Alignment.Center }) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             HermeshSymbol({
               name: 'xmark',
               sizeVp: 14,
@@ -8640,12 +8729,14 @@ struct GrantScopeSheetPane {
               strokeWidth: 2.2,
             })
           }
+          .padding(0)
           .width(30)
           .height(30)
           .borderRadius(15)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
+          .accessibilityText(L('Close'))
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.closeSheet();
           })
         }
@@ -8666,11 +8757,12 @@ struct GrantScopeSheetPane {
             .padding({ left: 14, right: 14 })
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(15)
             .enabled(!this.saving && this.isChoiceComplete())
-            .opacity(!this.saving && this.isChoiceComplete() ? 1.0 : 0.42)
+            .opacity(!this.saving && this.isChoiceComplete() ? 1.0 : this.palette.disabledOpacity)
             .onClick(() => {
               this.saveScope();
             })
@@ -8756,7 +8848,15 @@ struct GrantScopeSheetPane {
 
             if (!this.allAgents) {
               Column() {
-                if (this.listedCodingAgents().length === 0) {
+                if (this.scanningMachines && this.listedCodingAgents().length === 0) {
+                  Row({ space: 8 }) {
+                    LoadingProgress().width(16).height(16).color(this.palette.brandAccent)
+                    Text(L('Scanning your machines…'))
+                      .fontSize(13.5)
+                      .fontColor(this.palette.inkSecondary)
+                  }
+                  .padding(16)
+                } else if (this.listedCodingAgents().length === 0) {
                   Text(L('No coding agent found on your machines.'))
                     .fontSize(13.5)
                     .fontColor(this.palette.inkSecondary)
@@ -8830,7 +8930,7 @@ struct GrantScopeSheetPane {
           TrustedShieldGlyphView({
             sizeVp: 13,
             color: this.palette.success,
-            checkColor: '#FFFFFF',
+            checkColor: this.palette.fixedLight,
           })
         }
       }
@@ -8860,28 +8960,15 @@ struct GrantScopeSheetPane {
   renderProjectCheckRow(p: ProjectDto, showDivider: boolean) {
     Column() {
       Row({ space: 12 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.isProjectChecked(`${p.machineId}/${p.projectId}`)) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 12,
-              color: '#FFFFFF',
-              strokeWidth: 2.3,
-            })
-          }
-        }
-        .width(22)
-        .height(22)
-        .borderRadius(11)
-        .backgroundColor(
-          this.isProjectChecked(`${p.machineId}/${p.projectId}`) ? this.palette.brandAccent : 'transparent'
-        )
-        .border({
-          width: 1.5,
-          color: this.isProjectChecked(`${p.machineId}/${p.projectId}`)
-            ? this.palette.brandAccent
-            : this.palette.inkTertiary,
-        })
+        Checkbox()
+          .select(this.isProjectChecked(`${p.machineId}/${p.projectId}`))
+          .shape(CheckBoxShape.CIRCLE)
+          .selectedColor(this.palette.brandAccent)
+          .unselectedColor(this.palette.inkTertiary)
+          .width(20)
+          .height(20)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
 
         FolderBadgeIconView({
           sizeVp: 20,
@@ -8914,10 +9001,9 @@ struct GrantScopeSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 50 })
@@ -8930,24 +9016,15 @@ struct GrantScopeSheetPane {
   renderAgentCheckRow(ag: string, showDivider: boolean) {
     Column() {
       Row({ space: 12 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.isAgentChecked(ag)) {
-            HermeshSymbol({
-              name: 'checkmark',
-              sizeVp: 12,
-              color: '#FFFFFF',
-              strokeWidth: 2.3,
-            })
-          }
-        }
-        .width(22)
-        .height(22)
-        .borderRadius(11)
-        .backgroundColor(this.isAgentChecked(ag) ? this.palette.brandAccent : 'transparent')
-        .border({
-          width: 1.5,
-          color: this.isAgentChecked(ag) ? this.palette.brandAccent : this.palette.inkTertiary,
-        })
+        Checkbox()
+          .select(this.isAgentChecked(ag))
+          .shape(CheckBoxShape.CIRCLE)
+          .selectedColor(this.palette.brandAccent)
+          .unselectedColor(this.palette.inkTertiary)
+          .width(20)
+          .height(20)
+          .margin(0)
+          .hitTestBehavior(HitTestMode.None)
 
         AgentLogoView({
           agentId: ag,
@@ -8969,10 +9046,9 @@ struct GrantScopeSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 50 })
@@ -9011,9 +9087,7 @@ struct RenewGrantSheetPane {
     const label = this.grantLabel();
     const days = this.selectedDays;
     this.busy = true;
-    triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.renewGrantTtl(this.sheet.id, days);
       AppStore.instance.showToast(L('Renewed “%@” for %lld days', label, days));
       AppStore.instance.closeSheet();
@@ -9026,22 +9100,10 @@ struct RenewGrantSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       Column({ space: 18 }) {
         Row() {
           Row() {
-            Stack({ alignContent: Alignment.Center }) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'xmark',
                 sizeVp: 14,
@@ -9049,12 +9111,14 @@ struct RenewGrantSheetPane {
                 strokeWidth: 2.2,
               })
             }
+            .padding(0)
             .width(30)
             .height(30)
             .borderRadius(15)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
+            .accessibilityText(L('Close'))
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
           }
@@ -9075,11 +9139,12 @@ struct RenewGrantSheetPane {
               .padding({ left: 14, right: 14 })
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(15)
               .enabled(!this.busy)
-              .opacity(!this.busy ? 1.0 : 0.42)
+              .opacity(!this.busy ? 1.0 : this.palette.disabledOpacity)
               .onClick(() => {
                 this.confirmRenew();
               })
@@ -9089,16 +9154,16 @@ struct RenewGrantSheetPane {
         }
         .width('100%')
 
-        // 7 / 30 / 90 Days Segmented Control
-        Row({ space: 6 }) {
-          this.renderDayOption(7)
-          this.renderDayOption(30)
-          this.renderDayOption(90)
-        }
-        .width('100%')
-        .padding(4)
-        .backgroundColor(this.palette.surfaceElevated)
-        .borderRadius(14)
+        // 7 / 30 / 90 Days Segmented Control (native CapsuleSegmentButtonV2)
+        HermeshSegmentControl({
+          labels: [L('%lld days', 7), L('%lld days', 30), L('%lld days', 90)],
+          selectedIndex: this.selectedDays === 7 ? 0 : this.selectedDays === 90 ? 2 : 1,
+          palette: this.palette,
+          onSelect: (idx: number) => {
+            this.selectedDays = idx === 0 ? 7 : idx === 2 ? 90 : 30;
+          },
+        })
+          .width('100%')
 
         Text(
           L(
@@ -9118,20 +9183,21 @@ struct RenewGrantSheetPane {
 
   @Builder
   renderDayOption(days: number) {
-    Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(L('%lld days', days))
         .fontSize(13.5)
         .fontFeature('"tnum" 1')
         .fontWeight(this.selectedDays === days ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(this.selectedDays === days ? this.palette.ink : this.palette.inkSecondary)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(38)
-    .justifyContent(FlexAlign.Center)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.selectedDays === days ? this.palette.surface : 'transparent')
     .borderRadius(10)
+    .accessibilitySelected(this.selectedDays === days)
     .onClick(() => {
-      triggerLightHaptic();
       this.selectedDays = days;
     })
   }
@@ -9280,7 +9346,6 @@ struct ClientWakeSheetPane {
   }
 
   private async pasteFromClipboardInto(intoField: string): Promise<void> {
-    triggerLightHaptic();
     const clip = await readClipboardPlainText();
     if (clip.length > 0) {
       this.handleWebhookFieldInput(clip, intoField);
@@ -9295,7 +9360,6 @@ struct ClientWakeSheetPane {
     this.busy = true;
     this.checkResult = null;
     this.errorText = '';
-    triggerLightHaptic();
     try {
       const res = await eng.saveClientWake(
         cid,
@@ -9323,7 +9387,6 @@ struct ClientWakeSheetPane {
     const cid = this.resolvedClientId();
     if (eng === null || cid.length === 0 || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
       const res = await eng.testClientWake(cid, this.wakeName);
       if (res.wake !== null) {
@@ -9347,7 +9410,6 @@ struct ClientWakeSheetPane {
     if (eng === null || cid.length === 0 || this.busy) return;
     const who = this.doorbellWho();
     this.busy = true;
-    triggerLightHaptic();
     try {
       await eng.clearClientWake(cid, this.wakeName);
       this.confirmStopOpen = false;
@@ -9368,22 +9430,10 @@ struct ClientWakeSheetPane {
   build() {
     Stack() {
       Column() {
-        // Top Drag Grabber Pill
-        Row() {
-          Row()
-            .width(36)
-            .height(4)
-            .borderRadius(2)
-            .backgroundColor(this.palette.border)
-        }
-        .width('100%')
-        .padding({ top: 8, bottom: 2 })
-        .justifyContent(FlexAlign.Center)
-
         // Header
         Row() {
           if (this.canStepBack()) {
-            Stack({ alignContent: Alignment.Center }) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'chevron.left',
                 sizeVp: 16,
@@ -9391,12 +9441,14 @@ struct ClientWakeSheetPane {
                 strokeWidth: 2.2,
               })
             }
+            .padding(0)
             .width(36)
             .height(36)
             .borderRadius(18)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
+            .accessibilityText(L('Back'))
             .onClick(() => {
-              triggerLightHaptic();
               this.sheetBackHandler();
             })
           } else {
@@ -9413,7 +9465,7 @@ struct ClientWakeSheetPane {
             .layoutWeight(1)
 
           Row() {
-            Stack({ alignContent: Alignment.Center }) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
               HermeshSymbol({
                 name: 'xmark',
                 sizeVp: 14,
@@ -9421,12 +9473,14 @@ struct ClientWakeSheetPane {
                 strokeWidth: 2.2,
               })
             }
+            .padding(0)
             .width(30)
             .height(30)
             .borderRadius(15)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
+            .accessibilityText(L('Close'))
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
           }
@@ -9456,61 +9510,22 @@ struct ClientWakeSheetPane {
       .width('100%')
 
       if (this.confirmStopOpen) {
-        Stack() {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#66000000')
-            .onClick(() => {
-              this.confirmStopOpen = false;
-            })
-          Column({ space: 14 }) {
-            Text(L('Stop waking %@?', this.doorbellWho()))
-              .fontSize(17)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.ink)
-              .textAlign(TextAlign.Center)
-            Text(L('Hermesh stops calling its webhook. Its messages still wait for it.'))
-              .fontSize(13.5)
-              .fontColor(this.palette.inkSecondary)
-              .textAlign(TextAlign.Center)
-            Row({ space: 10 }) {
-              Button(L('Cancel'))
-                .layoutWeight(1)
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.surfaceElevated)
-                .fontColor(this.palette.ink)
-                .borderRadius(21)
-                .onClick(() => {
-                  this.confirmStopOpen = false;
-                })
-              Button(L('Stop Waking'))
-                .layoutWeight(1)
-                .height(42)
-                .fontSize(14.5)
-                .fontWeight(FontWeight.Medium)
-                .backgroundColor(this.palette.danger)
-                .fontColor('#FFFFFF')
-                .borderRadius(21)
-                .enabled(!this.busy)
-                .opacity(!this.busy ? 1.0 : 0.42)
-                .onClick(() => {
-                  this.stopWakingNow();
-                })
+        NativeConfirmDialogHost({
+          title: L('Stop waking %@?', this.doorbellWho()),
+          message: L('Hermesh stops calling its webhook. Its messages still wait for it.'),
+          confirmLabel: L('Stop Waking'),
+          destructive: true,
+          cancelLabel: L('Cancel'),
+          palette: this.palette,
+          onConfirm: () => {
+            if (!this.busy) {
+              this.stopWakingNow();
             }
-            .width('100%')
-          }
-          .width('86%')
-          .constraintSize({ maxWidth: 370 })
-          .padding(20)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(22)
-          .border({ width: 0.5, color: this.palette.border })
-        }
-        .width('100%')
-        .height('100%')
+          },
+          onCancel: () => {
+            this.confirmStopOpen = false;
+          },
+        })
       }
     }
     .width('100%')
@@ -9540,16 +9555,23 @@ struct ClientWakeSheetPane {
             .onChange((v: string) => {
               this.handleWebhookFieldInput(v, 'url');
             })
-          Button(L('Paste'))
+          PasteButton({
+            icon: PasteIconStyle.LINES,
+            text: PasteDescription.PASTE,
+            buttonType: ButtonType.Capsule,
+          })
             .height(34)
-            .padding({ left: 14, right: 14 })
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
+            .iconSize(13)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
-            .borderRadius(17)
-            .onClick(() => {
-              this.pasteFromClipboardInto('url');
+            .iconColor(this.palette.ink)
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) {
+                void this.pasteFromClipboardInto('url');
+              }
             })
         }
         .width('100%')
@@ -9568,16 +9590,23 @@ struct ClientWakeSheetPane {
             .onChange((v: string) => {
               this.handleWebhookFieldInput(v, 'key');
             })
-          Button(L('Paste'))
+          PasteButton({
+            icon: PasteIconStyle.LINES,
+            text: PasteDescription.PASTE,
+            buttonType: ButtonType.Capsule,
+          })
             .height(34)
-            .padding({ left: 14, right: 14 })
+            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .fontSize(12.5)
             .fontWeight(FontWeight.Medium)
+            .iconSize(13)
             .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
-            .borderRadius(17)
-            .onClick(() => {
-              this.pasteFromClipboardInto('key');
+            .iconColor(this.palette.ink)
+            .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+              if (result === PasteButtonOnClickResult.SUCCESS) {
+                void this.pasteFromClipboardInto('key');
+              }
             })
         }
         .width('100%')
@@ -9602,11 +9631,12 @@ struct ClientWakeSheetPane {
         .height(46)
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(23)
         .enabled(this.urlInput.trim().length > 0 && !this.busy)
-        .opacity(this.urlInput.trim().length > 0 && !this.busy ? 1.0 : 0.42)
+        .opacity(this.urlInput.trim().length > 0 && !this.busy ? 1.0 : this.palette.disabledOpacity)
         .onClick(() => {
           this.saveAndWakeOnce(false);
         })
@@ -9709,11 +9739,11 @@ struct ClientWakeSheetPane {
                 .padding({ left: 14, right: 14 })
                 .fontSize(12.5)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(15)
                 .onClick(() => {
-                  triggerLightHaptic();
                   copyTextToClipboard(this.signingSecret);
                   AppStore.instance.showToast(L('Copied'));
                 })
@@ -9733,11 +9763,11 @@ struct ClientWakeSheetPane {
             .height(46)
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(23)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.closeSheet();
             })
         } else {
@@ -9747,6 +9777,7 @@ struct ClientWakeSheetPane {
               .height(44)
               .fontSize(14.5)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(22)
@@ -9759,8 +9790,9 @@ struct ClientWakeSheetPane {
                 .height(44)
                 .fontSize(14.5)
                 .fontWeight(FontWeight.Medium)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
                 .backgroundColor(this.palette.brandAccent)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
                 .borderRadius(22)
                 .onClick(() => {
                   this.saveAndWakeOnce(true);
@@ -9787,11 +9819,12 @@ struct ClientWakeSheetPane {
           .height(46)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(23)
           .enabled(!this.busy)
-          .opacity(!this.busy ? 1.0 : 0.42)
+          .opacity(!this.busy ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             this.testExistingWake();
           })
@@ -9801,11 +9834,11 @@ struct ClientWakeSheetPane {
           .height(44)
           .fontSize(14.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
           .fontColor(this.palette.ink)
           .borderRadius(22)
           .onClick(() => {
-            triggerLightHaptic();
             this.step = 'WEBHOOK';
           })
 
@@ -9814,11 +9847,11 @@ struct ClientWakeSheetPane {
           .height(44)
           .fontSize(14.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.dangerSoft)
           .fontColor(this.palette.danger)
           .borderRadius(22)
           .onClick(() => {
-            triggerLightHaptic();
             this.confirmStopOpen = true;
           })
       }
@@ -9867,10 +9900,9 @@ struct ClientWakeSheetPane {
         .padding({ left: 16, right: 16, top: 13, bottom: 13 })
 
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -9892,10 +9924,9 @@ struct ClientWakeSheetPane {
         .padding({ left: 16, right: 16, top: 13, bottom: 13 })
 
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -9980,10 +10011,9 @@ struct ClientWakeSheetPane {
 
       if (showDivider) {
         Row() {
-          Row()
-            .width('100%')
-            .height(0.5)
-            .backgroundColor(this.palette.separator)
+          Divider()
+            .strokeWidth(0.5)
+            .color(this.palette.separator)
         }
         .width('100%')
         .padding({ left: 16 })
@@ -10073,7 +10103,6 @@ struct ConnectAgentSheetPane {
   }
 
   private openMcpDisclosureSheet(): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('McpOn');
     s.flag = true;
     AppStore.instance.openSheet(s);
@@ -10081,18 +10110,6 @@ struct ConnectAgentSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
@@ -10102,7 +10119,7 @@ struct ConnectAgentSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -10110,12 +10127,14 @@ struct ConnectAgentSheetPane {
             strokeWidth: 2.2,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           AppStore.instance.closeSheet();
         })
       }
@@ -10124,15 +10143,20 @@ struct ConnectAgentSheetPane {
 
       Scroll() {
         Column({ space: 14 }) {
-          // CLI vs MCP Segmented Tabs
-          Row({ space: 4 }) {
-            this.renderMethodTab('cli')
-            this.renderMethodTab('mcp')
-          }
-          .width('100%')
-          .padding(3)
-          .backgroundColor(this.palette.surfaceElevated)
-          .borderRadius(12)
+          // CLI vs MCP Segmented Tabs (native CapsuleSegmentButtonV2)
+          HermeshSegmentControl({
+            labels: [
+              L('CLI · Recommended'),
+              this.world.status.mcpAllowed ? 'MCP' : L('MCP · Off'),
+            ],
+            selectedIndex: this.connectMethod === 'mcp' ? 1 : 0,
+            palette: this.palette,
+            compact: true,
+            onSelect: (idx: number) => {
+              this.connectMethod = idx === 1 ? 'mcp' : 'cli';
+            },
+          })
+            .width('100%')
 
           if (this.connectMethod === 'mcp' && !this.world.status.mcpAllowed) {
             // MCP Off Gate -> Opens McpOn sheet with flag = true
@@ -10176,8 +10200,9 @@ struct ConnectAgentSheetPane {
               .height(46)
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(23)
               .onClick(() => {
                 this.openMcpDisclosureSheet();
@@ -10190,7 +10215,7 @@ struct ConnectAgentSheetPane {
                   TrustedShieldGlyphView({
                     sizeVp: 15,
                     color: this.palette.success,
-                    checkColor: '#FFFFFF',
+                    checkColor: this.palette.fixedLight,
                   })
                 } else {
                   HermeshSymbol({
@@ -10285,11 +10310,11 @@ struct ConnectAgentSheetPane {
                   .height(44)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.successSoft)
                   .fontColor(this.palette.success)
                   .borderRadius(22)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.openPendingClientPairing();
                   })
               } else {
@@ -10312,28 +10337,106 @@ struct ConnectAgentSheetPane {
                 .alignItems(VerticalAlign.Center)
               }
 
-              Row({ space: 8 }) {
-                HermeshSymbol({
-                  name: 'doc.on.doc',
-                  sizeVp: 16,
-                  color: '#FFFFFF',
+              if (
+                this.connectMethod === 'cli' &&
+                this.selectedAgentId === 'claude'
+              ) {
+                Row({ space: 6 }) {
+                  Text(L('In claude.ai or the Claude mobile app?'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Text(L('Use MCP'))
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.brandAccent)
+                  }
+                  .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+                  .borderRadius(6)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.connectMethod = 'mcp';
+                  })
+                }
+                .width('100%')
+              } else if (
+                this.connectMethod === 'mcp' &&
+                (this.selectedAgentId === 'claude' ||
+                  this.selectedAgentId === 'grok' ||
+                  this.selectedAgentId === 'muse')
+              ) {
+                Row({ space: 6 }) {
+                  Text(L('Can it run shell commands?'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Text(L('Use the CLI'))
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.brandAccent)
+                  }
+                  .padding({ left: 4, right: 4, top: 2, bottom: 2 })
+                  .borderRadius(6)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.connectMethod = 'cli';
+                  })
+                }
+                .width('100%')
+              }
+
+              Row({ space: 10 }) {
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    HermeshSymbol({
+                      name: 'doc.on.doc',
+                      sizeVp: 16,
+                      color: this.palette.fixedLight,
+                    })
+                    Text(L('Copy'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor($r('app.color.fixed_light_content'))
+                  }
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(VerticalAlign.Center)
+                }
+                .layoutWeight(1)
+                .height(46)
+                .buttonStyle(ButtonStyleMode.EMPHASIZED)
+                .backgroundColor(this.palette.brandAccent)
+                .onClick(() => {
+                  copyTextToClipboard(this.activeInstructionText());
+                  AppStore.instance.showToast(L('Copied'));
                 })
-                Text(L('Copy'))
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                  Row({ space: 6 }) {
+                    HermeshSymbol({
+                      name: 'square.and.arrow.up',
+                      sizeVp: 16,
+                      color: this.palette.brandAccent,
+                    })
+                    Text(L('Send…'))
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.brandAccent)
+                  }
+                  .justifyContent(FlexAlign.Center)
+                  .alignItems(VerticalAlign.Center)
+                }
+                .layoutWeight(1)
+                .height(46)
+                .buttonStyle(ButtonStyleMode.NORMAL)
+                .backgroundColor(this.palette.surface)
+                .border({ width: 0.5, color: this.palette.border })
+                .onClick(() => {
+                  AppStore.instance.shareText(this.activeInstructionText());
+                })
               }
               .width('100%')
-              .height(46)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
-              .backgroundColor(this.palette.brandAccent)
-              .borderRadius(23)
-              .onClick(() => {
-                triggerLightHaptic();
-                copyTextToClipboard(this.activeInstructionText());
-                AppStore.instance.showToast(L('Copied'));
-              })
             }
           }
         }
@@ -10367,70 +10470,77 @@ struct ConnectAgentSheetPane {
     .backgroundColor(this.connectMethod === tag ? this.palette.surface : 'transparent')
     .borderRadius(9)
     .onClick(() => {
-      triggerLightHaptic();
       this.connectMethod = tag;
     })
   }
 
   @Builder
   renderConnectorSubTab(useConnector: boolean) {
-    Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
       Text(useConnector ? L('Connector') : L('Message'))
         .fontSize(12.5)
         .fontWeight(this.preferConnectorUrl === useConnector ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(this.preferConnectorUrl === useConnector ? this.palette.ink : this.palette.inkSecondary)
     }
+    .padding(0)
     .layoutWeight(1)
     .height(32)
-    .justifyContent(FlexAlign.Center)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(this.preferConnectorUrl === useConnector ? this.palette.surface : 'transparent')
     .borderRadius(8)
+    .accessibilitySelected(this.preferConnectorUrl === useConnector)
     .onClick(() => {
-      triggerLightHaptic();
       this.preferConnectorUrl = useConnector;
     })
   }
 
   @Builder
   renderPersonalAgentTile(spec: PersonalAgentSpec) {
-    Column({ space: 5 }) {
-      Column() {
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Column({ space: 5 }) {
         Column() {
-          AgentLogoView({
-            agentId: spec.logoId.length > 0 ? spec.logoId : spec.name,
-            sizeVp: 44,
-            isDark: this.palette.isDark,
-          })
+          Column() {
+            AgentLogoView({
+              agentId: spec.logoId.length > 0 ? spec.logoId : spec.name,
+              sizeVp: 44,
+              isDark: this.palette.isDark,
+            })
+          }
+          .grayscale(this.isAgentBlocked(spec) ? 1 : 0)
+          .opacity(this.isAgentBlocked(spec) ? 0.42 : 1.0)
         }
-        .grayscale(this.isAgentBlocked(spec) ? 1 : 0)
-        .opacity(this.isAgentBlocked(spec) ? 0.42 : 1.0)
-      }
-      .padding(3)
-      .borderRadius(15)
-      .border({
-        width: this.selectedAgentId === spec.id ? 2 : 0,
-        color: this.isAgentBlocked(spec) ? this.palette.inkSecondary : this.palette.brandAccent,
-      })
+        .padding(3)
+        .borderRadius(15)
+        .border({
+          width: this.selectedAgentId === spec.id ? 2 : 0,
+          color: this.isAgentBlocked(spec) ? this.palette.inkSecondary : this.palette.brandAccent,
+        })
 
-      if (this.isAgentBlocked(spec)) {
-        Text(spec.onlyMode === 'mcp' ? L('MCP only') : L('Use CLI'))
-          .fontSize(9.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.inkSecondary)
+        if (this.isAgentBlocked(spec)) {
+          Text(spec.onlyMode === 'mcp' ? L('MCP only') : L('Use CLI'))
+            .fontSize(9.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+        }
+
+        Text(this.agentDisplayName(spec))
+          .fontSize(11)
+          .fontWeight(this.selectedAgentId === spec.id ? FontWeight.Bold : FontWeight.Regular)
+          .fontColor(this.selectedAgentId === spec.id ? this.palette.ink : this.palette.inkSecondary)
           .maxLines(1)
+          .textAlign(TextAlign.Center)
       }
-
-      Text(this.agentDisplayName(spec))
-        .fontSize(11)
-        .fontWeight(this.selectedAgentId === spec.id ? FontWeight.Bold : FontWeight.Regular)
-        .fontColor(this.selectedAgentId === spec.id ? this.palette.ink : this.palette.inkSecondary)
-        .maxLines(1)
-        .textAlign(TextAlign.Center)
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
     }
+    .padding({ top: 4, bottom: 4, left: 2, right: 2 })
+    .borderRadius(14)
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
     .layoutWeight(1)
-    .alignItems(HorizontalAlign.Center)
+    .accessibilitySelected(this.selectedAgentId === spec.id)
     .onClick(() => {
-      triggerLightHaptic();
       this.selectedAgentId = spec.id;
     })
   }
@@ -10476,11 +10586,11 @@ struct ConnectAgentSheetPane {
         .height(44)
         .fontSize(14.5)
         .fontWeight(FontWeight.Medium)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
-        .fontColor('#FFFFFF')
+        .fontColor($r('app.color.fixed_light_content'))
         .borderRadius(22)
         .onClick(() => {
-          triggerLightHaptic();
           this.connectMethod = this.connectMethod === 'cli' ? 'mcp' : 'cli';
         })
     }
@@ -10515,9 +10625,7 @@ struct McpOnDisclosureSheetPane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || !this.understood || this.busy) return;
     this.busy = true;
-    triggerLightHaptic();
     try {
-      AppStore.instance.expectInAppSigning();
       await eng.setMcpAllowed(true);
       this.returnOrClose(true);
     } catch (err) {
@@ -10529,18 +10637,6 @@ struct McpOnDisclosureSheetPane {
 
   build() {
     Column() {
-      // Top Drag Grabber Pill
-      Row() {
-        Row()
-          .width(36)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor(this.palette.border)
-      }
-      .width('100%')
-      .padding({ top: 8, bottom: 2 })
-      .justifyContent(FlexAlign.Center)
-
       // Header
       Row() {
         Row().width(30).height(30)
@@ -10550,7 +10646,7 @@ struct McpOnDisclosureSheetPane {
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
           .layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
           HermeshSymbol({
             name: 'xmark',
             sizeVp: 14,
@@ -10558,12 +10654,14 @@ struct McpOnDisclosureSheetPane {
             strokeWidth: 2.2,
           })
         }
+        .padding(0)
         .width(30)
         .height(30)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
+        .accessibilityText(L('Close'))
         .onClick(() => {
-          triggerLightHaptic();
           this.returnOrClose(false);
         })
       }
@@ -10633,25 +10731,29 @@ struct McpOnDisclosureSheetPane {
             this.understood = !this.understood;
           })
 
-          Row({ space: 8 }) {
-            HermeshSymbol({
-              name: 'lock',
-              sizeVp: 16,
-              color: '#FFFFFF',
-            })
-            Text(L('Turn On'))
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'lock',
+                sizeVp: 16,
+                color: this.palette.fixedLight,
+              })
+              Text(L('Turn On'))
+                .fontSize(15)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.fixed_light_content'))
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
           }
+          .padding(0)
           .width('100%')
           .height(46)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(23)
           .enabled(this.understood && !this.busy)
-          .opacity(this.understood && !this.busy ? 1.0 : 0.42)
+          .opacity(this.understood && !this.busy ? 1.0 : this.palette.disabledOpacity)
           .onClick(() => {
             this.turnOnMcp();
           })

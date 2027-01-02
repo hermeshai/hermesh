@@ -1,5 +1,8 @@
+import { HerHeaderPetView } from './HerHeaderPetView';
+import { AgentQuotaColumn, AgentQuotaIcon, CARD_QUOTA_HEIGHT, QUOTA_ITEM_WIDTH, QUOTA_LIST_INSET } from './AgentQuotaStrip';
+import { ArchiveConfirmModal } from './SessionActions';
 // Full Her 24x7 Personal Assistant Conversation Hub (`HerPane`):
-//   - Animated vector Canvas `HerAvatarView` (lavender cat: breathing, blinking, busy eye movement, greeting wave, asleep)
+//   - Declarative native `HerAvatarView` (Image/Shape/Path + radialGradient + animateTo/keyframeAnimateTo/AnimatorResult)
 //   - `HerFirstRun` environment chooser (`enableHerOnMachine`, `Not Now` -> `herLater` + `NewSession`)
 //   - Header with Menu button, 72vp `HerAvatar`, overlapping `HerCapsule` + `HerTaskList` overlay,
 //     `Progress` button (orange/blue badge), and `⋯` More menu (`Remote Desktop`, `Manage Configuration`, `Her’s Settings`)
@@ -9,25 +12,35 @@
 //   - Multi-environment switcher pill, `HerApprovalPanel` (with `Open Remote Page` live browser takeover), and `HerComposer`
 //     (quote/mark banner, staged photos/files, `+` popover, >5000-char `pasted-text.txt` auto-attachment + `Insert as Text`, `/skill:` pills).
 
+import { AnimatorOptions, AnimatorResult, curves, FrameCallback, KeyboardAvoidMode, LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import * as napi from 'libhermesh_napi.so';
+import { GripHoldManager } from '../model/GripHoldManager';
 import {
   AgentLogoView,
   copyTextToClipboard,
   EnvironmentBadgeView,
+  hermeshImmersiveMaterial,
   HermeshMarkView,
   HermeshPalette,
+  hermeshPointLightEffect,
+  HermeshSegmentControl,
   HermeshSymbol,
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
+  NativeConfirmDialogHost,
   rawfileIconForConnector,
-  RunningWaveDotsView,
   SessionFileIconView,
-  triggerLightHaptic,
+  triggerHaptic,
 } from '../design/Theme';
 import {
+  AgentQuotaDto,
+  agoText,
+  ArchiveCheckResultDto,
+  archiveKeptToastText,
+  archiveToastText,
   createEmptyWorldSnapshot,
   HerApprovalCardDto,
   HerApprovalDiffLineDto,
@@ -40,7 +53,9 @@ import {
   HerDelegatedTaskRowDto,
   HerInlineImageDto,
   herL,
+  parseHerModelReference,
   HerMachineOptionDto,
+  HermeshEngine,
   HerMainStateDto,
   HerPictureInputDto,
   HerProgressPostDto,
@@ -51,11 +66,18 @@ import {
   HerSecureCardDto,
   HerSecureCardFieldDto,
   HerSendMessageOptionsDto,
+  base64Decode,
   HerSkillSegmentDto,
+  HerSubscriptionStatusDto,
   HerTeamWorkCardDto,
+  HerWorkGroupDto,
+  herFilePreviewKind,
+  herReadPercent,
+  herReadingKey,
   L,
   MachineDto,
   MessageQuoteDto,
+  SessionCardDto,
   WorldSnapshotDto,
 } from '../gen/hermesh_sdk';
 import {
@@ -67,38 +89,21 @@ import {
   createSheetEntry,
   PickedLocalFileDto,
 } from '../model/AppModel';
+import { CollapsibleBubbleText } from '../render/CollapsibleBubbleText';
 import { MarkdownView } from '../render/MarkdownView';
+import { ImageLightbox, LightboxItem } from '../render/ImageLightbox';
+import { fastHighlightFallback, HighlightToken } from '../render/RenderEngines';
 import { readBinaryFile, writeBinaryFileAtomic } from '../security/HuksSigner';
 
-function createDefaultHerMainState(): HerMainStateDto {
-  const st: HerMainStateDto = {
-    machineId: '',
-    machineName: '',
-    availableMachines: [],
-    hasHerMachine: false,
-    statusPhase: 'firstRun',
-    statusDetail: '',
-    botId: '',
-    botName: 'Her',
-    muted: false,
-    capsuleText: 'Her',
-    capsuleKind: 'quiet',
-    capsuleTasks: [],
-    busyText: '',
-    busyAgentIds: [],
-    rows: [],
-    pendingApproval: null,
-    onboardingNeeded: false,
-    hasMoreHistory: false,
-    loadingHistory: false,
-    currentModel: '',
-    currentThinking: '',
-    permissionMode: 'auto',
-    newDeliveriesCount: 0,
-    routinesDot: '',
-    liveBrowserFrame: null,
-  };
-  return st;
+function herTimerClock(totalSeconds: number): string {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  const hrs = Math.floor(mins / 60);
+  if (hrs > 0) {
+    return `${hrs}:${String(mins % 60).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(rem).padStart(2, '0')}`;
 }
 
 class PaneConsoleLoopbackFetcher implements HerConsoleLoopbackFetcher {
@@ -247,6 +252,9 @@ interface StagedComposerFile {
 interface PendingSendPayload {
   text: string;
   options: HerSendMessageOptionsDto;
+  fromComposer: boolean;
+  retryId: string;
+  quickQuestion: boolean;
 }
 
 interface KeyframeStop {
@@ -296,7 +304,7 @@ function extractSkillMentions(text: string): Array<string> {
 
 const PASTE_ATTACH_THRESHOLD: number = 5000;
 const PASTE_TEXT_RESTORE_MAX: number = 40000;
-const HER_GREET_DURATION_SEC: number = 1.26;
+const HER_GREET_DURATION_MS: number = 1260;
 
 function transparentHexOf(hex: string): string {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
@@ -309,71 +317,143 @@ function transparentHexOf(hex: string): string {
   return '#00000000';
 }
 
-interface ToeBeanSpec {
-  tx: number;
-  ty: number;
-  rotDeg: number;
-  rx: number;
-  ry: number;
-}
-
-const WAVE_PAW_TOE_BEANS: Array<ToeBeanSpec> = [
-  { tx: -3.3, ty: -2.0, rotDeg: -18.0, rx: 1.3, ry: 1.6 },
-  { tx: 0.0, ty: -3.2, rotDeg: 0.0, rx: 1.35, ry: 1.7 },
-  { tx: 3.3, ty: -2.0, rotDeg: 18.0, rx: 1.3, ry: 1.6 },
+const CAT_DY_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.1, v: 0.0 },
+  { t: 0.24, v: -3.7 },
+  { t: 0.44, v: -2.5 },
+  { t: 0.62, v: -3.2 },
+  { t: 0.82, v: 0.0 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_ROT_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.1, v: 0.0 },
+  { t: 0.24, v: -4.2 },
+  { t: 0.44, v: -2.8 },
+  { t: 0.62, v: -4.0 },
+  { t: 0.82, v: 0.8 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_SX_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 1.0 },
+  { t: 0.1, v: 1.03 },
+  { t: 0.24, v: 0.985 },
+  { t: 0.62, v: 1.0 },
+  { t: 0.82, v: 1.02 },
+  { t: 1.0, v: 1.0 },
+];
+const CAT_SY_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 1.0 },
+  { t: 0.1, v: 0.96 },
+  { t: 0.24, v: 1.02 },
+  { t: 0.62, v: 1.0 },
+  { t: 0.82, v: 0.98 },
+  { t: 1.0, v: 1.0 },
+];
+const CAT_EAR_L_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.22, v: -5.0 },
+  { t: 0.58, v: -3.0 },
+  { t: 0.8, v: 0.0 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_EAR_R_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.2, v: 7.0 },
+  { t: 0.38, v: -3.0 },
+  { t: 0.56, v: 6.0 },
+  { t: 0.76, v: 0.0 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_TUCK_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.12, v: -8.8 },
+  { t: 0.84, v: -8.8 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_BLUSH_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.6 },
+  { t: 0.22, v: 0.85 },
+  { t: 0.74, v: 0.85 },
+  { t: 1.0, v: 0.6 },
+];
+const CAT_ARC_SCALE_STOPS: Array<KeyframeStop> = [
+  { t: 0.1, v: 0.35 },
+  { t: 0.19, v: 1.0 },
+  { t: 0.75, v: 1.0 },
+  { t: 0.83, v: 0.35 },
+];
+const CAT_PRE_SMILE_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 1.0 },
+  { t: 0.09, v: 0.12 },
+];
+const CAT_POST_SMILE_STOPS: Array<KeyframeStop> = [
+  { t: 0.84, v: 0.12 },
+  { t: 0.94, v: 1.0 },
+  { t: 1.0, v: 1.0 },
+];
+const CAT_PAW_ALPHA_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.0 },
+  { t: 0.09, v: 1.0 },
+  { t: 0.85, v: 1.0 },
+  { t: 0.93, v: 0.0 },
+  { t: 1.0, v: 0.0 },
+];
+const CAT_PAW_DX_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: -6.8 },
+  { t: 0.21, v: 0.0 },
+  { t: 0.37, v: 1.45 },
+  { t: 0.53, v: 0.0 },
+  { t: 0.69, v: 1.25 },
+  { t: 0.84, v: -2.1 },
+  { t: 0.93, v: -6.8 },
+  { t: 1.0, v: -6.8 },
+];
+const CAT_PAW_DY_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 12.5 },
+  { t: 0.21, v: 0.0 },
+  { t: 0.37, v: 0.6 },
+  { t: 0.53, v: 0.0 },
+  { t: 0.69, v: 0.5 },
+  { t: 0.84, v: 4.2 },
+  { t: 0.93, v: 12.5 },
+  { t: 1.0, v: 12.5 },
+];
+const CAT_PAW_ROT_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 34.0 },
+  { t: 0.21, v: -9.0 },
+  { t: 0.37, v: 20.0 },
+  { t: 0.53, v: -8.0 },
+  { t: 0.69, v: 18.0 },
+  { t: 0.84, v: 20.0 },
+  { t: 0.93, v: 34.0 },
+  { t: 1.0, v: 34.0 },
+];
+const CAT_PAW_SC_STOPS: Array<KeyframeStop> = [
+  { t: 0.0, v: 0.72 },
+  { t: 0.21, v: 1.0 },
+  { t: 0.84, v: 0.92 },
+  { t: 0.93, v: 0.72 },
+  { t: 1.0, v: 0.72 },
 ];
 
-// --- Crisp `waveform.path.ecg` Progress Icon (`HerEcgIconView`) ---
+// --- Native `waveform_path_ecg_square` Progress Icon (`HerEcgIconView`) ---
 
 @Component
 struct HerEcgIconView {
   @Prop sizeVp: number = 20;
-  @Prop @Watch('onIconPropsChanged') strokeHex: string = '#171717';
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-
-  onIconPropsChanged(): void {
-    if (this.ready) {
-      this.drawEcg();
-    }
-  }
-
-  private drawEcg(): void {
-    const s: number = Math.max(12, this.sizeVp);
-    this.ctx.clearRect(0, 0, s, s);
-    const scale: number = s / 20.0;
-    this.ctx.save();
-    this.ctx.scale(scale, scale);
-    this.ctx.strokeStyle = this.strokeHex;
-    this.ctx.lineWidth = 1.85;
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-    this.ctx.beginPath();
-    this.ctx.moveTo(1.8, 10.5);
-    this.ctx.lineTo(5.6, 10.5);
-    this.ctx.lineTo(8.0, 3.8);
-    this.ctx.lineTo(10.6, 16.2);
-    this.ctx.lineTo(13.0, 7.8);
-    this.ctx.lineTo(14.6, 10.5);
-    this.ctx.lineTo(18.2, 10.5);
-    this.ctx.stroke();
-    this.ctx.restore();
-  }
+  @Prop strokeHex: string = '#171717';
 
   build() {
-    Canvas(this.ctx)
-      .width(this.sizeVp)
-      .height(this.sizeVp)
-      .onReady(() => {
-        this.ready = true;
-        this.drawEcg();
-      })
+    SymbolGlyph($r('sys.symbol.waveform_path_ecg_square'))
+      .fontSize(this.sizeVp)
+      .fontColor([this.strokeHex])
+      .fontWeight(FontWeight.Medium)
   }
 }
 
-// --- Animated Vector Lavender Cat Avatar (`HerAvatarView`) ---
+// --- Native Declarative Lavender Cat Avatar (`HerAvatarView`) ---
 
 @Component
 export struct HerAvatarView {
@@ -382,550 +462,432 @@ export struct HerAvatarView {
   @Prop @Watch('onAvatarPropsChanged') asleep: boolean = false;
   @Prop @Watch('onAvatarPropsChanged') greet: boolean = false;
 
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private animTimer: number = -1;
-  private currentIntervalMs: number = -1;
-  private startMs: number = 0;
-  private greetStartMs: number = 0;
+  @State private breathPhase: number = 0;
+  @State private blinkScale: number = 1;
+  @State private lookPhase: number = 0;
+  @State private waveProgress: number = -1;
+
+  private greetAnimator: AnimatorResult | null = null;
   private greetedOnce: boolean = false;
   private wasGreet: boolean = false;
-  private canvasReady: boolean = false;
+  private lastBreathMode: string = '';
+  private lastLookActive: boolean = false;
+  private appeared: boolean = false;
 
   aboutToAppear(): void {
-    const now = Date.now();
-    this.startMs = now;
     this.wasGreet = this.greet;
     if (this.greet && !this.asleep) {
       this.greetedOnce = true;
-      this.greetStartMs = now;
     }
-    this.syncTimerRate(now);
   }
 
   aboutToDisappear(): void {
-    if (this.animTimer >= 0) {
-      clearInterval(this.animTimer);
-      this.animTimer = -1;
-      this.currentIntervalMs = -1;
+    this.appeared = false;
+    this.stopGreetAnimator();
+  }
+
+  private breathMode(): string {
+    if (this.busy) return 'busy';
+    if (this.asleep) return 'asleep';
+    return 'idle';
+  }
+
+  private startIdleAnimations(): void {
+    if (!this.appeared) return;
+    const mode: string = this.breathMode();
+    if (mode !== this.lastBreathMode) {
+      this.lastBreathMode = mode;
+      const halfPeriodMs: number = this.busy ? 400 : this.asleep ? 2500 : 1700;
+      const ui: UIContext = this.getUIContext();
+      ui.animateTo({ duration: 0 }, () => {
+        this.breathPhase = 0;
+      });
+      ui.animateTo({
+        duration: halfPeriodMs,
+        iterations: -1,
+        playMode: PlayMode.Alternate,
+        curve: Curve.EaseInOut,
+      }, () => {
+        this.breathPhase = 1;
+      });
+    }
+
+    const lookActive: boolean = this.busy && !this.asleep;
+    if (lookActive !== this.lastLookActive) {
+      this.lastLookActive = lookActive;
+      const ui: UIContext = this.getUIContext();
+      ui.animateTo({ duration: 0 }, () => {
+        this.lookPhase = 0;
+      });
+      if (lookActive) {
+        ui.animateTo({
+          duration: 1200,
+          iterations: -1,
+          playMode: PlayMode.Alternate,
+          curve: Curve.EaseInOut,
+        }, () => {
+          this.lookPhase = 1;
+        });
+      }
+    }
+  }
+
+  private startBlinkLoop(): void {
+    if (!this.appeared) return;
+    this.blinkScale = 1;
+    this.getUIContext().keyframeAnimateTo({ iterations: -1 }, [
+      { duration: 2160, curve: Curve.Linear, event: () => { this.blinkScale = 1; } },
+      { duration: 96, curve: Curve.EaseIn, event: () => { this.blinkScale = 0.1; } },
+      { duration: 96, curve: Curve.EaseOut, event: () => { this.blinkScale = 1; } },
+      { duration: 2448, curve: Curve.Linear, event: () => { this.blinkScale = 1; } },
+    ]);
+  }
+
+  private stopGreetAnimator(): void {
+    if (this.greetAnimator !== null) {
+      try {
+        this.greetAnimator.cancel();
+      } catch {
+        // Best-effort cleanup
+      }
+      this.greetAnimator = null;
+    }
+    this.waveProgress = -1;
+  }
+
+  private startGreetAnimator(): void {
+    if (!this.appeared) return;
+    this.stopGreetAnimator();
+    const opts: AnimatorOptions = {
+      duration: HER_GREET_DURATION_MS,
+      easing: 'linear',
+      delay: 0,
+      fill: 'forwards',
+      direction: 'normal',
+      iterations: 1,
+      begin: 0,
+      end: 1,
+    };
+    try {
+      const anim: AnimatorResult = this.getUIContext().createAnimator(opts);
+      anim.onFrame = (progress: number) => {
+        this.waveProgress = progress;
+      };
+      anim.onFinish = () => {
+        this.waveProgress = -1;
+        this.greetAnimator = null;
+      };
+      anim.onCancel = () => {
+        this.waveProgress = -1;
+      };
+      this.greetAnimator = anim;
+      this.waveProgress = 0;
+      anim.play();
+    } catch {
+      this.waveProgress = -1;
     }
   }
 
   onAvatarPropsChanged(): void {
-    const now = Date.now();
     if (!this.greet) {
       this.greetedOnce = false;
-      this.greetStartMs = 0;
+      this.stopGreetAnimator();
     } else if (this.asleep) {
-      this.greetStartMs = 0;
+      this.stopGreetAnimator();
     } else if (!this.wasGreet || !this.greetedOnce) {
       this.greetedOnce = true;
-      this.greetStartMs = now;
+      this.startGreetAnimator();
     }
     this.wasGreet = this.greet;
-    this.syncTimerRate(now);
-    if (this.canvasReady) {
-      this.drawCatFrame();
-    }
+    this.startIdleAnimations();
   }
 
-  private desiredIntervalMs(nowMs: number): number {
-    if (this.asleep) {
-      return 110;
-    }
-    if (this.greetStartMs > 0 && (nowMs - this.greetStartMs) / 1000 < HER_GREET_DURATION_SEC) {
-      return 33;
-    }
-    if (this.busy) {
-      return 33;
-    }
-    const elapsedSec = Math.max(0, (nowMs - this.startMs) / 1000);
-    const blinkPhase = (elapsedSec / 4.8) % 1.0;
-    if (blinkPhase >= 0.38 && blinkPhase <= 0.54) {
-      return 33;
-    }
-    return 66;
+  private scaleUnit(): number {
+    return (this.sizeVp > 0 ? this.sizeVp : 72) / 104;
   }
 
-  private syncTimerRate(nowMs: number): void {
-    const nextMs = this.desiredIntervalMs(nowMs);
-    if (this.animTimer >= 0 && this.currentIntervalMs === nextMs) {
-      return;
-    }
-    if (this.animTimer >= 0) {
-      clearInterval(this.animTimer);
-    }
-    this.currentIntervalMs = nextMs;
-    this.animTimer = setInterval(() => {
-      if (this.canvasReady) {
-        this.drawCatFrame();
+  private bodyDy(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_DY_STOPS) : 0;
+  }
+
+  private bodyRot(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_ROT_STOPS) : 0;
+  }
+
+  private bodyScaleX(): number {
+    if (this.waveProgress >= 0) return sampleCatCurve(this.waveProgress, CAT_SX_STOPS);
+    return 1 + (this.busy ? 0.03 : 0.02) * this.breathPhase;
+  }
+
+  private bodyScaleY(): number {
+    if (this.waveProgress >= 0) return sampleCatCurve(this.waveProgress, CAT_SY_STOPS);
+    return 1 - (this.busy ? 0.04 : 0.025) * this.breathPhase;
+  }
+
+  private earLAngle(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_EAR_L_STOPS) : 0;
+  }
+
+  private earRAngle(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_EAR_R_STOPS) : 0;
+  }
+
+  private rightPawTuck(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_TUCK_STOPS) : 0;
+  }
+
+  private blushAlpha(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_BLUSH_STOPS) : 0.6;
+  }
+
+  private isGreetingSmile(): boolean {
+    return this.waveProgress >= 0.1 && this.waveProgress < 0.84;
+  }
+
+  private eyeScaleY(): number {
+    if (this.waveProgress >= 0) {
+      if (this.isGreetingSmile()) {
+        return sampleCatCurve(this.waveProgress, CAT_ARC_SCALE_STOPS);
       }
-    }, nextMs);
+      return this.waveProgress < 0.1
+        ? sampleCatCurve(this.waveProgress, CAT_PRE_SMILE_STOPS)
+        : sampleCatCurve(this.waveProgress, CAT_POST_SMILE_STOPS);
+    }
+    return this.asleep ? 1 : this.blinkScale;
   }
 
-  private drawOval(x: number, y: number, w: number, h: number): void {
-    this.ctx.beginPath();
-    this.ctx.ellipse(x + w / 2, y + h / 2, Math.max(0.5, w / 2), Math.max(0.5, h / 2), 0, 0, Math.PI * 2);
-    this.ctx.fill();
+  private eyeLookX(): number {
+    if (this.waveProgress >= 0 || !this.busy || this.asleep) return 0;
+    return -2.5 + 5.0 * this.lookPhase;
   }
 
-  private drawSoftRadialEllipse(
-    cx: number,
-    cy: number,
-    rx: number,
-    ry: number,
-    rotDeg: number,
-    innerRgba: string,
-    midRgba: string,
-    outerRgba: string
-  ): void {
-    const safeRx = Math.max(0.5, rx);
-    const safeRy = Math.max(0.5, ry);
-    this.ctx.save();
-    this.ctx.translate(cx, cy);
-    if (Math.abs(rotDeg) > 0.01) {
-      this.ctx.rotate((rotDeg * Math.PI) / 180);
-    }
-    this.ctx.scale(1.0, safeRy / safeRx);
-    const grad = this.ctx.createRadialGradient(0, 0, 0.2, 0, 0, safeRx);
-    grad.addColorStop(0.0, innerRgba);
-    grad.addColorStop(0.55, midRgba);
-    grad.addColorStop(1.0, outerRgba);
-    this.ctx.fillStyle = grad;
-    this.ctx.beginPath();
-    this.ctx.arc(0, 0, safeRx, 0, Math.PI * 2);
-    this.ctx.fill();
-    this.ctx.restore();
+  private eyeLookY(): number {
+    return this.waveProgress < 0 && this.busy && !this.asleep ? -2.5 : 0;
   }
 
-  private drawEar(rightSide: boolean, angleDeg: number): void {
-    this.ctx.save();
-    const effectiveAngleDeg: number = rightSide ? -angleDeg : angleDeg;
-    if (rightSide) {
-      this.ctx.translate(120, 0);
-      this.ctx.scale(-1, 1);
-    }
-    if (Math.abs(effectiveAngleDeg) > 0.01) {
-      this.ctx.translate(40, 45);
-      this.ctx.rotate((effectiveAngleDeg * Math.PI) / 180);
-      this.ctx.translate(-40, -45);
-    }
-    this.ctx.fillStyle = '#CBD3FB';
-    this.ctx.strokeStyle = '#CBD3FB';
-    this.ctx.lineWidth = 7.5;
-    this.ctx.lineJoin = 'round';
-    this.ctx.beginPath();
-    this.ctx.moveTo(30, 53);
-    this.ctx.lineTo(26, 25);
-    this.ctx.lineTo(50, 37);
-    this.ctx.closePath();
-    this.ctx.fill();
-    this.ctx.stroke();
-
-    this.ctx.fillStyle = 'rgba(255, 163, 190, 0.55)';
-    this.ctx.strokeStyle = 'rgba(255, 163, 190, 0.55)';
-    this.ctx.lineWidth = 2.6;
-    this.ctx.beginPath();
-    this.ctx.moveTo(33, 45);
-    this.ctx.lineTo(31.5, 33);
-    this.ctx.lineTo(42.5, 38.5);
-    this.ctx.closePath();
-    this.ctx.fill();
-    this.ctx.stroke();
-    this.ctx.restore();
+  private wavePawAlpha(): number {
+    return this.waveProgress >= 0 ? sampleCatCurve(this.waveProgress, CAT_PAW_ALPHA_STOPS) : 0;
   }
 
-  private drawOpenEye(): void {
-    this.ctx.fillStyle = '#3C2F3A';
-    this.drawOval(-4.1, -4.7, 8.2, 9.4);
-    this.ctx.fillStyle = '#FFFFFF';
-    this.drawOval(0.05, -2.85, 2.5, 2.5);
+  @Builder
+  renderBlushCheek(cx: number, cy: number, k: number) {
+    Row()
+      .width(17.2 * k)
+      .height(17.2 * k)
+      .radialGradient({
+        center: ['50%', '50%'],
+        radius: 8.6 * k,
+        colors: [
+          ['rgba(255, 163, 190, 1.0)', 0.0],
+          ['rgba(255, 163, 190, 0.52)', 0.55],
+          ['rgba(255, 163, 190, 0.0)', 1.0],
+        ],
+      })
+      .scale({ x: 1.0, y: 6.1 / 8.6 })
+      .opacity(this.blushAlpha())
+      .position({ x: (cx - 8 - 8.6) * k, y: (cy - 16 - 8.6) * k })
+      .hitTestBehavior(HitTestMode.None)
   }
 
-  private drawCatFrame(): void {
-    const nowMs = Date.now();
-    const side = this.sizeVp > 0 ? this.sizeVp : 72;
-    const elapsedSec = Math.max(0, (nowMs - this.startMs) / 1000);
-    let wave: number = -1;
-    if (this.greet && !this.asleep && this.greetStartMs > 0) {
-      const greetElapsedSec = (nowMs - this.greetStartMs) / 1000;
-      if (greetElapsedSec >= 0 && greetElapsedSec < HER_GREET_DURATION_SEC) {
-        wave = greetElapsedSec / HER_GREET_DURATION_SEC;
-      } else if (greetElapsedSec >= HER_GREET_DURATION_SEC) {
-        this.greetStartMs = 0;
-      }
-    }
-    this.syncTimerRate(nowMs);
-
-    this.ctx.clearRect(0, 0, side, side);
-    this.ctx.save();
-    const k = side / 104;
-    this.ctx.scale(k, k);
-    this.ctx.translate(-8, -16);
-
-    // Soft feathered ground shadow
-    this.drawSoftRadialEllipse(
-      60.0,
-      111.0,
-      35.5,
-      4.2,
-      0,
-      'rgba(75, 70, 96, 0.14)',
-      'rgba(75, 70, 96, 0.08)',
-      'rgba(75, 70, 96, 0.0)'
-    );
-
-    // Breathing / greeting body transform with squash-and-stretch (`sx`, `sy`)
-    if (wave >= 0) {
-      const dyStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.1, v: 0.0 },
-        { t: 0.24, v: -3.7 },
-        { t: 0.44, v: -2.5 },
-        { t: 0.62, v: -3.2 },
-        { t: 0.82, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const rotStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.1, v: 0.0 },
-        { t: 0.24, v: -4.2 },
-        { t: 0.44, v: -2.8 },
-        { t: 0.62, v: -4.0 },
-        { t: 0.82, v: 0.8 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const sxStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 1.0 },
-        { t: 0.1, v: 1.03 },
-        { t: 0.24, v: 0.985 },
-        { t: 0.62, v: 1.0 },
-        { t: 0.82, v: 1.02 },
-        { t: 1.0, v: 1.0 },
-      ];
-      const syStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 1.0 },
-        { t: 0.1, v: 0.96 },
-        { t: 0.24, v: 1.02 },
-        { t: 0.62, v: 1.0 },
-        { t: 0.82, v: 0.98 },
-        { t: 1.0, v: 1.0 },
-      ];
-      const dy = sampleCatCurve(wave, dyStops);
-      const rot = sampleCatCurve(wave, rotStops);
-      const sx = sampleCatCurve(wave, sxStops);
-      const sy = sampleCatCurve(wave, syStops);
-      this.ctx.translate(60, 110 + dy);
-      this.ctx.rotate((rot * Math.PI) / 180);
-      this.ctx.scale(sx, sy);
-      this.ctx.translate(-60, -110);
-    } else {
-      const period = this.busy ? 0.8 : this.asleep ? 5.0 : 3.4;
-      const breath = (1 - Math.cos((2 * Math.PI * elapsedSec) / period)) / 2;
-      const sx = 1 + (this.busy ? 0.03 : 0.02) * breath;
-      const sy = 1 - (this.busy ? 0.04 : 0.025) * breath;
-      this.ctx.translate(60, 110);
-      this.ctx.scale(sx, sy);
-      this.ctx.translate(-60, -110);
-    }
-
-    // Ears
-    let earL = 0;
-    let earR = 0;
-    if (wave >= 0) {
-      const earLStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.22, v: -5.0 },
-        { t: 0.58, v: -3.0 },
-        { t: 0.8, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const earRStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.2, v: 7.0 },
-        { t: 0.38, v: -3.0 },
-        { t: 0.56, v: 6.0 },
-        { t: 0.76, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      earL = sampleCatCurve(wave, earLStops);
-      earR = sampleCatCurve(wave, earRStops);
-    }
-    this.drawEar(false, earL);
-    this.drawEar(true, earR);
-
-    // Coat radial gradient
-    const coatGrad = this.ctx.createRadialGradient(44, 50, 4, 44, 50, 72);
-    coatGrad.addColorStop(0.0, '#F1F3FF');
-    coatGrad.addColorStop(0.55, '#D7DDFF');
-    coatGrad.addColorStop(1.0, '#B3BCF2');
-    this.ctx.fillStyle = coatGrad;
-
-    // Paws
-    this.drawOval(8.5, 78.5, 15, 15);
-    let tuck = 0;
-    if (wave >= 0) {
-      const tuckStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.12, v: -8.8 },
-        { t: 0.84, v: -8.8 },
-        { t: 1.0, v: 0.0 },
-      ];
-      tuck = sampleCatCurve(wave, tuckStops);
-    }
-    this.drawOval(96.5 + tuck, 78.5, 15, 15);
-
-    // Cat body
-    this.ctx.beginPath();
-    this.ctx.moveTo(60, 30);
-    this.ctx.bezierCurveTo(84, 30, 100, 48, 103, 72);
-    this.ctx.bezierCurveTo(106, 96, 92, 110, 60, 110);
-    this.ctx.bezierCurveTo(28, 110, 14, 96, 17, 72);
-    this.ctx.bezierCurveTo(20, 48, 36, 30, 60, 30);
-    this.ctx.closePath();
-    this.ctx.fill();
-
-    // Soft radial forehead sheen (feathered to 0 alpha without harsh edges)
-    this.drawSoftRadialEllipse(
-      37.0,
-      47.0,
-      8.0,
-      4.3,
-      -30.0,
-      'rgba(255, 255, 255, 0.54)',
-      'rgba(255, 255, 255, 0.26)',
-      'rgba(255, 255, 255, 0.0)'
-    );
-
-    // Face patch
-    this.ctx.fillStyle = '#FAFBFF';
-    this.ctx.beginPath();
-    this.ctx.moveTo(46, 47);
-    this.ctx.lineTo(74, 47);
-    this.ctx.bezierCurveTo(86, 47, 92, 55, 92, 65.5);
-    this.ctx.bezierCurveTo(92, 80, 82, 88, 60, 88);
-    this.ctx.bezierCurveTo(38, 88, 28, 80, 28, 65.5);
-    this.ctx.bezierCurveTo(28, 55, 34, 47, 46, 47);
-    this.ctx.closePath();
-    this.ctx.fill();
-
-    // Soft radial blush cheeks (feathered smoothly without hard oval edges)
-    let blushAlpha: number = 0.6;
-    if (wave >= 0) {
-      const blushStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.6 },
-        { t: 0.22, v: 0.85 },
-        { t: 0.74, v: 0.85 },
-        { t: 1.0, v: 0.6 },
-      ];
-      blushAlpha = sampleCatCurve(wave, blushStops);
-    }
-    const blushInner = `rgba(255, 163, 190, ${blushAlpha.toFixed(3)})`;
-    const blushMid = `rgba(255, 163, 190, ${(blushAlpha * 0.52).toFixed(3)})`;
-    const blushOuter = 'rgba(255, 163, 190, 0.0)';
-    this.drawSoftRadialEllipse(37.0, 73.0, 8.6, 6.1, 0, blushInner, blushMid, blushOuter);
-    this.drawSoftRadialEllipse(83.0, 73.0, 8.6, 6.1, 0, blushInner, blushMid, blushOuter);
-
-    // Mouth
-    this.ctx.strokeStyle = '#3C2F3A';
-    this.ctx.lineWidth = 2.1;
-    this.ctx.lineCap = 'round';
-    this.ctx.lineJoin = 'round';
-    this.ctx.beginPath();
-    this.ctx.moveTo(55.2, 71.2);
-    this.ctx.quadraticCurveTo(57.6, 74.5, 60, 71.2);
-    this.ctx.quadraticCurveTo(62.4, 74.5, 64.8, 71.2);
-    this.ctx.stroke();
-
-    // Eyes
-    const eyeXs: Array<number> = [48.5, 71.5];
-    if (wave >= 0) {
-      const smiling = wave >= 0.1 && wave < 0.84;
-      const arcScaleStops: Array<KeyframeStop> = [
-        { t: 0.1, v: 0.35 },
-        { t: 0.19, v: 1.0 },
-        { t: 0.75, v: 1.0 },
-        { t: 0.83, v: 0.35 },
-      ];
-      const preSmileStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 1.0 },
-        { t: 0.09, v: 0.12 },
-      ];
-      const postSmileStops: Array<KeyframeStop> = [
-        { t: 0.84, v: 0.12 },
-        { t: 0.94, v: 1.0 },
-        { t: 1.0, v: 1.0 },
-      ];
-      const arcScale = sampleCatCurve(wave, arcScaleStops);
-      const openScale = wave < 0.1 ? sampleCatCurve(wave, preSmileStops) : sampleCatCurve(wave, postSmileStops);
-      for (let i = 0; i < eyeXs.length; i++) {
-        const ex = eyeXs[i];
-        this.ctx.save();
-        this.ctx.translate(ex, 64);
-        if (smiling) {
-          this.ctx.scale(1, arcScale);
-          this.ctx.strokeStyle = '#3C2F3A';
-          this.ctx.lineWidth = 2.35;
-          this.ctx.lineCap = 'round';
-          this.ctx.beginPath();
-          this.ctx.moveTo(-4.4, 1.2);
-          this.ctx.quadraticCurveTo(0, -4.6, 4.4, 1.2);
-          this.ctx.stroke();
+  @Builder
+  renderEye(ex: number, k: number) {
+    Stack({ alignContent: Alignment.Center }) {
+      Shape() {
+        if (this.waveProgress >= 0 && this.isGreetingSmile()) {
+          Path()
+            .commands('M1.6 7.2Q6 1.4 10.4 7.2')
+            .fill(Color.Transparent)
+            .stroke('#3C2F3A')
+            .strokeWidth(2.35)
+            .strokeLineCap(LineCapStyle.Round)
+        } else if (this.waveProgress < 0 && this.asleep) {
+          Path()
+            .commands('M1.6 5.4Q6 10.2 10.4 5.4')
+            .fill(Color.Transparent)
+            .stroke('#3C2F3A')
+            .strokeWidth(2.1)
+            .strokeLineCap(LineCapStyle.Round)
         } else {
-          this.ctx.scale(1, openScale);
-          this.drawOpenEye();
-        }
-        this.ctx.restore();
-      }
-    } else {
-      const blinkPhase = (elapsedSec / 4.8) % 1.0;
-      const blinkDist = Math.abs(blinkPhase - 0.47);
-      const eyeOpen = blinkDist < 0.02 ? 0.1 + (0.9 * blinkDist) / 0.02 : 1.0;
-      const lookX = this.busy && !this.asleep ? -2.5 * Math.cos((2 * Math.PI * elapsedSec) / 2.4) : 0;
-      const lookY = this.busy && !this.asleep ? -2.5 : 0;
-      for (let i = 0; i < eyeXs.length; i++) {
-        const ex = eyeXs[i];
-        if (this.asleep) {
-          this.ctx.strokeStyle = '#3C2F3A';
-          this.ctx.lineWidth = 2.1;
-          this.ctx.lineCap = 'round';
-          this.ctx.beginPath();
-          this.ctx.moveTo(ex - 4.4, 63.4);
-          this.ctx.quadraticCurveTo(ex, 68.2, ex + 4.4, 63.4);
-          this.ctx.stroke();
-        } else {
-          this.ctx.save();
-          this.ctx.translate(ex + lookX, 64 + lookY);
-          this.ctx.scale(1, eyeOpen);
-          this.drawOpenEye();
-          this.ctx.restore();
+          Ellipse()
+            .width(8.2)
+            .height(9.4)
+            .position({ x: 1.9, y: 1.3 })
+            .fill('#3C2F3A')
+          Circle()
+            .width(2.5)
+            .height(2.5)
+            .position({ x: 6.05, y: 3.15 })
+            .fill('#FFFFFF')
         }
       }
+      .viewPort({ x: 0, y: 0, width: 12, height: 12 })
+      .width(12 * k)
+      .height(12 * k)
     }
-
-    // Raised waving right paw during greeting: smooth alpha, dx/dy/sc, pawCoat gradient, palm pad + 3 rotated toe beans
-    if (wave >= 0) {
-      const alphaStops: Array<KeyframeStop> = [
-        { t: 0.0, v: 0.0 },
-        { t: 0.09, v: 1.0 },
-        { t: 0.85, v: 1.0 },
-        { t: 0.93, v: 0.0 },
-        { t: 1.0, v: 0.0 },
-      ];
-      const pawAlpha = sampleCatCurve(wave, alphaStops);
-      if (pawAlpha > 0.005) {
-        const pawDxStops: Array<KeyframeStop> = [
-          { t: 0.0, v: -6.8 },
-          { t: 0.21, v: 0.0 },
-          { t: 0.37, v: 1.45 },
-          { t: 0.53, v: 0.0 },
-          { t: 0.69, v: 1.25 },
-          { t: 0.84, v: -2.1 },
-          { t: 0.93, v: -6.8 },
-          { t: 1.0, v: -6.8 },
-        ];
-        const pawDyStops: Array<KeyframeStop> = [
-          { t: 0.0, v: 12.5 },
-          { t: 0.21, v: 0.0 },
-          { t: 0.37, v: 0.6 },
-          { t: 0.53, v: 0.0 },
-          { t: 0.69, v: 0.5 },
-          { t: 0.84, v: 4.2 },
-          { t: 0.93, v: 12.5 },
-          { t: 1.0, v: 12.5 },
-        ];
-        const pawRotStops: Array<KeyframeStop> = [
-          { t: 0.0, v: 34.0 },
-          { t: 0.21, v: -9.0 },
-          { t: 0.37, v: 20.0 },
-          { t: 0.53, v: -8.0 },
-          { t: 0.69, v: 18.0 },
-          { t: 0.84, v: 20.0 },
-          { t: 0.93, v: 34.0 },
-          { t: 1.0, v: 34.0 },
-        ];
-        const pawScStops: Array<KeyframeStop> = [
-          { t: 0.0, v: 0.72 },
-          { t: 0.21, v: 1.0 },
-          { t: 0.84, v: 0.92 },
-          { t: 0.93, v: 0.72 },
-          { t: 1.0, v: 0.72 },
-        ];
-        const pawDx = sampleCatCurve(wave, pawDxStops);
-        const pawDy = sampleCatCurve(wave, pawDyStops);
-        const pawRot = sampleCatCurve(wave, pawRotStops);
-        const pawSc = sampleCatCurve(wave, pawScStops);
-
-        this.ctx.save();
-        this.ctx.globalAlpha = pawAlpha;
-        this.ctx.translate(94 + pawDx, 79 + pawDy);
-        this.ctx.rotate((pawRot * Math.PI) / 180);
-        this.ctx.scale(pawSc, pawSc);
-        this.ctx.translate(-94, -79);
-
-        // Soft subtle shadow behind raised arm
-        this.drawSoftRadialEllipse(
-          97.5,
-          59.5,
-          4.8,
-          7.4,
-          24.0,
-          'rgba(75, 70, 96, 0.10)',
-          'rgba(75, 70, 96, 0.05)',
-          'rgba(75, 70, 96, 0.0)'
-        );
-
-        // Linear gradient `pawCoat` matching iOS HerCat.pawCoat + feathered lower shoulder seam into coat
-        const pawCoat = this.ctx.createLinearGradient(106, 50, 91.5, 83.5);
-        pawCoat.addColorStop(0.0, 'rgba(236, 239, 255, 1.0)');
-        pawCoat.addColorStop(0.52, 'rgba(212, 220, 255, 1.0)');
-        pawCoat.addColorStop(0.74, 'rgba(199, 207, 248, 0.94)');
-        pawCoat.addColorStop(0.88, 'rgba(195, 203, 246, 0.42)');
-        pawCoat.addColorStop(1.0, 'rgba(195, 203, 246, 0.0)');
-        this.ctx.fillStyle = pawCoat;
-        this.ctx.beginPath();
-        this.ctx.moveTo(88.5, 77.5);
-        this.ctx.bezierCurveTo(90, 69, 94.5, 59, 97.4, 54.4);
-        this.ctx.bezierCurveTo(100.4, 49.4, 108, 48.8, 111.8, 53.6);
-        this.ctx.bezierCurveTo(115.4, 58.2, 113.3, 65.6, 108.6, 72.6);
-        this.ctx.bezierCurveTo(105.2, 77.6, 101.4, 82.5, 96.4, 83.5);
-        this.ctx.bezierCurveTo(91.4, 84.5, 87.5, 82.4, 88.5, 77.5);
-        this.ctx.closePath();
-        this.ctx.fill();
-
-        // Pink palm pad + 3 rotated toe beans matching iOS HerCat.draw
-        this.ctx.save();
-        this.ctx.translate(104.8, 59.4);
-        this.ctx.rotate((22 * Math.PI) / 180);
-        this.ctx.fillStyle = 'rgba(255, 163, 190, 0.82)';
-        this.drawOval(-3.4, -0.2, 6.8, 5.0);
-        for (let b = 0; b < WAVE_PAW_TOE_BEANS.length; b++) {
-          const bean = WAVE_PAW_TOE_BEANS[b];
-          this.ctx.save();
-          this.ctx.translate(bean.tx, bean.ty);
-          if (Math.abs(bean.rotDeg) > 0.01) {
-            this.ctx.rotate((bean.rotDeg * Math.PI) / 180);
-          }
-          this.drawOval(-bean.rx, -bean.ry, bean.rx * 2, bean.ry * 2);
-          this.ctx.restore();
-        }
-        this.ctx.restore();
-
-        this.ctx.restore();
-      }
-    }
-
-    this.ctx.restore();
+    .width(12 * k)
+    .height(12 * k)
+    .position({ x: (ex - 8 - 6) * k, y: (64 - 16 - 6) * k })
+    .scale({ x: 1.0, y: this.eyeScaleY() })
+    .translate({ x: this.eyeLookX() * k, y: this.eyeLookY() * k })
+    .hitTestBehavior(HitTestMode.None)
   }
 
   build() {
-    Canvas(this.ctx)
+    Stack({ alignContent: Alignment.TopStart }) {
+      // Soft feathered ground shadow (stays grounded while body breathes/waves)
+      Row()
+        .width(71 * this.scaleUnit())
+        .height(71 * this.scaleUnit())
+        .radialGradient({
+          center: ['50%', '50%'],
+          radius: 35.5 * this.scaleUnit(),
+          colors: [
+            ['rgba(75, 70, 96, 0.14)', 0.0],
+            ['rgba(75, 70, 96, 0.08)', 0.55],
+            ['rgba(75, 70, 96, 0.0)', 1.0],
+          ],
+        })
+        .scale({ x: 1.0, y: 4.2 / 35.5 })
+        .position({ x: (52 - 35.5) * this.scaleUnit(), y: (95 - 35.5) * this.scaleUnit() })
+        .hitTestBehavior(HitTestMode.None)
+
+      // Animated lavender cat body hierarchy
+      Stack({ alignContent: Alignment.TopStart }) {
+        // Left ear (Shape + Path, independently tilted during greeting)
+        Shape() {
+          Path()
+            .commands('M22 37L18 9L42 21Z')
+            .fill('#CBD3FB')
+            .stroke('#CBD3FB')
+            .strokeWidth(7.5)
+            .strokeLineJoin(LineJoinStyle.Round)
+          Path()
+            .commands('M25 29L23.5 17L34.5 22.5Z')
+            .fill('rgba(255, 163, 190, 0.55)')
+            .stroke('rgba(255, 163, 190, 0.55)')
+            .strokeWidth(2.6)
+            .strokeLineJoin(LineJoinStyle.Round)
+        }
+        .viewPort({ x: 0, y: 0, width: 104, height: 104 })
+        .width(this.sizeVp)
+        .height(this.sizeVp)
+        .rotate({
+          angle: this.earLAngle(),
+          centerX: 32 * this.scaleUnit(),
+          centerY: 29 * this.scaleUnit(),
+        })
+
+        // Right ear (mirrored Shape + Path, independently tilted during greeting)
+        Shape() {
+          Path()
+            .commands('M82 37L86 9L62 21Z')
+            .fill('#CBD3FB')
+            .stroke('#CBD3FB')
+            .strokeWidth(7.5)
+            .strokeLineJoin(LineJoinStyle.Round)
+          Path()
+            .commands('M79 29L80.5 17L69.5 22.5Z')
+            .fill('rgba(255, 163, 190, 0.55)')
+            .stroke('rgba(255, 163, 190, 0.55)')
+            .strokeWidth(2.6)
+            .strokeLineJoin(LineJoinStyle.Round)
+        }
+        .viewPort({ x: 0, y: 0, width: 104, height: 104 })
+        .width(this.sizeVp)
+        .height(this.sizeVp)
+        .rotate({
+          angle: this.earRAngle(),
+          centerX: 72 * this.scaleUnit(),
+          centerY: 29 * this.scaleUnit(),
+        })
+
+        // Resting left & right paws
+        Row()
+          .width(15 * this.scaleUnit())
+          .height(15 * this.scaleUnit())
+          .borderRadius(7.5 * this.scaleUnit())
+          .linearGradient({
+            direction: GradientDirection.RightBottom,
+            colors: [['#D5DCFF', 0.0], ['#BBC4F6', 1.0]],
+          })
+          .position({ x: 0.5 * this.scaleUnit(), y: 62.5 * this.scaleUnit() })
+
+        Row()
+          .width(15 * this.scaleUnit())
+          .height(15 * this.scaleUnit())
+          .borderRadius(7.5 * this.scaleUnit())
+          .linearGradient({
+            direction: GradientDirection.LeftBottom,
+            colors: [['#D1D8FC', 0.0], ['#B3BCF2', 1.0]],
+          })
+          .position({ x: 88.5 * this.scaleUnit(), y: 62.5 * this.scaleUnit() })
+          .translate({ x: this.rightPawTuck() * this.scaleUnit() })
+
+        // Brand vector coat, forehead sheen, face patch & mouth
+        Image($r('app.media.her_cat_body'))
+          .width(this.sizeVp)
+          .height(this.sizeVp)
+          .objectFit(ImageFit.Contain)
+          .draggable(false)
+
+        // Soft feathered blush cheeks
+        this.renderBlushCheek(37.0, 73.0, this.scaleUnit())
+        this.renderBlushCheek(83.0, 73.0, this.scaleUnit())
+
+        // Eyes (open/blink/busy-look/smiling/asleep)
+        this.renderEye(48.5, this.scaleUnit())
+        this.renderEye(71.5, this.scaleUnit())
+
+        // Raised waving right paw during greeting
+        if (this.waveProgress >= 0 && this.wavePawAlpha() > 0.005) {
+          Image($r('app.media.her_cat_wave_paw'))
+            .width(this.sizeVp)
+            .height(this.sizeVp)
+            .objectFit(ImageFit.Contain)
+            .draggable(false)
+            .opacity(this.wavePawAlpha())
+            .scale({
+              x: sampleCatCurve(this.waveProgress, CAT_PAW_SC_STOPS),
+              y: sampleCatCurve(this.waveProgress, CAT_PAW_SC_STOPS),
+              centerX: 86 * this.scaleUnit(),
+              centerY: 63 * this.scaleUnit(),
+            })
+            .rotate({
+              angle: sampleCatCurve(this.waveProgress, CAT_PAW_ROT_STOPS),
+              centerX: 86 * this.scaleUnit(),
+              centerY: 63 * this.scaleUnit(),
+            })
+            .translate({
+              x: sampleCatCurve(this.waveProgress, CAT_PAW_DX_STOPS) * this.scaleUnit(),
+              y: sampleCatCurve(this.waveProgress, CAT_PAW_DY_STOPS) * this.scaleUnit(),
+            })
+        }
+      }
       .width(this.sizeVp)
       .height(this.sizeVp)
-      .onReady(() => {
-        this.canvasReady = true;
-        this.drawCatFrame();
+      .scale({
+        x: this.bodyScaleX(),
+        y: this.bodyScaleY(),
+        centerX: 52 * this.scaleUnit(),
+        centerY: 94 * this.scaleUnit(),
       })
+      .rotate({
+        angle: this.bodyRot(),
+        centerX: 52 * this.scaleUnit(),
+        centerY: 94 * this.scaleUnit(),
+      })
+      .translate({ y: this.bodyDy() * this.scaleUnit() })
+    }
+    .width(this.sizeVp)
+    .height(this.sizeVp)
+    .onAppear(() => {
+      this.appeared = true;
+      this.startIdleAnimations();
+      this.startBlinkLoop();
+      if (this.greet && !this.asleep && this.greetedOnce && this.greetAnimator === null) {
+        this.startGreetAnimator();
+      }
+    })
   }
 }
 
@@ -933,7 +895,7 @@ export struct HerAvatarView {
 
 @Component
 struct HerSecureCardView {
-  @Prop card: HerSecureCardDto = {
+  @Prop @Watch('onCardChanged') card: HerSecureCardDto = {
     cardId: '',
     kind: 'connect',
     askedByOwner: true,
@@ -961,15 +923,46 @@ struct HerSecureCardView {
   @Prop machineName: string = '';
   @Prop @Watch('onConvOnlineChanged') convOnline: boolean = true;
   @Prop @Watch('onBackgroundEpochChanged') backgroundEpoch: number = 0;
+  @Prop wideLayout: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State fieldValues: Record<string, string> = {};
   @State revealedIds: Array<string> = [];
   @State submitting: boolean = false;
+  private autoSignInLaunchedCardId: string = '';
+
+  aboutToAppear(): void {
+    this.handleCardPhaseTransition();
+  }
+
+  onCardChanged(): void {
+    if (this.card.phase !== 'form') {
+      this.wipeSecrets();
+    }
+    this.handleCardPhaseTransition();
+  }
+
+  private handleCardPhaseTransition(): void {
+    const eng = AppStore.instance.getEngine();
+    if (this.card.kind === 'connect' && this.card.connectorName.length > 0) {
+      if (
+        this.card.phase === 'signIn' &&
+        this.convOnline &&
+        this.autoSignInLaunchedCardId !== this.card.cardId
+      ) {
+        this.autoSignInLaunchedCardId = this.card.cardId;
+        void this.reopenConnectSignIn();
+      } else if (this.card.phase === 'ended' && eng !== null) {
+        eng.her.cancelProviderOAuth(`mcp:${this.card.connectorName}`);
+      }
+    }
+  }
 
   onConvOnlineChanged(): void {
     if (!this.convOnline) {
       this.wipeSecrets();
+    } else {
+      this.handleCardPhaseTransition();
     }
   }
 
@@ -1018,8 +1011,12 @@ struct HerSecureCardView {
     }
   }
 
+  private isFormBusy(): boolean {
+    return this.submitting || this.card.phase === 'busy';
+  }
+
   private canSubmitForm(): boolean {
-    if (this.submitting || !this.convOnline) return false;
+    if (this.isFormBusy() || !this.convOnline) return false;
     for (let i = 0; i < this.card.fields.length; i++) {
       const f = this.card.fields[i];
       const v = this.fieldValue(f.id);
@@ -1033,7 +1030,6 @@ struct HerSecureCardView {
   private async reopenConnectSignIn(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.submitting || !this.convOnline) return;
-    triggerLightHaptic();
     try {
       if (this.card.connectorName.length > 0) {
         await eng.her.startProviderOAuth(`mcp:${this.card.connectorName}`, new PaneConsoleLoopbackFetcher());
@@ -1048,7 +1044,10 @@ struct HerSecureCardView {
   private async submitDecision(decision: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.submitting) return;
-    if (!this.convOnline && decision !== 'decline') return;
+    if (decision !== 'decline' && (this.card.phase === 'busy' || !this.convOnline)) return;
+    if (decision === 'decline' && this.card.kind === 'connect' && this.card.connectorName.length > 0) {
+      eng.her.cancelProviderOAuth(`mcp:${this.card.connectorName}`);
+    }
     const snapshot: Record<string, string> = {};
     for (let i = 0; i < this.card.fields.length; i++) {
       const f = this.card.fields[i];
@@ -1058,12 +1057,9 @@ struct HerSecureCardView {
     // Immediately wipe transient values & reveal state from UI memory before RPC
     this.wipeSecrets();
     this.submitting = true;
-    triggerLightHaptic();
     try {
       await eng.her.answerSecureCard(this.card.cardId, decision, snapshot);
-      if (decision === 'approve' && this.card.kind === 'connect' && this.card.fields.length === 0 && !this.card.isCommand) {
-        await eng.her.startProviderOAuth(`mcp:${this.card.connectorName}`, new PaneConsoleLoopbackFetcher());
-      }
+      triggerHaptic('success');
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1265,7 +1261,8 @@ struct HerSecureCardView {
                 .height(38)
                 .fontSize(13)
                 .enabled(this.convOnline && !this.submitting)
-                .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -1278,7 +1275,8 @@ struct HerSecureCardView {
                   .height(38)
                   .fontSize(12.5)
                   .enabled(this.convOnline && !this.submitting)
-                  .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                  .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(12)
@@ -1291,7 +1289,8 @@ struct HerSecureCardView {
                   .height(38)
                   .fontSize(12.5)
                   .enabled(this.convOnline && !this.submitting)
-                  .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                  .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
                   .backgroundColor(this.palette.surfaceElevated)
                   .fontColor(this.palette.ink)
                   .borderRadius(12)
@@ -1304,9 +1303,10 @@ struct HerSecureCardView {
                   .fontSize(12.5)
                   .fontWeight(FontWeight.Medium)
                   .enabled(this.convOnline && !this.submitting)
-                  .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                  .opacity(this.convOnline && !this.submitting ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(12)
                   .onClick(() => {
                     this.submitDecision('takeover_done');
@@ -1337,28 +1337,29 @@ struct HerSecureCardView {
                     .placeholderColor(this.palette.inkTertiary)
                     .backgroundColor('transparent')
                     .padding({ left: 0, right: 0 })
-                    .enabled(!this.submitting && this.convOnline)
+                    .enabled(!this.isFormBusy() && this.convOnline)
                     .onChange((v: string) => {
                       this.setFieldValue(f.id, v);
                     })
 
                   if (f.secret) {
-                    Row() {
+                    Button({ type: ButtonType.Normal, stateEffect: true }) {
                       HermeshSymbol({
                         name: this.isRevealed(f.id) ? 'eye.slash' : 'eye',
                         sizeVp: 16,
                         color: this.palette.inkSecondary,
                       })
                     }
+                    .buttonStyle(ButtonStyleMode.TEXTUAL)
+                    .backgroundColor(Color.Transparent)
+                    .padding(0)
                     .width(28)
                     .height(28)
                     .borderRadius(8)
-                    .justifyContent(FlexAlign.Center)
-                    .enabled(!this.submitting && this.convOnline)
-                    .opacity(this.convOnline ? 1.0 : 0.45)
+                    .enabled(!this.isFormBusy() && this.convOnline)
+                    .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : this.palette.disabledOpacity)
                     .onClick(() => {
-                      if (!this.convOnline || this.submitting) return;
-                      triggerLightHaptic();
+                      if (!this.convOnline || this.isFormBusy()) return;
                       this.toggleRevealed(f.id);
                     })
                   }
@@ -1397,8 +1398,9 @@ struct HerSecureCardView {
                 .layoutWeight(1)
                 .height(40)
                 .fontSize(13)
-                .enabled(this.convOnline && !this.submitting)
-                .opacity(this.convOnline && !this.submitting ? 1.0 : 0.45)
+                .enabled(this.convOnline && !this.isFormBusy())
+                .opacity(this.convOnline && !this.isFormBusy() ? 1.0 : this.palette.disabledOpacity)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surfaceElevated)
                 .fontColor(this.palette.ink)
                 .borderRadius(12)
@@ -1411,13 +1413,13 @@ struct HerSecureCardView {
                   HermeshSymbol({
                     name: 'lock.fill',
                     sizeVp: 13,
-                    color: '#FFFFFF',
+                    color: this.palette.fixedLight,
                   })
                 }
-                Text(this.submitting ? L('Connecting…') : this.card.primaryButtonLabel)
+                Text(this.isFormBusy() ? L('Connecting…') : this.card.primaryButtonLabel)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .maxLines(1)
               }
               .layoutWeight(1)
@@ -1427,7 +1429,7 @@ struct HerSecureCardView {
               .borderRadius(12)
               .justifyContent(FlexAlign.Center)
               .enabled(this.canSubmitForm())
-              .opacity(this.canSubmitForm() ? 1.0 : 0.45)
+              .opacity(this.canSubmitForm() ? 1.0 : this.palette.disabledOpacity)
               .onClick(() => {
                 if (!this.canSubmitForm()) return;
                 if (this.card.kind === 'connect') {
@@ -1500,9 +1502,181 @@ struct HerOnboardingCardView {
   @State keyInput: string = '';
   @State busy: boolean = false;
   @State errorMessage: string = '';
+  @State openCodeStatus: HerSubscriptionStatusDto | null = null;
+  @State livePlanSpecs: Array<OnboardingProviderSpec> = [];
+  @State liveKeySpecs: Array<OnboardingProviderSpec> = [];
+  private openCodePollTimer: number = -1;
+  private openCodePolling: boolean = false;
+  private oauthGeneration: number = 0;
 
   aboutToAppear(): void {
     this.loadLiveProviderKeyUrls();
+  }
+
+  aboutToDisappear(): void {
+    this.stopOpenCodePolling();
+  }
+
+  private stopOpenCodePolling(): void {
+    if (this.openCodePollTimer >= 0) {
+      clearInterval(this.openCodePollTimer);
+      this.openCodePollTimer = -1;
+    }
+    this.openCodePolling = false;
+  }
+
+  private startOpenCodePolling(): void {
+    if (this.openCodePollTimer >= 0) {
+      return;
+    }
+    this.openCodePollTimer = setInterval(() => {
+      void this.pollOpenCodeStatus();
+    }, 2000);
+  }
+
+  private async pollOpenCodeStatus(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.openCodePolling) {
+      return;
+    }
+    this.openCodePolling = true;
+    try {
+      const st = await eng.her.loadOpenCodeStatus();
+      this.openCodeStatus = st;
+      if (!st.pending) {
+        this.stopOpenCodePolling();
+        if (st.ready) {
+          this.errorMessage = '';
+          this.mode = 'ways';
+          AppStore.instance.showToast(herL('Signed in to OpenCode Go'));
+        } else if (st.expired) {
+          this.errorMessage = herL('The sign-in expired; sign in again');
+          this.mode = 'plans';
+        } else if (st.message.length > 0) {
+          this.errorMessage = st.message;
+          this.mode = 'plans';
+        }
+      }
+    } catch (err) {
+      this.stopOpenCodePolling();
+      this.errorMessage = err instanceof Error ? err.message : String(err);
+      this.mode = 'plans';
+    } finally {
+      this.openCodePolling = false;
+    }
+  }
+
+  private async startOpenCodeSignIn(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.errorMessage = '';
+    try {
+      const res = await eng.her.startProviderOAuth('opencode', new PaneConsoleLoopbackFetcher());
+      if (res.state === 'pending') {
+        const st: HerSubscriptionStatusDto = {
+          kind: 'opencode',
+          state: 'pending',
+          ready: false,
+          expired: false,
+          pending: true,
+          account: '',
+          authorizeUrl: res.authorizeUrl,
+          userCode: res.userCode,
+          loginId: res.loginId,
+          message: res.errorMessage,
+        };
+        this.openCodeStatus = st;
+        this.mode = 'opencode';
+        this.startOpenCodePolling();
+      } else if (res.state === 'connected') {
+        this.errorMessage = '';
+        this.mode = 'ways';
+        AppStore.instance.showToast(herL('Signed in to OpenCode Go'));
+      } else if (res.errorMessage.length > 0) {
+        this.errorMessage = res.errorMessage;
+        this.mode = 'plans';
+      }
+    } catch (err) {
+      this.errorMessage = err instanceof Error ? err.message : String(err);
+      this.mode = 'plans';
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async cancelOpenCodeSignIn(): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    const loginId = this.openCodeStatus?.loginId ?? '';
+    this.stopOpenCodePolling();
+    if (eng === null) {
+      return;
+    }
+    try {
+      const st = await eng.her.cancelOpenCodeLogin(loginId);
+      this.openCodeStatus = st;
+      if (!st.pending) {
+        this.errorMessage = '';
+        this.mode = 'plans';
+      }
+    } catch (err) {
+      this.errorMessage = err instanceof Error ? err.message : String(err);
+      this.mode = 'plans';
+    }
+  }
+
+  private specFromProviderRow(
+    row: HerProviderRowDto,
+    fallback: Array<OnboardingProviderSpec>,
+    isPlan: boolean
+  ): OnboardingProviderSpec {
+    let known: OnboardingProviderSpec | null = null;
+    for (let i = 0; i < fallback.length; i++) {
+      if (fallback[i].id === row.id) {
+        known = fallback[i];
+        break;
+      }
+    }
+    if (known !== null) {
+      return {
+        id: row.id,
+        titleKey: known.titleKey,
+        noteKey: known.noteKey,
+        isPlan: known.isPlan,
+        useOpenCodeOAuth: row.id === 'opencode-go' || known.useOpenCodeOAuth,
+        defaultKeyUrl: row.keyUrl.length > 0 ? row.keyUrl : known.defaultKeyUrl,
+      };
+    }
+    return {
+      id: row.id,
+      titleKey: row.name.length > 0 ? row.name : row.id,
+      noteKey: isPlan ? 'Token Plan' : 'API Key',
+      isPlan: isPlan,
+      useOpenCodeOAuth: row.id === 'opencode-go',
+      defaultKeyUrl: row.keyUrl,
+    };
+  }
+
+  private buildProviderSpecs(rows: Array<HerProviderRowDto>, fallback: Array<OnboardingProviderSpec>, isPlan: boolean): Array<OnboardingProviderSpec> {
+    const out: Array<OnboardingProviderSpec> = [];
+    const seen: Array<string> = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.id.length === 0 || seen.includes(row.id)) continue;
+      seen.push(row.id);
+      out.push(this.specFromProviderRow(row, fallback, isPlan));
+    }
+    return out;
+  }
+
+  private currentPlanSpecs(): Array<OnboardingProviderSpec> {
+    return this.livePlanSpecs.length > 0 ? this.livePlanSpecs : ONBOARDING_PLAN_SPECS;
+  }
+
+  private currentKeySpecs(): Array<OnboardingProviderSpec> {
+    return this.liveKeySpecs.length > 0 ? this.liveKeySpecs : ONBOARDING_KEY_SPECS;
   }
 
   private async loadLiveProviderKeyUrls(): Promise<void> {
@@ -1522,8 +1696,12 @@ struct HerOnboardingCardView {
         }
       }
       this.liveKeyUrls = map;
+      const planRows = m.availablePlans.length > 0 ? m.availablePlans : m.addedPlans;
+      const keyRows = m.availableKeyProviders.length > 0 ? m.availableKeyProviders : m.configuredProviders;
+      this.livePlanSpecs = this.buildProviderSpecs(planRows, ONBOARDING_PLAN_SPECS, true);
+      this.liveKeySpecs = this.buildProviderSpecs(keyRows, ONBOARDING_KEY_SPECS, false);
     } catch {
-      // Fall back to static catalog key URLs
+      // Fall back to static catalog key URLs and provider lists
     }
   }
 
@@ -1536,7 +1714,17 @@ struct HerOnboardingCardView {
   }
 
   private chooseAnotherWay(): void {
-    triggerLightHaptic();
+    this.oauthGeneration += 1;
+    const pendingLogin = this.openCodeStatus;
+    this.stopOpenCodePolling();
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      eng.her.cancelProviderOAuth('chatgpt');
+      if (pendingLogin !== null && pendingLogin.pending && pendingLogin.loginId.length > 0) {
+        eng.her.cancelOpenCodeLogin(pendingLogin.loginId).catch(() => {});
+      }
+    }
+    this.openCodeStatus = null;
     this.busy = false;
     this.keyInput = '';
     this.errorMessage = '';
@@ -1547,13 +1735,20 @@ struct HerOnboardingCardView {
   private async startChatGptSignIn(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
+    const generation = ++this.oauthGeneration;
     this.mode = 'chatgpt';
     this.busy = true;
     this.errorMessage = '';
-    triggerLightHaptic();
     try {
       const res = await eng.her.startProviderOAuth('chatgpt', new PaneConsoleLoopbackFetcher());
-      if (res.state === 'failed') {
+      if (generation !== this.oauthGeneration) return;
+      if (res.state === 'connected') {
+        this.mode = 'ways';
+        AppStore.instance.showToast(herL('Connected to ChatGPT'));
+      } else if (res.state === 'cancelled') {
+        this.errorMessage = herL('Sign-in cancelled. You can try again, or pick another way.');
+        this.mode = 'ways';
+      } else if (res.state === 'failed') {
         this.errorMessage =
           res.errorMessage.length > 0
             ? res.errorMessage
@@ -1561,30 +1756,21 @@ struct HerOnboardingCardView {
         this.mode = 'ways';
       }
     } catch (err) {
-      this.errorMessage = err instanceof Error ? err.message : String(err);
-      this.mode = 'ways';
+      if (generation === this.oauthGeneration) {
+        this.errorMessage = err instanceof Error ? err.message : String(err);
+        this.mode = 'ways';
+      }
     } finally {
-      this.busy = false;
+      if (generation === this.oauthGeneration) {
+        this.busy = false;
+      }
     }
   }
 
   private async pickPlanOrProvider(spec: OnboardingProviderSpec): Promise<void> {
-    triggerLightHaptic();
     this.errorMessage = '';
     if (spec.useOpenCodeOAuth) {
-      const eng = AppStore.instance.getEngine();
-      if (eng === null || this.busy) return;
-      this.busy = true;
-      try {
-        const res = await eng.her.startProviderOAuth('opencode', new PaneConsoleLoopbackFetcher());
-        if (res.state === 'failed' && res.errorMessage.length > 0) {
-          this.errorMessage = res.errorMessage;
-        }
-      } catch (err) {
-        this.errorMessage = err instanceof Error ? err.message : String(err);
-      } finally {
-        this.busy = false;
-      }
+      await this.startOpenCodeSignIn();
       return;
     }
     this.selectedProviderId = spec.id;
@@ -1605,7 +1791,6 @@ struct HerOnboardingCardView {
     }
     this.busy = true;
     this.errorMessage = '';
-    triggerLightHaptic();
     try {
       const res = await eng.her.setOnboardingApiKey(this.selectedProviderId, rawKey);
       if (res.verified) {
@@ -1692,24 +1877,24 @@ struct HerOnboardingCardView {
               this.startChatGptSignIn();
             }
           )
-          this.renderChoiceRow(
-            herL('Connect a Token Plan'),
-            herL('A model plan you subscribe to, such as Bailian, Volcengine Ark or GLM'),
-            false,
-            true,
-            () => {
-              triggerLightHaptic();
-              this.errorMessage = '';
-              this.mode = 'plans';
-            }
-          )
+          if (this.currentPlanSpecs().length > 0) {
+            this.renderChoiceRow(
+              herL('Connect a Token Plan'),
+              herL('A model plan you subscribe to, such as Bailian, Volcengine Ark or GLM'),
+              false,
+              true,
+              () => {
+                this.errorMessage = '';
+                this.mode = 'plans';
+              }
+            )
+          }
           this.renderChoiceRow(
             herL('Enter an API Key'),
             herL('A key from DeepSeek, OpenAI, Anthropic and others'),
             false,
             false,
             () => {
-              triggerLightHaptic();
               this.errorMessage = '';
               this.mode = 'providers';
             }
@@ -1761,6 +1946,70 @@ struct HerOnboardingCardView {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
+      } else if (this.mode === 'opencode') {
+        this.renderOnboardingOwnerBubble(L('OpenCode Go'))
+
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            LoadingProgress()
+              .width(18)
+              .height(18)
+              .color(this.palette.inkSecondary)
+            Text(
+              this.openCodeStatus !== null && this.openCodeStatus.userCode.length > 0
+                ? herL('Confirm code %@ in the browser…', this.openCodeStatus.userCode)
+                : herL('Waiting for the sign-in in the browser…')
+            )
+              .fontSize(14.5)
+              .lineHeight(21)
+              .fontColor(this.palette.ink)
+              .layoutWeight(1)
+          }
+          .width('100%')
+
+          if (this.openCodeStatus !== null && this.openCodeStatus.userCode.length > 0) {
+            Text(this.openCodeStatus.userCode)
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontFamily('monospace')
+              .fontColor(this.palette.ink)
+              .copyOption(CopyOptions.LocalDevice)
+              .width('100%')
+              .textAlign(TextAlign.Center)
+          }
+
+          Row({ space: 8 }) {
+            Button(L('Cancel'))
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(13)
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(18)
+              .onClick(() => {
+                this.cancelOpenCodeSignIn();
+              })
+            Button(herL('Try Another Way'))
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
+              .backgroundColor(this.palette.brandAccent)
+              .fontColor($r('app.color.fixed_light_content'))
+              .borderRadius(18)
+              .onClick(() => {
+                this.chooseAnotherWay();
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding(14)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(18)
+        .border({ width: 0.5, color: this.palette.border })
       } else if (this.mode === 'plans') {
         this.renderOnboardingOwnerBubble(herL('Connect a Token Plan'))
         this.renderOnboardingHerBubble(herL('Which plan?'), true)
@@ -1768,13 +2017,13 @@ struct HerOnboardingCardView {
         Column({ space: 8 }) {
           Column() {
             ForEach(
-              ONBOARDING_PLAN_SPECS,
+              this.currentPlanSpecs(),
               (spec: OnboardingProviderSpec, idx: number) => {
                 this.renderChoiceRow(
                   herL(spec.titleKey),
                   herL(spec.noteKey),
                   spec.id === this.selectedProviderId,
-                  idx < ONBOARDING_PLAN_SPECS.length - 1,
+                  idx < this.currentPlanSpecs().length - 1,
                   () => {
                     this.pickPlanOrProvider(spec);
                   }
@@ -1807,13 +2056,13 @@ struct HerOnboardingCardView {
         Column({ space: 8 }) {
           Column() {
             ForEach(
-              ONBOARDING_KEY_SPECS,
+              this.currentKeySpecs(),
               (spec: OnboardingProviderSpec, idx: number) => {
                 this.renderChoiceRow(
-                  spec.titleKey,
+                  herL(spec.titleKey),
                   herL(spec.noteKey),
                   spec.id === this.selectedProviderId,
-                  idx < ONBOARDING_KEY_SPECS.length - 1,
+                  idx < this.currentKeySpecs().length - 1,
                   () => {
                     this.pickPlanOrProvider(spec);
                   }
@@ -1885,9 +2134,10 @@ struct HerOnboardingCardView {
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
               .enabled(!this.busy && this.keyInput.trim().length > 0)
-              .opacity(!this.busy && this.keyInput.trim().length > 0 ? 1.0 : 0.45)
+              .opacity(!this.busy && this.keyInput.trim().length > 0 ? 1.0 : this.palette.disabledOpacity)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
               .onClick(() => {
                 this.submitApiKey();
@@ -1912,7 +2162,6 @@ struct HerOnboardingCardView {
             .onClick(() => {
               const url = this.resolvedKeyUrl();
               if (url.length > 0) {
-                triggerLightHaptic();
                 AppStore.instance.openExternalUrl(url);
               }
             })
@@ -1987,26 +2236,163 @@ struct HerOnboardingCardView {
   }
 }
 
+// Preserves Her's scrolled-up reading position across pushed subpage returns (matching iOS NavigationStack).
+interface HerScrollAnchor {
+  followEnd: boolean;
+  yOffset: number;
+  firstKey: string;
+}
+
+const HER_READ_END_TEN_THOUSANDTHS: number = 9800;
+const herScrollAnchors: Map<string, HerScrollAnchor> = new Map();
+
+// HerConversation.swift and ShimmerMaskView: the dots stay still while the alpha mask sweeps.
+@Component
+struct HerShimmerMask {
+  @State sweepProgress: number = 0;
+  @State widthVp: number = 0;
+
+  private beam(): number {
+    return Math.min(0.60, Math.max(0.32, 96 / this.widthVp));
+  }
+
+  build() {
+    Stack() {
+      if (this.widthVp > 0) {
+        Row()
+          .width(3 * this.widthVp)
+          .height('100%')
+          .linearGradient({ direction: GradientDirection.Right, colors: [
+            ['#A8000000', 0.5 - this.beam() / 6], ['#CC000000', 0.5 - 0.26 * this.beam() / 3],
+            ['#FF000000', 0.5],
+            ['#CC000000', 0.5 + 0.26 * this.beam() / 3], ['#A8000000', 0.5 + this.beam() / 6],
+          ] })
+          .translate({ x: (this.sweepProgress * 2 - 1) * (0.56 + this.beam() / 2) * this.widthVp })
+          .onAppear(() => {
+            this.getUIContext().keyframeAnimateTo({ iterations: -1 }, [
+              { duration: 1900, curve: curves.cubicBezierCurve(0.42, 0, 0.24, 1), event: () => { this.sweepProgress = 1; } },
+              { duration: 600, event: () => { this.sweepProgress = 1; } },
+            ]);
+          })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .clip(true)
+    .onSizeChange((_old: SizeOptions, size: SizeOptions) => { this.widthVp = Number(size.width); })
+    .blendMode(BlendMode.DST_IN, BlendApplyType.OFFSCREEN)
+  }
+}
+
+interface HerListEntry {
+  item: HerConversationRowDto;
+  index: number;
+  version: number;
+}
+
+interface HerCardQuota {
+  key: string;
+  item: AgentQuotaDto;
+}
+
+// Keep the virtual list independent of ArkUI tracking changes inside a nested DTO array.
+class HerConversationSource implements IDataSource {
+  private entries: HerListEntry[] = [];
+  private listeners: Set<DataChangeListener> = new Set<DataChangeListener>();
+
+  totalCount(): number {
+    return this.entries.length;
+  }
+
+  getData(index: number): HerListEntry {
+    return this.entries[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.add(listener);
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.delete(listener);
+  }
+
+  private latestSessionByAgent: Map<string, number> = new Map<string, number>();
+
+  latestQuota(items: AgentQuotaDto[]): HerCardQuota | null {
+    let latest = -1;
+    let match: AgentQuotaDto | null = null;
+    for (const item of items) {
+      const index = this.latestSessionByAgent.get(item.agent.trim().toLowerCase());
+      if (index !== undefined && index > latest) {
+        latest = index;
+        match = item;
+      }
+    }
+    if (match === null) return null;
+    return { key: this.entries[latest].item.key, item: match };
+  }
+
+  sync(rows: HerConversationRowDto[]): void {
+    // Index delegated cards during the existing list diff, never rescan history on quota updates.
+    this.latestSessionByAgent.clear();
+    const changed: number[] = [];
+    let reload = rows.length !== this.entries.length;
+    const next: HerListEntry[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const old = this.entries[i];
+      const item = rows[i];
+      if (item.kind === 'session' && item.delegatedSession !== null) {
+        const agent = item.delegatedSession.agent.trim().toLowerCase();
+        if (agent.length > 0) this.latestSessionByAgent.set(agent, i);
+      }
+      if (!old || old.item.key !== item.key) {
+        reload = true;
+        next.push({ item, index: i, version: 0 });
+      } else if (old.item !== item && JSON.stringify(old.item) !== JSON.stringify(item)) {
+        changed.push(i);
+        next.push({ item, index: i, version: old.version + 1 });
+      } else {
+        next.push(old);
+      }
+    }
+    this.entries = next;
+    this.listeners.forEach((listener: DataChangeListener) => {
+      if (reload) listener.onDataReloaded();
+      else changed.forEach((index: number) => listener.onDataChange(index));
+    });
+  }
+}
+
 // --- Main Exported `HerPane` Component ---
 
 @Component
 export struct HerPane {
-  @Prop world: WorldSnapshotDto = createEmptyWorldSnapshot();
-  @Prop herState: HerMainStateDto = createDefaultHerMainState();
-  @Prop backgroundEpoch: number = 0;
+  @Prop @Watch('onConversationPropChanged') sessionId: string = '';
+  @Prop machineId: string = '';
+  @Prop showBackButton: boolean = false;
+  @Prop @Watch('onWorldPropChanged') world: WorldSnapshotDto = createEmptyWorldSnapshot();
+  @State @Watch('onHerStateChanged') herState: HerMainStateDto = AppStore.instance.herState;
+  @Prop @Watch('onBackgroundEpochChanged') backgroundEpoch: number = 0;
+  @Prop wideLayout: boolean = false;
   @Prop palette: HermeshPalette = LIGHT_PALETTE;
 
   @State turningOnMachineId: string = '';
   @State taskListOpen: boolean = false;
-  @State moreMenuOpen: boolean = false;
+  @State renameModalOpen: boolean = false;
+  @State renameDraftTitle: string = '';
+  @State archiveModalOpen: boolean = false;
+  @State archiveCheck: ArchiveCheckResultDto | null = null;
+  @State archiveBusy: boolean = false;
+  @State deleteConfirmOpen: boolean = false;
   @State envPickerOpen: boolean = false;
   @State addEnvSheetOpen: boolean = false;
-  @State attachPopoverOpen: boolean = false;
   @State connectorsSheetOpen: boolean = false;
   @State connectorsLoading: boolean = false;
   @State quickConnectors: Array<HerConnectorItemDto> = [];
   @State aiConsentDialogOpen: boolean = false;
   @State pendingConsentPayload: PendingSendPayload | null = null;
+  @State consentProviderLabel: string = '';
+  @State consentModelLabel: string = '';
 
   @State composerText: string = '';
   @State suppressNextPasteCheck: boolean = false;
@@ -2022,45 +2408,755 @@ export struct HerPane {
 
   @State capsuleJumpCursor: number = 0;
   @State capsuleJumpBanner: string = '';
+  @State capsuleJumpTask: HerDelegatedTaskRowDto | null = null;
   @State highlightedRowKey: string = '';
   @State activeActionRowKey: string = '';
+  @State readingPlaces: Record<string, number> = {};
+  @State inlineGalleryOpen: boolean = false;
+  @State inlineGalleryItems: Array<LightboxItem> = [];
+  @State inlineGalleryStart: number = 0;
 
+  private readonly previewScroll: Scroller = new Scroller();
+  private previewHeight: number = 0;
+  private previewViewport: number = 0;
+  private previewPlace: number = 0;
+  private previewMoved: boolean = false;
+  private previewGeneration: number = 0;
+  private previewBot: string = '';
+  private previewMachine: string = '';
+  @State readingFile: HerAttachmentFileDto | null = null;
+  @State previewToolbarHidden: boolean = false;
+  @State previewPlacePercent: number = 0;
+  @State fullMessage: string = '';
+  @State fullMessageRow: HerConversationRowDto | null = null;
+  @State expandedMessages: string[] = [];
+  @State channelBackgroundOpen: string[] = [];
+  @State private agentIndex: number = 0;
+  @State private listingAgents: boolean = false;
+  private rotationTimer: number = -1;
+  @State private slowStart: boolean = false;
+  private startTimer: number = -1;
+  @State nowEpochSec: number = Math.floor(Date.now() / 1000);
+  @State answeringDelegatedKey: string = '';
+  @State quickAnsweringKey: string = '';
   @State previewSheetOpen: boolean = false;
   @State previewTitle: string = '';
   @State previewMarkdown: string = '';
+  @State previewCodeText: string = '';
   @State previewImageBase64: string = '';
   @State previewImageMime: string = 'image/png';
   @State previewLocalBytes: Uint8Array | null = null;
+  @State offlineQueuedPrompt: string = '';
+  @State followEnd: boolean = true;
+  @State farFromEnd: boolean = false;
+  private initialChatYOffset: number = 0;
+  private offlineQueuedLoadedSid: string = '';
 
   private chatScroller: Scroller = new Scroller();
+  @State private quotaItems: AgentQuotaDto[] = [];
+  @State private cardQuota: HerCardQuota | null = null;
+  private quotaUnsub: (() => void) | null = null;
+  private chatSource: HerConversationSource = new HerConversationSource();
+  private boundEngine: HermeshEngine | null = null;
+  private herUnsub: (() => void) | null = null;
   private storeUnsub: (() => void) | null = null;
-  private rowYOffsets: Record<string, number> = {};
   private lastCapsuleTapMs: number = 0;
   private lastCapsuleSessionId: string = '';
+  private capsuleJumpBannerTimer: number = -1;
+  private activeDraftKey: string = 'her-main';
+  private lastSavedDraftText: string = '';
+  private firstChatIndex: number = 0;
+  private chatViewportHeight: number = 0;
+  private firstChatKey: string = '';
+  private lastRowScrollSig: string = '';
+  private scrollAwayVp: number = 0;
+  private scrollScheduled: boolean = false;
+  private delegatedClockTimer: number = -1;
+  private revealTimer: number = -1;
+  private revealRetryCount: number = 0;
+  private readingPlacesAttemptStamp: string = '';
+  private readingPlacesLoading: boolean = false;
+
+  @State private heldLeft: boolean = GripHoldManager.instance.isHeldLeft();
+  @State private topInsetVp: number = AppStore.instance.topInsetVp;
+  @State private bottomInsetVp: number = AppStore.instance.workspaceBottomVp;
+  @State private keyboardHeightVp: number = AppStore.instance.keyboardHeightVp;
+  private alive: boolean = false;
+  private gripUnsub: (() => void) | null = null;
 
   aboutToAppear(): void {
-    this.consumeStoredHerDraft();
-    this.storeUnsub = AppStore.instance.subscribe(() => {
-      this.consumeStoredHerDraft();
+    this.previousHer = this.herState;
+    this.alive = true;
+    this.heldLeft = GripHoldManager.instance.isHeldLeft();
+    this.gripUnsub = GripHoldManager.instance.subscribe((left: boolean) => {
+      if (!this.alive) return;
+      try {
+        this.heldLeft = left;
+      } catch {
+        // Ignore state updates during teardown
+      }
     });
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch {
+      // Best-effort keyboard avoid mode update
+    }
+    this.activeDraftKey = this.draftKey();
+    this.delegatedClockTimer = setInterval(() => {
+      if (!this.alive) return;
+      let shouldTick = this.taskListOpen;
+      for (let i = 0; i < this.herState.rows.length; i++) {
+        const r = this.herState.rows[i];
+        if (r.kind === 'session' && r.delegatedSession !== null && r.delegatedSession.status === 'running') {
+          shouldTick = true;
+          break;
+        }
+      }
+      if (!shouldTick) {
+        for (let i = 0; i < this.herState.capsuleTasks.length; i++) {
+          if (this.herState.capsuleTasks[i].status === 'running') {
+            shouldTick = true;
+            break;
+          }
+        }
+      }
+      if (shouldTick) {
+        this.nowEpochSec = Math.floor(Date.now() / 1000);
+      }
+    }, 1000);
+    const savedAnchor = herScrollAnchors.get(this.activeDraftKey);
+    if (savedAnchor !== undefined && !savedAnchor.followEnd && savedAnchor.firstKey.length > 0) {
+      this.followEnd = false;
+      this.initialChatYOffset = savedAnchor.yOffset;
+      this.firstChatKey = savedAnchor.firstKey;
+    } else {
+      this.followEnd = true;
+      this.initialChatYOffset = 0;
+      herScrollAnchors.delete(this.activeDraftKey);
+    }
+    this.bindHerEngine();
+    this.restoreStoredHerDraft(true);
+    this.refreshReadingPlaces(false);
+    this.quotaUnsub = AppStore.instance.agentLimits.subscribe((items: AgentQuotaDto[]) => {
+      this.quotaItems = items;
+      this.cardQuota = this.chatSource.latestQuota(items);
+    });
+    this.topInsetVp = AppStore.instance.topInsetVp;
+    this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
+    this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
+    this.storeUnsub = AppStore.instance.subscribe(() => {
+      this.topInsetVp = AppStore.instance.topInsetVp;
+      this.bottomInsetVp = AppStore.instance.workspaceBottomVp;
+      this.keyboardHeightVp = AppStore.instance.keyboardHeightVp;
+      this.bindHerEngine();
+      this.restoreStoredHerDraft(false);
+      this.consumePendingReveal();
+    });
+    setTimeout(() => {
+      if (this.alive) this.consumePendingReveal();
+    }, 350);
   }
 
   aboutToDisappear(): void {
+    this.alive = false;
+    if (this.quotaUnsub !== null) {
+      this.quotaUnsub();
+      this.quotaUnsub = null;
+    }
+    if (this.gripUnsub !== null) {
+      this.gripUnsub();
+      this.gripUnsub = null;
+    }
+    this.savePreviewReadingPlace();
+    if (AppStore.instance.routeStack.length > 0) {
+      herScrollAnchors.set(this.activeDraftKey, {
+        followEnd: this.followEnd,
+        yOffset: this.currentChatYOffset(),
+        firstKey: this.firstChatKey,
+      });
+    } else {
+      herScrollAnchors.delete(this.activeDraftKey);
+    }
+    this.persistCurrentHerDraft(this.activeDraftKey);
+    if (this.revealTimer >= 0) {
+      clearTimeout(this.revealTimer);
+      this.revealTimer = -1;
+    }
+    if (this.delegatedClockTimer >= 0) {
+      clearInterval(this.delegatedClockTimer);
+      this.delegatedClockTimer = -1;
+    }
+    if (this.capsuleJumpBannerTimer >= 0) {
+      clearTimeout(this.capsuleJumpBannerTimer);
+      this.capsuleJumpBannerTimer = -1;
+    }
+    this.herUnsub?.();
+    this.herUnsub = null;
+    this.boundEngine = null;
     if (this.storeUnsub !== null) {
       this.storeUnsub();
       this.storeUnsub = null;
     }
   }
 
-  private consumeStoredHerDraft(): void {
-    const saved: ComposerDraftDto = AppStore.instance.getComposerDraft('her-main');
+  private draftKey(): string {
+    return this.sessionId.length > 0 ? `her-conv:${this.sessionId}` : 'her-main';
+  }
+
+  private boundSessionCard(): SessionCardDto | null {
+    if (this.sessionId.length === 0) return null;
+    for (let i: number = 0; i < this.world.sessions.length; i++) {
+      if (this.world.sessions[i].sessionId === this.sessionId) {
+        return this.world.sessions[i];
+      }
+    }
+    return null;
+  }
+
+  // Cached world data can mount the pane before the live engine exists.
+  private bindHerEngine(): void {
+    const engine = AppStore.instance.getEngine();
+    if (engine === this.boundEngine) return;
+    this.herUnsub?.();
+    this.herUnsub = null;
+    this.boundEngine = engine;
+    if (engine === null) return;
+    this.syncBoundConversation();
+    // subscribe delivers the current snapshot immediately, then every send and session/event.
+    this.herUnsub = engine.her.subscribe((state: HerMainStateDto) => {
+      this.herState = state;
+      this.chatSource.sync(state.rows);
+      const nextQuota = this.chatSource.latestQuota(this.quotaItems);
+      if (nextQuota?.key !== this.cardQuota?.key || nextQuota?.item.agent !== this.cardQuota?.item.agent) {
+        this.cardQuota = nextQuota;
+      }
+    });
+  }
+
+  private syncBoundConversation(): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    if (this.sessionId.length === 0) {
+      eng.her.setConversation('', false, '');
+      return;
+    }
+    const card = this.boundSessionCard();
+    const mid = card !== null && card.machineId.length > 0 ? card.machineId : this.machineId;
+    const ref = card !== null ? card.providerSessionRef : '';
+    eng.her.openConversation(mid, ref, ref.length === 0, this.sessionId);
+    if (card !== null && card.offlineQueued && ref.length === 0 && this.offlineQueuedLoadedSid !== this.sessionId) {
+      const targetSid = this.sessionId;
+      this.offlineQueuedLoadedSid = targetSid;
+      this.offlineQueuedPrompt = card.title;
+      eng.cachedHerPrompt(mid, targetSid).then((prompt: string) => {
+        if (this.offlineQueuedLoadedSid === targetSid && prompt.length > 0) {
+          this.offlineQueuedPrompt = prompt;
+        }
+      }).catch(() => {});
+    } else if (card === null || !card.offlineQueued || ref.length > 0) {
+      if (this.offlineQueuedPrompt.length > 0) {
+        this.offlineQueuedPrompt = '';
+      }
+      this.offlineQueuedLoadedSid = '';
+    }
+  }
+
+  private onConversationPropChanged(): void {
+    this.persistCurrentHerDraft(this.activeDraftKey);
+    this.activeDraftKey = this.draftKey();
+    this.taskListOpen = false;
+    this.renameModalOpen = false;
+    this.archiveModalOpen = false;
+    this.archiveCheck = null;
+    this.deleteConfirmOpen = false;
+    this.composerText = '';
+    this.stagedQuotes = [];
+    this.stagedPhotos = [];
+    this.stagedFiles = [];
+    this.followEnd = true;
+    this.resetScrollAway();
+    this.initialChatYOffset = 0;
+    herScrollAnchors.delete(this.activeDraftKey);
+    this.fullMessage = '';
+    this.fullMessageRow = null;
+    this.expandedMessages = [];
+    this.previewGeneration++;
+    this.previewSheetOpen = false;
+    this.previewToolbarHidden = false;
+    this.previewPlacePercent = 0;
+    this.readingFile = null;
+    this.lastRowScrollSig = '';
+    this.firstChatKey = '';
+    this.syncBoundConversation();
+    this.restoreStoredHerDraft(true);
+    this.alignChatToEnd();
+    this.scheduleScrollToEnd();
+  }
+
+  private onBackgroundEpochChanged(): void {
+    if (this.previewSheetOpen) {
+      this.savePreviewReadingPlace();
+    }
+    if (!this.followEnd) {
+      herScrollAnchors.set(this.activeDraftKey, {
+        followEnd: false,
+        yOffset: this.currentChatYOffset(),
+        firstKey: this.firstChatKey,
+      });
+    }
+  }
+
+  private onWorldPropChanged(): void {
+    if (this.sessionId.length > 0) {
+      this.syncBoundConversation();
+    }
+  }
+
+  @Builder
+  agentList() {
+    Scroll() {
+      Column() {
+        Text(herL('%lld sub-agents at work', this.herState.busyAgentIds.length))
+          .fontSize(12).padding(10).fontColor(this.palette.inkSecondary)
+        ForEach(this.herState.busyAgentIds, (id: string, index: number) => {
+          Text(this.herState.busyAgentNames[index] ?? id).padding(12).fontColor(this.palette.ink)
+            .onClick(() => {
+              this.listingAgents = false;
+              AppStore.instance.pushRoute(createRouteEntry('ProgressAgent', id));
+            })
+        }, (id: string, index: number) => `${id}-${this.herState.busyAgentNames[index]}`)
+        Divider()
+        Text(herL('See All in Progress')).padding(12).fontColor(this.palette.accentText)
+          .onClick(() => {
+            this.listingAgents = false;
+            AppStore.instance.pushRoute(createRouteEntry('Progress'));
+          })
+      }
+    }.constraintSize({ maxHeight: 300, maxWidth: 280 })
+  }
+
+  private previousHer: HerMainStateDto | null = null;
+
+  private playConversationFeedback(now: HerMainStateDto): void {
+    const was = this.previousHer;
+    this.previousHer = now;
+    if (AppStore.instance.isBackgrounded || !was || was.machineId !== now.machineId || was.conversationId !== now.conversationId) return;
+    if (now.pendingApproval && now.pendingApproval.callId !== was.pendingApproval?.callId) {
+      triggerHaptic('asks');
+      return;
+    }
+    const last = now.rows[now.rows.length - 1];
+    const previous = was.rows[was.rows.length - 1];
+    if (!last || !previous) return;
+    if (last.deliveryError && !previous.deliveryError) {
+      triggerHaptic('error');
+      return;
+    }
+    if (last.key === previous.key) return;
+    if (last.kind === 'failure') triggerHaptic('error');
+    else if (last.kind === 'card' || (last.kind === 'question' && last.questionOpen)) triggerHaptic('asks');
+    else if (now.rows[now.rows.length - 2]?.kind === 'user' &&
+      ['bot', 'attachment', 'question', 'session', 'work'].includes(last.kind)) {
+      triggerHaptic('reply');
+    }
+  }
+
+  private onHerStateChanged(): void {
+    if (this.previousHer?.pendingApproval?.callId !== this.herState.pendingApproval?.callId ||
+      this.previousHer?.conversationId !== this.herState.conversationId ||
+      this.previousHer?.machineId !== this.herState.machineId || this.previousHer?.botId !== this.herState.botId) {
+      this.approvalScope = 'once';
+    }
+    const oldRows = this.previousHer?.rows;
+    const newRows = this.herState.rows;
+    if (!this.followEnd && oldRows?.length && newRows.length > oldRows.length &&
+      oldRows[0].key !== newRows[0].key && this.firstChatKey.length > 0) {
+      this.restoreChatAnchor(this.firstChatKey, this.currentChatYOffset());
+    }
+    this.playConversationFeedback(this.herState);
+    if (this.herState.busyAgentIds.length < 2) this.listingAgents = false;
+    this.refreshReadingPlaces(false);
+    this.consumePendingReveal();
+    const eng = AppStore.instance.getEngine();
+    if (eng !== null) {
+      const returned = eng.her.consumeReturnedInput();
+      if (returned !== null) {
+        if (returned.quotes.length > 0 && this.stagedQuotes.length === 0) {
+          this.stagedQuotes = returned.quotes.slice();
+        }
+        if (returned.texts.length > 0) {
+          const mergedParts = returned.texts.concat(this.composerText.length > 0 ? [this.composerText] : []);
+          this.composerText = mergedParts.filter((s: string) => s.length > 0).join('\n\n');
+        }
+        this.persistCurrentHerDraft(this.activeDraftKey);
+      }
+    }
+    const rows = this.herState.rows;
+    const last = rows.length > 0 ? rows[rows.length - 1] : null;
+    const sig = `${rows.length}|${last !== null ? last.key : ''}|${last !== null ? last.text.length : 0}|${this.herState.busyText}`;
+    if (sig !== this.lastRowScrollSig) {
+      this.lastRowScrollSig = sig;
+      if (this.followEnd) {
+        this.scheduleScrollToEnd();
+      }
+    }
+  }
+
+  private async refreshReadingPlaces(force: boolean): Promise<void> {
+    if (AppStore.instance.isDemo) return;
+    const eng = AppStore.instance.getEngine();
+    const bot = this.herState.botId;
+    if (eng === null || bot.length === 0) return;
+    const stamp = `${bot}:${this.herState.botReadingLatest}`;
+    if (!force && stamp === this.readingPlacesAttemptStamp) return;
+    if (this.readingPlacesLoading) return;
+    this.readingPlacesLoading = true;
+    this.readingPlacesAttemptStamp = stamp;
+    try {
+      const places = await eng.her.loadReadingPlaces(bot);
+      if (this.alive && this.herState.botId === bot) {
+        this.readingPlaces = places;
+      }
+    } catch {
+      // Reading places are optional; file rows fall back to their size.
+    } finally {
+      this.readingPlacesLoading = false;
+    }
+  }
+
+  private fileReadingPercent(file: HerAttachmentFileDto): number {
+    const key = herReadingKey(file.path, file.sha256);
+    const at = this.readingPlaces[key];
+    return at === undefined ? 0 : herReadPercent(at);
+  }
+
+  private updateReadingPlaceLocal(file: HerAttachmentFileDto, at: number): void {
+    const key = herReadingKey(file.path, file.sha256);
+    const next: Record<string, number> = {};
+    const keys = Object.keys(this.readingPlaces);
+    for (let i = 0; i < keys.length; i++) {
+      next[keys[i]] = this.readingPlaces[keys[i]];
+    }
+    next[key] = at;
+    this.readingPlaces = next;
+  }
+
+  private revealTargetKey(): string {
+    const runId = AppStore.instance.herRevealRunId;
+    const messageKey = AppStore.instance.herRevealMessageKey;
+    if (runId.length > 0) {
+      for (let i = 0; i < this.herState.rows.length; i++) {
+        const r = this.herState.rows[i];
+        if (r.routineSource !== null && r.routineSource.runId === runId) return r.key;
+      }
+      return '';
+    }
+    if (messageKey.length > 0) {
+      for (let i = 0; i < this.herState.rows.length; i++) {
+        if (this.herState.rows[i].key === messageKey) return messageKey;
+      }
+      return '';
+    }
+    return '';
+  }
+
+  private consumePendingReveal(): void {
+    if (!this.alive) return;
+    const runId = AppStore.instance.herRevealRunId;
+    const messageKey = AppStore.instance.herRevealMessageKey;
+    if (runId.length === 0 && messageKey.length === 0) {
+      this.revealRetryCount = 0;
+      return;
+    }
+    const target = this.revealTargetKey();
+    if (target.length === 0) {
+      if (this.herState.hasMoreHistory && !this.herState.loadingHistory && this.revealRetryCount < 10) {
+        this.revealRetryCount += 1;
+        const eng = AppStore.instance.getEngine();
+        if (eng !== null) eng.her.loadEarlierHistory().catch(() => {});
+        if (this.revealTimer >= 0) clearTimeout(this.revealTimer);
+        this.revealTimer = setTimeout(() => {
+          this.revealTimer = -1;
+          this.consumePendingReveal();
+        }, 400);
+        return;
+      }
+      this.revealRetryCount = 0;
+      AppStore.instance.consumeHerReveal();
+      if (messageKey.length > 0) {
+        AppStore.instance.showToast(L('The message this replies to isn’t here anymore'));
+      }
+      return;
+    }
+    this.revealRetryCount = 0;
+    AppStore.instance.consumeHerReveal();
+    this.followEnd = false;
+    setTimeout(() => {
+      if (this.alive) this.scrollToRowKey(target);
+    }, 320);
+  }
+
+  private retryFailedHerRow(rowKey: string): void {
+    this.startSendWithConsent({
+      text: '',
+      options: {},
+      fromComposer: false,
+      retryId: rowKey,
+      quickQuestion: false,
+    });
+  }
+
+  private editFailedHerRow(rowKey: string): void {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    const edit = eng.her.editSending(rowKey);
+    if (edit === null) return;
+    this.composerText = edit.text;
+    const opts = edit.options;
+    const quotes = opts.quotes ?? [];
+    this.stagedQuotes = quotes.slice();
+    const files: Array<StagedComposerFile> = [];
+    const paths = opts.localPaths ?? [];
+    for (let i = 0; i < paths.length; i++) {
+      const p = paths[i];
+      const slash = p.lastIndexOf('/');
+      files.push({
+        id: `fi-edit-${Date.now()}-${i}`,
+        name: slash >= 0 ? p.slice(slash + 1) : p,
+        localPath: p,
+        isPasted: false,
+        pastedLength: 0,
+      });
+    }
+    this.stagedFiles = files;
+    const photos: Array<StagedComposerPhoto> = [];
+    const helper = new util.Base64Helper();
+    const pics = opts.pictures ?? [];
+    for (let i = 0; i < pics.length; i++) {
+      const pic = pics[i];
+      photos.push({
+        id: `ph-edit-${Date.now()}-${i}`,
+        name: pic.name,
+        base64Data: helper.encodeToStringSync(pic.data),
+        bytes: pic.data,
+      });
+    }
+    this.stagedPhotos = photos;
+    this.followEnd = true;
+  }
+
+  private currentChatYOffset(): number {
+    try {
+      return this.chatScroller.getItemRect(this.firstChatIndex).y;
+    } catch {
+      return 0;
+    }
+  }
+
+  private restoreChatAnchor(key: string, y: number): void {
+    setTimeout(() => {
+      if (!this.alive || this.followEnd) return;
+      const index = this.herState.rows.findIndex((row: HerConversationRowDto) => row.key === key);
+      if (index >= 0) {
+        try {
+          this.chatScroller.scrollToIndex(index + 1, false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-y) });
+        } catch {
+          // The list may have detached while restoring history.
+        }
+      }
+    }, 0);
+  }
+
+  private alignChatToEnd(): void {
+    if (!this.followEnd || this.chatViewportHeight <= 0) return;
+    try {
+      this.chatScroller.scrollToIndex(this.herState.rows.length + 1, false, ScrollAlign.END);
+    } catch {
+      // Scroller not yet attached
+    }
+  }
+
+  private scheduleScrollToEnd(): void {
+    if (this.scrollScheduled) return;
+    this.scrollScheduled = true;
+    // Wait for LazyForEach to lay out the new footer index before attempting to reveal it.
+    const callback: FrameCallback = {
+      onFrame: () => {},
+      onIdle: () => {
+        this.scrollScheduled = false;
+        if (this.alive) this.alignChatToEnd();
+      },
+    };
+    this.getUIContext().postFrameCallback(callback);
+  }
+
+  private resetScrollAway(): void {
+    this.scrollAwayVp = 0;
+    this.farFromEnd = false;
+  }
+
+  private persistCurrentHerDraft(targetKey: string = this.activeDraftKey): void {
+    const quotes: Array<MessageQuoteDto> = [];
+    for (let i = 0; i < this.stagedQuotes.length; i++) {
+      const q = this.stagedQuotes[i];
+      quotes.push({
+        itemId: q.ref,
+        own: q.own,
+        text: q.text,
+        partial: q.partial,
+        note: q.note,
+        mark: q.mark,
+      });
+    }
+    this.lastSavedDraftText = this.composerText;
+    AppStore.instance.saveComposerDraft(targetKey, {
+      text: this.composerText,
+      planMode: false,
+      quotes: quotes,
+      attachments: [],
+    });
+  }
+
+  private openContinueOnBoundSession(): void {
+    const card = this.boundSessionCard();
+    if (card === null) return;
+    const s = createSheetEntry('MigrateSession', card.sessionId, '');
+    s.sessionId = card.sessionId;
+    s.extra = '';
+    AppStore.instance.openSheet(s);
+  }
+
+  private boundIsChannelPlace(): boolean {
+    const card = this.boundSessionCard();
+    return card !== null && card.isChannelPlace;
+  }
+
+  private async togglePinSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    if (card === null) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      await eng.setSessionPinned(card.machineId, card.sessionId, !card.pinned);
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async submitRenameSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    const nextTitle = this.renameDraftTitle.trim();
+    this.renameModalOpen = false;
+    if (card === null || nextTitle.length === 0 || nextTitle === card.title) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      await eng.updateSessionConfig(card.machineId, card.sessionId, nextTitle);
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async toggleArchiveSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    if (card === null || this.archiveBusy) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    const mid = card.machineId;
+    const sid = card.sessionId;
+    const title = card.title;
+    if (card.status === 'archived') {
+      this.archiveBusy = true;
+      try {
+        await eng.archiveSessionTree(mid, sid, false);
+        AppStore.instance.showToast(archiveToastText(title, false, 0, false), () => {
+          const e = AppStore.instance.getEngine();
+          if (e !== null) {
+            e.archiveSessionTree(mid, sid, true, 6, []).catch(() => {});
+          }
+        });
+      } catch (err) {
+        AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.archiveBusy = false;
+      }
+      return;
+    }
+    this.archiveBusy = true;
+    try {
+      const chk = await eng.checkSessionArchive(mid, sid);
+      const childCount = chk.childCount;
+      if (chk.hasWarning || chk.uncommittedFiles > 0 || chk.localFiles.length > 0 || childCount > 0) {
+        this.archiveCheck = chk;
+        this.archiveModalOpen = true;
+      } else {
+        await this.commitArchiveBoundSession([], childCount, false);
+      }
+    } catch {
+      await this.commitArchiveBoundSession([], 0, false);
+    } finally {
+      this.archiveBusy = false;
+    }
+  }
+
+  private async commitArchiveBoundSession(
+    deleteFiles: Array<string>,
+    childCount: number,
+    keeps: boolean
+  ): Promise<void> {
+    const card = this.boundSessionCard();
+    const eng = AppStore.instance.getEngine();
+    if (card === null || eng === null) return;
+    const mid = card.machineId;
+    const sid = card.sessionId;
+    const title = card.title;
+    try {
+      const applied = await eng.archiveSessionTree(mid, sid, true, 6, deleteFiles);
+      this.archiveModalOpen = false;
+      this.archiveCheck = null;
+      const undo = () => {
+        const e = AppStore.instance.getEngine();
+        if (e !== null) {
+          e.archiveSessionTree(mid, sid, false).catch(() => {});
+        }
+      };
+      AppStore.instance.showToast(archiveToastText(title, true, childCount, keeps), undo);
+      if (applied === 'workspace_kept') {
+        AppStore.instance.showToast(archiveKeptToastText(title, childCount), undo);
+      }
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private async confirmDeleteSession(): Promise<void> {
+    const card = this.boundSessionCard();
+    this.deleteConfirmOpen = false;
+    if (card === null) return;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      await eng.deleteSession(card.machineId, card.sessionId);
+      AppStore.instance.closeSession();
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private restoreStoredHerDraft(forceRestore: boolean): void {
+    const key: string = this.draftKey();
+    const saved: ComposerDraftDto = AppStore.instance.getComposerDraft(key);
+    if (!forceRestore && saved.text === this.lastSavedDraftText && saved.quotes.length <= this.stagedQuotes.length) {
+      return;
+    }
     if (saved.text.length > 0 || saved.quotes.length > 0) {
-      if (saved.text.length > 0) {
+      if (saved.text.length > 0 && saved.text !== this.composerText) {
         this.suppressNextPasteCheck = true;
         this.composerText = saved.text;
+        this.lastSavedDraftText = saved.text;
       }
-      if (saved.quotes.length > 0) {
-        const nextQuotes: Array<HerReplyQuoteDto> = this.stagedQuotes.slice();
+      if (saved.quotes.length > 0 && (forceRestore || saved.quotes.length > this.stagedQuotes.length)) {
+        const nextQuotes: Array<HerReplyQuoteDto> = [];
         for (let i = 0; i < saved.quotes.length; i++) {
           const mq: MessageQuoteDto = saved.quotes[i];
           const hq: HerReplyQuoteDto = {
@@ -2075,7 +3171,6 @@ export struct HerPane {
         }
         this.stagedQuotes = nextQuotes;
       }
-      AppStore.instance.clearComposerDraft('her-main');
     }
   }
 
@@ -2149,7 +3244,6 @@ export struct HerPane {
   }
 
   private openConnectorsQuickSheet(): void {
-    this.attachPopoverOpen = false;
     this.connectorsSheetOpen = true;
     this.reloadQuickConnectors();
   }
@@ -2171,7 +3265,6 @@ export struct HerPane {
   private async toggleQuickConnector(item: HerConnectorItemDto, isOn: boolean): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || !this.isHerConvOnline() || !item.editable) return;
-    triggerLightHaptic();
     const updated: Array<HerConnectorItemDto> = [];
     for (let i = 0; i < this.quickConnectors.length; i++) {
       const cur = this.quickConnectors[i];
@@ -2250,6 +3343,40 @@ export struct HerPane {
     return '';
   }
 
+  private continueOnMenuKind(): string {
+    const card = this.boundSessionCard();
+    if (card === null || card.isChannelPlace) return 'hidden';
+    const eng = AppStore.instance.getEngine();
+    return eng !== null ? eng.continueOnMenuState(card.sessionId).kind : 'hidden';
+  }
+
+  private composerPlaceholder(): string {
+    if (this.herState.statusPhase === 'noModel') {
+      return herL('I can reply once a model is connected');
+    }
+    const card = this.boundSessionCard();
+    let place: SessionCardDto | null = null;
+    if (card !== null) {
+      if (card.isChannelPlace) {
+        place = card;
+      } else if (card.providerSessionRef.length > 0) {
+        for (let i = 0; i < this.world.sessions.length; i++) {
+          const s = this.world.sessions[i];
+          if (s.providerSessionRef === card.providerSessionRef && s.isChannelPlace) {
+            place = s;
+            break;
+          }
+        }
+      }
+    }
+    if (place !== null && place.herPlaceName.length > 0) {
+      return place.herPlaceKind === 'group'
+        ? herL('Message “%@”', place.herPlaceName)
+        : herL('Message %@', place.herPlaceName);
+    }
+    return herL('Message %@', this.herState.botName);
+  }
+
   private hasCapsuleTaskDropdown(): boolean {
     return (
       this.herState.capsuleTasks.length > 0 &&
@@ -2261,9 +3388,8 @@ export struct HerPane {
   }
 
   private cycleCapsuleTask(): void {
-    const tasks = this.herState.capsuleTasks;
+    const tasks = this.herState.capsuleTasks.filter((t: HerDelegatedTaskRowDto) => t.status !== 'done');
     if (tasks.length === 0) return;
-    triggerLightHaptic();
     const nowMs = Date.now();
     let idx = 0;
     if (nowMs - this.lastCapsuleTapMs < 5000 && this.lastCapsuleSessionId.length > 0) {
@@ -2280,11 +3406,25 @@ export struct HerPane {
     const picked = tasks[idx];
     this.lastCapsuleTapMs = nowMs;
     this.lastCapsuleSessionId = picked.sessionId;
+    this.capsuleJumpTask = picked;
     this.capsuleJumpBanner = `${idx + 1} / ${tasks.length} · ${picked.title}`;
     this.scrollToSessionRow(picked.sessionId);
-    setTimeout(() => {
+    if (this.capsuleJumpBannerTimer >= 0) {
+      clearTimeout(this.capsuleJumpBannerTimer);
+    }
+    this.capsuleJumpBannerTimer = setTimeout(() => {
+      this.capsuleJumpBannerTimer = -1;
       this.capsuleJumpBanner = '';
+      this.capsuleJumpTask = null;
     }, 2200);
+  }
+
+  private taskGroup(t: HerDelegatedTaskRowDto): number {
+    return t.status === 'waiting' || t.status === 'failed' ? 0 : t.status === 'running' ? 1 : 2;
+  }
+
+  private isTaskUnread(sessionId: string): boolean {
+    return this.world.unreadSessionIds.includes(sessionId);
   }
 
   private scrollToSessionRow(sessionId: string): void {
@@ -2299,22 +3439,13 @@ export struct HerPane {
       }
     }
     if (targetIdx < 0) return;
+    if (this.herState.rows[targetIdx].kind === 'user' && !this.expandedMessages.includes(targetKey)) {
+      this.expandedMessages = this.expandedMessages.concat([targetKey]);
+    }
     this.highlightedRowKey = targetKey;
-    const recordedY = this.rowYOffsets[targetKey];
     try {
-      if (recordedY !== undefined && Number.isFinite(recordedY)) {
-        this.chatScroller.scrollTo({
-          xOffset: 0,
-          yOffset: Math.max(0, recordedY - 116),
-          animation: { duration: 260, curve: Curve.EaseOut },
-        });
-      } else if (targetIdx === 0) {
-        this.chatScroller.scrollEdge(Edge.Top);
-      } else if (targetIdx >= this.herState.rows.length - 1) {
-        this.chatScroller.scrollEdge(Edge.Bottom);
-      } else {
-        this.chatScroller.scrollToIndex(targetIdx, true, ScrollAlign.CENTER);
-      }
+      this.followEnd = false;
+      this.chatScroller.scrollToIndex(targetIdx + 1, true, ScrollAlign.CENTER);
     } catch {
       // Best-effort scroll when scroller layout is pending
     }
@@ -2329,7 +3460,6 @@ export struct HerPane {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.turningOnMachineId.length > 0) return;
     this.turningOnMachineId = machineId;
-    triggerLightHaptic();
     try {
       await eng.her.enableHerOnMachine(machineId);
       this.addEnvSheetOpen = false;
@@ -2348,12 +3478,11 @@ export struct HerPane {
     const q: HerReplyQuoteDto = {
       ref: refKey,
       own: own,
-      text: clean.length > 320 ? `${clean.slice(0, 320)}…` : clean,
+      text: clean.length > 2000 ? `${clean.slice(0, 2000)}…` : clean,
       partial: partial,
       note: '',
       mark: mark,
     };
-    triggerLightHaptic();
     if (mark) {
       this.editingStagedQuoteIndex = -1;
       this.markSheetQuote = q;
@@ -2393,6 +3522,7 @@ export struct HerPane {
     if (this.suppressNextPasteCheck) {
       this.suppressNextPasteCheck = false;
       this.composerText = nextText;
+      this.persistCurrentHerDraft();
       return;
     }
     const delta = nextText.length - prev.length;
@@ -2426,10 +3556,12 @@ export struct HerPane {
         nextFiles.push(item);
         this.stagedFiles = nextFiles;
         this.composerText = remaining;
+        this.persistCurrentHerDraft();
         return;
       }
     }
     this.composerText = nextText;
+    this.persistCurrentHerDraft();
   }
 
   private savePastedTextFile(content: string): string {
@@ -2458,12 +3590,10 @@ export struct HerPane {
     this.suppressNextPasteCheck = true;
     this.composerText = merged;
     this.stagedFiles = this.stagedFiles.filter((f: StagedComposerFile) => f.id !== fileItem.id);
-    triggerLightHaptic();
   }
 
   private async pickAndStagePhotos(): Promise<void> {
-    this.attachPopoverOpen = false;
-    const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickPhotosFromLibrary(6);
+    const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickPhotosFromLibrary(10);
     if (picked.length === 0) return;
     const helper = new util.Base64Helper();
     const next = this.stagedPhotos.slice();
@@ -2481,7 +3611,6 @@ export struct HerPane {
   }
 
   private async pickAndStageFiles(): Promise<void> {
-    this.attachPopoverOpen = false;
     const picked: Array<PickedLocalFileDto> = await AppStore.instance.pickDocumentsFromSystem(5);
     if (picked.length === 0) return;
     const next = this.stagedFiles.slice();
@@ -2505,12 +3634,11 @@ export struct HerPane {
       this.composerText.trim().length > 0 ||
       this.stagedPhotos.length > 0 ||
       this.stagedFiles.length > 0 ||
-      this.stagedQuotes.length > 0
+      this.stagedQuotes.some((q: HerReplyQuoteDto) => q.mark)
     );
   }
 
-  private requestSendComposer(): void {
-    if (!this.canSendComposer()) return;
+  private buildComposerPayload(): PendingSendPayload {
     const localPaths: Array<string> = [];
     for (let i = 0; i < this.stagedFiles.length; i++) {
       localPaths.push(this.stagedFiles[i].localPath);
@@ -2530,34 +3658,124 @@ export struct HerPane {
       pictures: pictures,
       quotes: quotes,
     };
-    const payload: PendingSendPayload = {
+    return {
       text: this.composerText.trim(),
       options: opts,
+      fromComposer: true,
+      retryId: '',
+      quickQuestion: false,
     };
+  }
 
+  private requestSendComposer(): void {
+    if (!this.canSendComposer()) return;
+    this.startSendWithConsent(this.buildComposerPayload());
+  }
+
+  private async loadConsentModelIdentity(): Promise<void> {
+    const ref = parseHerModelReference(this.herState.currentModel);
+    this.consentProviderLabel = ref.providerId;
+    this.consentModelLabel = ref.modelSlug;
+    const eng = AppStore.instance.getEngine();
+    if (eng === null) return;
+    try {
+      const settings = await eng.her.loadModelsAndProviders();
+      const modelRef = settings.currentModel.length > 0 ? settings.currentModel : this.herState.currentModel;
+      const parsed = parseHerModelReference(modelRef);
+      let providerLabel = parsed.providerId;
+      let modelLabel = parsed.modelSlug;
+      const allRows: Array<HerProviderRowDto> = settings.availablePlans
+        .concat(settings.addedPlans)
+        .concat(settings.availableKeyProviders)
+        .concat(settings.configuredProviders);
+      for (let i = 0; i < allRows.length; i++) {
+        if (allRows[i].id === parsed.providerId && allRows[i].name.length > 0) {
+          providerLabel = allRows[i].name;
+          break;
+        }
+      }
+      for (let g = 0; g < settings.menuGroups.length; g++) {
+        const grp = settings.menuGroups[g];
+        for (let m = 0; m < grp.models.length; m++) {
+          if (grp.models[m].id === modelRef) {
+            modelLabel = grp.models[m].name.length > 0 ? grp.models[m].name : modelLabel;
+            if (providerLabel.length === 0 && grp.providerName.length > 0) providerLabel = grp.providerName;
+            break;
+          }
+        }
+      }
+      if (this.aiConsentDialogOpen) {
+        this.consentProviderLabel = providerLabel;
+        this.consentModelLabel = modelLabel;
+      }
+    } catch {
+      // Keep the raw provider/model parts when model settings are unavailable.
+    }
+  }
+
+  private startSendWithConsent(payload: PendingSendPayload): void {
     if (!AppStore.instance.isDemo && !AppStore.instance.getBoolPref('her-ai-consent', false)) {
       this.pendingConsentPayload = payload;
       this.aiConsentDialogOpen = true;
+      void this.loadConsentModelIdentity();
       return;
     }
+    this.dispatchPendingPayload(payload);
+  }
 
-    this.composerText = '';
-    this.stagedPhotos = [];
-    this.stagedFiles = [];
-    this.stagedQuotes = [];
+  private dispatchPendingPayload(payload: PendingSendPayload): void {
+    if (payload.fromComposer) {
+      this.composerText = '';
+      this.stagedPhotos = [];
+      this.stagedFiles = [];
+      this.stagedQuotes = [];
+      this.lastSavedDraftText = '';
+      AppStore.instance.clearComposerDraft(this.activeDraftKey);
+      this.followEnd = true;
+      this.resetScrollAway();
+    }
     this.executeSendPayload(payload);
   }
 
   private async executeSendPayload(payload: PendingSendPayload): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
+    triggerHaptic('sent');
     try {
-      await eng.her.sendMessage(payload.text, payload.options);
-      this.chatScroller.scrollEdge(Edge.Bottom);
+      if (payload.retryId.length > 0) {
+        await eng.her.retrySending(payload.retryId);
+      } else if (payload.quickQuestion) {
+        await eng.her.answerQuickQuestion(payload.text);
+      } else {
+        await eng.her.sendMessage(payload.text, payload.options);
+      }
+      try {
+        this.chatScroller.scrollEdge(Edge.Bottom);
+      } catch {
+        // Scroller may not be attached
+      }
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (payload.quickQuestion) {
+        this.quickAnsweringKey = '';
+      }
     }
+  }
+
+  private consentDisclosureText(): string {
+    if (this.consentProviderLabel.length > 0 || this.consentModelLabel.length > 0) {
+      const provider = this.consentProviderLabel.length > 0 ? this.consentProviderLabel : 'AI';
+      const model = this.consentModelLabel.length > 0 ? this.consentModelLabel : '—';
+      return L(
+        'Provider: %@\nModel: %@\n\nData: messages, chat history, images, attachment contents, memory, and tool results, which may include data from connected services.\n\nPurpose: generate replies and perform Her’s tasks, including scheduled tasks on your computer.\n\nNote: Her sends data through your computer to the AI model service configured there, including any custom provider or gateway.',
+        provider,
+        model
+      );
+    }
+    return L(
+      'Data: messages, chat history, images, attachment contents, memory, and tool results, which may include data from connected services.\n\nPurpose: generate replies and perform Her’s tasks, including scheduled tasks on your computer.\n\nNote: Her sends data through your computer to the AI model service configured there, including any custom provider or gateway.'
+    );
   }
 
   private openInlineFileRef(rawPath: string): void {
@@ -2597,7 +3815,6 @@ export struct HerPane {
   }
 
   private openLiveOfficeSheet(file: HerAttachmentFileDto): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('HerOffice', file.path, this.herState.machineId);
     s.machineId = this.herState.machineId;
     s.sessionId = file.officeSessionId;
@@ -2607,7 +3824,6 @@ export struct HerPane {
   }
 
   private openLiveWorkbookSheet(file: HerAttachmentFileDto): void {
-    triggerLightHaptic();
     const s: AppSheetEntry = createSheetEntry('HerWorkbook', file.path, this.herState.machineId);
     s.machineId = this.herState.machineId;
     s.sessionId = file.officeSessionId;
@@ -2616,17 +3832,98 @@ export struct HerPane {
     AppStore.instance.openSheet(s);
   }
 
+  private alignPreview(): void {
+    const span = this.previewHeight - this.previewViewport;
+    if (this.previewMoved || this.previewViewport <= 0 || span <= 0 || !this.previewSheetOpen) return;
+    try {
+      this.previewScroll.scrollTo({ xOffset: 0, yOffset: span * this.previewPlace / 10000, animation: false });
+    } catch {
+      // Preview scroller may not be attached
+    }
+  }
+
+  private computePreviewPlace(): number {
+    const span = this.previewHeight - this.previewViewport;
+    if (this.previewViewport > 0 && span <= 0) return HER_READ_END_TEN_THOUSANDTHS;
+    if (span <= 0) return this.previewPlace;
+    try {
+      const off = this.previewScroll.currentOffset();
+      if (off === undefined || off === null || !Number.isFinite(off.yOffset)) {
+        return this.previewPlace;
+      }
+      return Math.max(0, Math.min(10000, Math.round(off.yOffset * 10000 / span)));
+    } catch {
+      return this.previewPlace;
+    }
+  }
+
+  private savePreviewReadingPlace(): number {
+    const file = this.readingFile;
+    const span = this.previewHeight - this.previewViewport;
+    if (file && this.previewViewport > 0 && this.previewMachine === this.herState.machineId && this.previewBot === this.herState.botId) {
+      let at = this.previewPlace;
+      if (span <= 0) {
+        at = HER_READ_END_TEN_THOUSANDTHS;
+      } else if (this.previewMoved) {
+        at = this.computePreviewPlace();
+      } else {
+        return this.previewPlace;
+      }
+      this.previewPlace = at;
+      this.previewPlacePercent = at > 0 && at < HER_READ_END_TEN_THOUSANDTHS
+        ? Math.max(1, Math.min(99, Math.round(at / 100)))
+        : 0;
+      this.updateReadingPlaceLocal(file, at);
+      void AppStore.instance.getEngine()?.her.leavePlace(this.previewBot, file.path, file.sha256, at);
+      return at;
+    }
+    return this.previewPlace;
+  }
+
+  private closePreview(putAway: boolean): void {
+    const at = this.savePreviewReadingPlace();
+    this.previewGeneration++;
+    this.previewSheetOpen = false;
+    this.previewToolbarHidden = false;
+    if (!putAway || at >= HER_READ_END_TEN_THOUSANDTHS) {
+      this.readingFile = null;
+      this.previewPlacePercent = 0;
+    } else if (at > 0) {
+      this.previewPlacePercent = Math.max(1, Math.min(99, Math.round(at / 100)));
+    }
+  }
+
   private async downloadAndPreviewFile(file: HerAttachmentFileDto): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null) return;
-    triggerLightHaptic();
+    const previewKind = herFilePreviewKind(file.name, file.isImage);
+    const generation = ++this.previewGeneration;
+    this.previewPlace = 0;
+    this.previewHeight = 0;
+    this.previewViewport = 0;
+    this.previewMoved = false;
+    this.previewToolbarHidden = false;
+    this.previewBot = this.herState.botId;
+    this.previewMachine = this.herState.machineId;
+    this.readingFile = file;
+    if (!AppStore.instance.isDemo && !file.isImage && this.previewBot) {
+      eng.her.readingPlace(this.previewBot, file.path, file.sha256).then((at: number) => {
+        if (generation !== this.previewGeneration) return;
+        this.previewPlace = at;
+        this.previewPlacePercent = at > 0 && at < HER_READ_END_TEN_THOUSANDTHS
+          ? Math.max(1, Math.min(99, Math.round(at / 100)))
+          : 0;
+        this.updateReadingPlaceLocal(file, at);
+        this.alignPreview();
+      }).catch(() => {});
+    }
     this.previewTitle = file.name;
     this.previewMarkdown = L('Loading preview…');
+    this.previewCodeText = '';
     this.previewImageBase64 = '';
     this.previewLocalBytes = null;
     this.previewSheetOpen = true;
     try {
-      const targetPath = file.snapshotPath.length > 0 ? file.snapshotPath : file.path;
       if (AppStore.instance.isDemo) {
         this.previewMarkdown = `# ${file.name}\n\n\`${file.path}\`\n\n${formatByteCount(file.sizeBytes)}`;
         return;
@@ -2634,9 +3931,14 @@ export struct HerPane {
       const localPath = await eng.downloadHerDeliverableToDir(
         this.herState.machineId,
         this.herState.botId,
-        targetPath,
-        AppStore.instance.tempDir
+        file.path,
+        file.snapshotPath.length > 0 ? file.snapshotPath : '',
+        AppStore.instance.tempDir,
+        file.sha256,
+        AppStore.instance.getHerFileCacheDir(),
+        AppStore.instance.getHerFileCacheHost()
       );
+      if (generation !== this.previewGeneration) return;
       const bytes = readBinaryFile(localPath);
       if (bytes === null) {
         this.previewMarkdown = L('Can’t Open This File');
@@ -2644,50 +3946,55 @@ export struct HerPane {
       }
       this.previewLocalBytes = bytes;
       const lower = file.name.toLowerCase();
-      if (
-        file.isImage ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.gif')
-      ) {
+      if (previewKind === 'image') {
         const helper = new util.Base64Helper();
-        this.previewImageMime = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
+        this.previewImageMime = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+            ? 'image/webp'
+            : lower.endsWith('.gif')
+              ? 'image/gif'
+              : 'image/jpeg';
         this.previewImageBase64 = helper.encodeToStringSync(bytes);
         this.previewMarkdown = '';
         return;
       }
-      if (lower.endsWith('.docx') || lower.endsWith('.pptx') || lower.endsWith('.xlsx')) {
-        const enc = new util.TextEncoder();
-        const inspectJson = await napi.officePreview(bytes, enc.encodeInto('{"kind":"inspect"}'));
-        this.previewMarkdown = '```json\n' + inspectJson + '\n```';
+      if (previewKind === 'system' || previewKind === 'office' || previewKind === 'workbook') {
+        // PDF, Office snapshots, archives and other binary files open in Preview Kit / the system viewer, never as UTF-8 text.
+        const opened = await AppStore.instance.openLocalFileWithSystemPreview(localPath, file.name, '');
+        this.previewMarkdown = opened
+          ? `**${file.name}** (${formatByteCount(bytes.byteLength)})`
+          : `**${file.name}** (${formatByteCount(bytes.byteLength)})`;
         return;
       }
-      if (bytes.byteLength <= 512 * 1024) {
+      if (bytes.byteLength <= 1024 * 1024) {
         const dec = new util.TextDecoder('utf-8');
         const text = dec.decodeToString(bytes);
-        if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
+        if (previewKind === 'markdown') {
           this.previewMarkdown = text;
+          this.previewCodeText = '';
         } else {
-          const ext = lower.includes('.') ? lower.split('.').pop() ?? '' : '';
-          this.previewMarkdown = '```' + ext + '\n' + text + '\n```';
+          // Code and safe text: line-numbered monospace, not a Markdown fence that breaks on ``` inside.
+          this.previewCodeText = text;
+          this.previewMarkdown = '';
         }
       } else {
         this.previewMarkdown = `**${file.name}** (${formatByteCount(bytes.byteLength)})`;
+        this.previewCodeText = '';
       }
     } catch (err) {
+      if (generation !== this.previewGeneration) return;
       this.previewMarkdown = err instanceof Error ? err.message : String(err);
     }
   }
 
   private async submitApprovalDecision(scope: string): Promise<void> {
     const eng = AppStore.instance.getEngine();
-    if (eng === null || this.approvalSubmitting) return;
+    if (eng === null || this.approvalSubmitting || !this.isHerConvOnline()) return;
     this.approvalSubmitting = true;
-    triggerLightHaptic();
     try {
-      await eng.her.decideApproval(scope);
+      const approval = this.herState.pendingApproval;
+      if (approval !== null) await eng.her.decideApproval(scope, approval.callId);
     } catch (err) {
       AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -2744,18 +4051,13 @@ export struct HerPane {
       }
     }
     if (targetIdx < 0) return;
+    if (this.herState.rows[targetIdx].kind === 'user' && !this.expandedMessages.includes(targetKey)) {
+      this.expandedMessages = this.expandedMessages.concat([targetKey]);
+    }
     this.highlightedRowKey = targetKey;
-    const recordedY = this.rowYOffsets[targetKey];
     try {
-      if (recordedY !== undefined && Number.isFinite(recordedY)) {
-        this.chatScroller.scrollTo({
-          xOffset: 0,
-          yOffset: Math.max(0, recordedY - 116),
-          animation: { duration: 260, curve: Curve.EaseOut },
-        });
-      } else {
-        this.chatScroller.scrollToIndex(targetIdx, true, ScrollAlign.CENTER);
-      }
+      this.followEnd = false;
+      this.chatScroller.scrollToIndex(targetIdx + 1, true, ScrollAlign.CENTER);
     } catch {
       // Best-effort scroll when scroller layout is pending
     }
@@ -2767,13 +4069,94 @@ export struct HerPane {
   }
 
   private openInlineImagePreview(img: HerInlineImageDto, title: string): void {
-    triggerLightHaptic();
+    this.previewGeneration++;
+    this.readingFile = null;
     this.previewTitle = title;
     this.previewImageMime = img.mimeType.length > 0 ? img.mimeType : 'image/png';
     this.previewImageBase64 = img.base64Data;
     this.previewMarkdown = '';
+    this.previewCodeText = '';
     this.previewLocalBytes = null;
     this.previewSheetOpen = true;
+  }
+
+  private openHerImages(images: Array<HerInlineImageDto>, startIndex: number): void {
+    if (images.length === 0) return;
+    const items: Array<LightboxItem> = [];
+    for (let i = 0; i < images.length; i++) {
+      const img = images[i];
+      items.push({
+        path: herL('Picture'),
+        uri: `data:${img.mimeType.length > 0 ? img.mimeType : 'image/png'};base64,${img.base64Data}`,
+        sha: '',
+      });
+    }
+    this.inlineGalleryItems = items;
+    this.inlineGalleryStart = Math.max(0, Math.min(startIndex, items.length - 1));
+    this.inlineGalleryOpen = true;
+  }
+
+  @Builder
+  renderPreviewCodeLines() {
+    Column() {
+      ForEach(
+        fastHighlightFallback(this.previewCodeText, this.palette.isDark).lines,
+        (tokens: Array<HighlightToken>, idx: number) => {
+          Row({ space: 0 }) {
+            Text(`${idx + 1}`)
+              .width(44)
+              .padding({ right: 8, top: 1, bottom: 1 })
+              .textAlign(TextAlign.End)
+              .fontFamily('monospace')
+              .fontSize(12)
+              .lineHeight(19)
+              .fontColor(this.palette.inkTertiary)
+            Divider()
+              .vertical(true)
+              .strokeWidth(0.5)
+              .color(this.palette.borderSubtle)
+              .alignSelf(ItemAlign.Stretch)
+            Text() {
+              if (tokens.length === 0) {
+                Span(' ')
+              } else {
+                ForEach(tokens, (tok: HighlightToken) => {
+                  Span(tok.text)
+                    .fontColor(tok.color)
+                })
+              }
+            }
+              .padding({ left: 10, right: 14, top: 1, bottom: 1 })
+              .fontFamily('monospace')
+              .fontSize(12.5)
+              .lineHeight(19)
+              .copyOption(CopyOptions.LocalDevice)
+              .layoutWeight(1)
+          }
+          .constraintSize({ minWidth: '100%' })
+          .alignItems(VerticalAlign.Top)
+        },
+        (_tokens: Array<HighlightToken>, idx: number) => `pcl-${idx}-${this.palette.isDark}`
+      )
+    }
+    .width('100%')
+    .padding({ top: 8, bottom: 8 })
+    .backgroundColor(this.palette.surfaceCode)
+  }
+
+  private async savePreviewImageToPhotos(): Promise<void> {
+    const b64 = this.previewImageBase64;
+    if (b64.length === 0) return;
+    const mime = this.previewImageMime.toLowerCase();
+    const ext = mime.includes('png')
+      ? 'png'
+      : mime.includes('webp')
+        ? 'webp'
+        : mime.includes('gif')
+          ? 'gif'
+          : 'jpg';
+    const ok = await AppStore.instance.saveImageToPhotos(base64Decode(b64), ext);
+    AppStore.instance.showToast(ok ? L('Saved to Photos') : L('Couldn’t save to Photos'));
   }
 
   private rowSide(kind: string): string {
@@ -2793,19 +4176,14 @@ export struct HerPane {
     return 'neutral';
   }
 
-  private rowTopMarginForKey(key: string): number {
-    for (let idx = 0; idx < this.herState.rows.length; idx++) {
-      if (this.herState.rows[idx].key === key) {
-        if (idx === 0) return 0;
-        const cur = this.herState.rows[idx];
-        const prev = this.herState.rows[idx - 1];
-        if (cur.timeText.length > 0) return 18;
-        const curSide = this.rowSide(cur.kind);
-        const prevSide = this.rowSide(prev.kind);
-        return curSide !== 'neutral' && curSide === prevSide ? 6 : 18;
-      }
-    }
-    return 12;
+  private rowTopMargin(index: number): number {
+    if (index <= 0) return 0;
+    const cur = this.herState.rows[index];
+    const prev = this.herState.rows[index - 1];
+    if (!cur || !prev || cur.timeText.length > 0) return 18;
+    const curSide = this.rowSide(cur.kind);
+    const prevSide = this.rowSide(prev.kind);
+    return curSide !== 'neutral' && curSide === prevSide ? 6 : 18;
   }
 
   private typingTopMarginVp(): number {
@@ -2815,7 +4193,6 @@ export struct HerPane {
   }
 
   private toggleBubbleActionBar(rowKey: string): void {
-    triggerLightHaptic();
     this.activeActionRowKey = this.activeActionRowKey === rowKey ? '' : rowKey;
   }
 
@@ -2845,7 +4222,24 @@ export struct HerPane {
   }
 
   build() {
-    if (!this.herState.hasHerMachine || this.herState.statusPhase === 'firstRun') {
+    if (!this.world.loaded && !this.world.cached) {
+      Column({ space: 12 }) {
+        LoadingProgress()
+          .width(28)
+          .height(28)
+          .color(this.palette.inkSecondary)
+        Text(L('Reading your machines…'))
+          .fontSize(13.5)
+          .fontColor(this.palette.inkSecondary)
+          .textAlign(TextAlign.Center)
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.palette.bg)
+    } else if (this.world.cached ? !this.world.machines.some((m: MachineDto) => m.herEnabled) :
+      !this.herState.hasHerMachine || this.herState.statusPhase === 'firstRun') {
       this.renderFirstRun()
     } else {
       this.renderMainConversationStage()
@@ -2891,14 +4285,13 @@ export struct HerPane {
             .fontColor(this.palette.inkSecondary)
             .padding({ left: 20, right: 20, top: 12, bottom: 12 })
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.setBoolPref('herLater', true);
               AppStore.instance.openRoot('NewSession');
             })
         }
         .width('100%')
         .constraintSize({ maxWidth: 520 })
-        .padding({ left: 20, right: 20, top: 56, bottom: 28 })
+        .padding({ left: 20, right: 20, top: this.topInsetVp + 56, bottom: Math.max(28, this.bottomInsetVp + 16) })
         .alignItems(HorizontalAlign.Center)
       }
       .align(Alignment.Top)
@@ -2909,7 +4302,7 @@ export struct HerPane {
         Row() {
           this.renderMenuButton()
         }
-        .padding({ left: 16, top: 8 })
+        .padding({ left: 16, top: this.topInsetVp + 8 })
       }
     }
     .width('100%')
@@ -2932,7 +4325,7 @@ export struct HerPane {
           (m: HerMachineOptionDto) => {
             Row({ space: 12 }) {
               EnvironmentBadgeView({
-                platform: this.machinePlatformForId(m.machineId),
+                platform: m.platform.length > 0 ? m.platform : this.machinePlatformForId(m.machineId),
                 machineName: m.machineName,
                 online: m.online,
                 sizeVp: 36,
@@ -2954,6 +4347,11 @@ export struct HerPane {
                     .fontSize(12)
                     .fontColor(this.palette.inkSecondary)
                 }
+                if (m.herData) {
+                  Text(L('Her’s data from before is still here'))
+                    .fontSize(12)
+                    .fontColor(this.palette.inkSecondary)
+                }
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
@@ -2969,9 +4367,10 @@ export struct HerPane {
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
                   .enabled(m.canEnable && this.turningOnMachineId.length === 0)
-                  .opacity(m.canEnable ? 1.0 : 0.45)
+                  .opacity(m.canEnable ? 1.0 : this.palette.disabledOpacity)
+                  .buttonStyle(ButtonStyleMode.EMPHASIZED)
                   .backgroundColor(this.palette.brandAccent)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                   .borderRadius(17)
                   .onClick(() => {
                     this.turnOnHer(m.machineId);
@@ -3005,29 +4404,192 @@ export struct HerPane {
 
   @Builder
   renderMainConversationStage() {
-    Stack({ alignContent: Alignment.Top }) {
+    Row({ space: 0 }) {
+      Stack({ alignContent: Alignment.Top }) {
       Column() {
-        // Conversation Body or Status Gate
-        if (
-          (this.herState.statusPhase === 'starting' ||
-            this.herState.statusPhase === 'offline' ||
-            this.herState.statusPhase === 'failed') &&
-          this.herState.rows.length === 0
-        ) {
-          this.renderStatusGate()
-        } else {
-          this.renderConversationScroll()
-        }
+        Stack({ alignContent: this.heldLeft ? Alignment.BottomStart : Alignment.BottomEnd }) {
+          // Conversation Body or Status Gate
+          if (this.sessionId.length > 0 && this.herState.awaitingConversation) {
+            if (this.boundSessionCard()?.offlineQueued === true) {
+              Column({ space: 14 }) {
+                if (this.offlineQueuedPrompt.length > 0) {
+                  Text(this.offlineQueuedPrompt)
+                    .fontSize(15)
+                    .lineHeight(22)
+                    .fontColor(this.palette.ink)
+                    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+                    .backgroundColor(this.palette.surface)
+                    .borderRadius(16)
+                    .border({ width: 0.5, color: this.palette.border })
+                    .width('100%')
+                }
+                Text(L('Waiting to start'))
+                  .fontSize(13.5)
+                  .fontColor(this.palette.inkSecondary)
+                  .textAlign(TextAlign.Center)
+                Button(L('Delete'))
+                  .height(36)
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .padding({ left: 18, right: 18 })
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .backgroundColor(this.palette.surface)
+                  .fontColor(this.palette.danger)
+                  .borderRadius(18)
+                  .border({ width: 0.5, color: this.palette.border })
+                  .onClick(() => {
+                    this.deleteConfirmOpen = true;
+                  })
+              }
+              .width('100%')
+              .height('100%')
+              .padding({ left: 24, right: 24, top: this.topInsetVp + 120 })
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Center)
+            } else {
+              Column({ space: 12 }) {
+                LoadingProgress()
+                  .width(26)
+                  .height(26)
+                  .color(this.palette.inkSecondary)
+                Text(L('Reading the conversation…'))
+                  .fontSize(14)
+                  .fontColor(this.palette.inkSecondary)
+                  .textAlign(TextAlign.Center)
+              }
+              .width('100%')
+              .height('100%')
+              .padding({ left: 28, right: 28, top: this.topInsetVp + 104 })
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Center)
+            }
+            AgentQuotaColumn({ palette: this.palette, heldLeft: this.heldLeft, items: this.quotaItems })
+          } else if (
+            (this.herState.statusPhase === 'starting' ||
+              this.herState.statusPhase === 'offline' ||
+              this.herState.statusPhase === 'failed') &&
+            this.herState.rows.length === 0
+          ) {
+            this.renderStatusGate()
+            AgentQuotaColumn({ palette: this.palette, heldLeft: this.heldLeft, items: this.quotaItems })
+          } else {
+            this.renderConversationScroll()
+            if (this.cardQuota === null) {
+              AgentQuotaColumn({ palette: this.palette, heldLeft: this.heldLeft, aboveButton: this.farFromEnd,
+                items: this.quotaItems })
+            }
+            if (this.farFromEnd) {
+              Button({ type: ButtonType.Circle }) {
+                SymbolGlyph($r('sys.symbol.arrow_down')).fontSize(22).fontColor([this.palette.ink])
+              }
+              .id('to-end')
+              .accessibilityText(L('Scroll to bottom'))
+              .width(44).height(44).margin({ left: 16, right: 16, bottom: 12 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surface)
+              .border({ width: 1, color: this.palette.border })
+              .onClick(() => {
+                this.followEnd = true;
+                this.resetScrollAway();
+                try {
+                  this.chatScroller.scrollEdge(Edge.Bottom);
+                } catch {
+                  // Scroller may not be attached
+                }
+              })
+            }
+          }
+        }.width('100%').layoutWeight(1)
 
-        // Multi-Environment Switcher Pill (when >1 Her-enabled machine and no pending approval)
-        if (this.herEnabledMachines().length > 1 && this.herState.pendingApproval === null) {
+        // Multi-Environment Switcher Pill (only on main Her tab when >1 Her-enabled machine and no pending approval)
+        if (this.sessionId.length === 0 && this.herEnabledMachines().length > 1 && this.herState.pendingApproval === null) {
           this.renderEnvironmentSwitcherBar()
         }
 
-        // Approval Panel vs Composer
-        if (this.herState.pendingApproval !== null) {
+        // Approval Panel vs Archived Banner vs Composer
+        if (this.sessionId.length > 0 && this.herState.awaitingConversation) {
+          // Do not render composer while awaiting providerSessionRef or queued offline
+        } else if (this.herState.pendingApproval !== null) {
           this.renderApprovalPanel()
+        } else if (this.boundSessionCard()?.status === 'archived') {
+          Row({ space: 12 }) {
+            Text(L('Archived'))
+              .fontSize(13.5)
+              .fontColor(this.palette.inkSecondary)
+              .layoutWeight(1)
+            Button(L('Unarchive'))
+              .height(34)
+              .fontSize(13)
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surfaceElevated)
+              .fontColor(this.palette.ink)
+              .borderRadius(17)
+              .onClick(() => {
+                this.toggleArchiveSession();
+              })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 10, bottom: this.keyboardHeightVp > 0 ? 12 : Math.max(12, this.bottomInsetVp) })
+          .border({ width: { top: 0.5 }, color: this.palette.borderSubtle })
         } else {
+          if (this.readingFile && !this.previewSheetOpen && this.previewBot === this.herState.botId && this.previewMachine === this.herState.machineId) {
+            Row({ space: 6 }) {
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Row({ space: 5 }) {
+                  Text(this.readingFile.name)
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .constraintSize({ maxWidth: 200 })
+                  if (this.previewPlacePercent > 0) {
+                    Text('·')
+                      .fontSize(12.5)
+                      .fontColor(this.palette.inkSecondary)
+                    Text(L('Read %lld%%', this.previewPlacePercent))
+                      .fontSize(12.5)
+                      .fontColor(this.palette.inkSecondary)
+                      .maxLines(1)
+                  }
+                }
+              }
+              .id('her-put-away')
+              .height(32)
+              .padding({ left: 12, right: 12 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surfaceElevated)
+              .border({ width: 0.5, color: this.palette.borderSubtle })
+              .onClick(() => {
+                if (this.readingFile) void this.downloadAndPreviewFile(this.readingFile);
+              })
+
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
+                HermeshSymbol({
+                  name: 'xmark',
+                  sizeVp: 11,
+                  color: this.palette.inkSecondary,
+                  strokeWidth: 2.0,
+                })
+              }
+              .padding(0)
+              .id('her-put-away-close')
+              .width(32)
+              .height(32)
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surfaceElevated)
+              .border({ width: 0.5, color: this.palette.borderSubtle })
+              .accessibilityText(L('Close'))
+              .onClick(() => {
+                this.readingFile = null;
+                this.previewPlacePercent = 0;
+              })
+
+              Blank()
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, top: 6, bottom: 4 })
+          }
           this.renderComposer()
         }
       }
@@ -3037,49 +4599,110 @@ export struct HerPane {
       // Floating Top Header: Menu Button | 72vp HerAvatar + Overlapping HerCapsule | Progress + More
       this.renderTopHeader()
 
-      // HerTaskList Overlay (from HerCapsule chevron)
-      if (this.taskListOpen) {
-        this.renderTaskListOverlay()
-      }
-
-      // Header More Menu Overlay
-      if (this.moreMenuOpen) {
-        this.renderMoreMenuOverlay()
-      }
-
-      // Floating `+` Attachment Menu Popover
-      if (this.attachPopoverOpen) {
-        this.renderAttachPopoverOverlay()
-      }
-
-      // Environment Switcher Popover
-      if (this.envPickerOpen) {
-        this.renderEnvPickerOverlay()
-      }
-
-      // Add Environment Sheet
-      if (this.addEnvSheetOpen) {
-        this.renderAddEnvironmentModal()
-      }
-
-      // Inline Connectors Quick-Toggle Sheet (from `+` menu)
-      if (this.connectorsSheetOpen) {
-        this.renderConnectorsQuickSheet()
-      }
-
-      // First-Use AI Data Sharing Consent Alert
+      // First-Use AI Data Sharing Consent Alert (NativeConfirmDialogHost)
       if (this.aiConsentDialogOpen) {
         this.renderAiSharingConsentModal()
       }
 
-      // Mark / Annotation Note Modal
-      if (this.markSheetQuote !== null) {
-        this.renderMarkNoteModal()
+      // Her message images: swipe between them, Save to Photos and Share…
+      if (this.inlineGalleryOpen) {
+        this.renderInlineImageGallery()
       }
 
-      // Deliverable File Preview Modal
-      if (this.previewSheetOpen) {
-        this.renderDeliverablePreviewModal()
+      // Archive Her Conversation Confirm Modal
+      if (this.archiveModalOpen && this.archiveCheck !== null) {
+        ArchiveConfirmModal({
+          title: this.boundSessionCard()?.title ?? '',
+          childCount: this.archiveCheck.childCount,
+          check: this.archiveCheck,
+          palette: this.palette,
+          onClose: () => {
+            this.archiveModalOpen = false;
+            this.archiveCheck = null;
+          },
+          onConfirm: (files: Array<string>) => {
+            const chk: ArchiveCheckResultDto | null = this.archiveCheck;
+            const keeps = chk !== null && chk.localFiles.length > 0 && files.length === 0;
+            const childCount = chk !== null ? chk.childCount : 0;
+            this.commitArchiveBoundSession(files, childCount, keeps);
+          },
+        })
+      }
+
+      // Delete Her Conversation Confirm Modal
+      if (this.deleteConfirmOpen) {
+        this.renderHerDeleteModal()
+      }
+
+      // Native bindSheet host for Connectors Quick-Toggle & Add Environment sheets
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet(this.connectorsSheetOpen || this.addEnvSheetOpen, this.renderHerAuxBottomSheet(), {
+          height: SheetSize.FIT_CONTENT,
+          preferType: SheetType.BOTTOM,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.palette.bg,
+          systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+          onWillDismiss: (action: DismissSheetAction) => {
+            this.connectorsSheetOpen = false;
+            this.addEnvSheetOpen = false;
+            action.dismiss();
+          },
+        })
+
+      // Native bindSheet host for narrow-screen Deliverable File Preview (wide screens dock beside the conversation)
+      Column()
+        .width(0)
+        .height(0)
+        .hitTestBehavior(HitTestMode.None)
+        .bindSheet(this.previewSheetOpen && !this.wideLayout, this.renderDeliverablePreviewSheet(), {
+          height: SheetSize.LARGE,
+          preferType: SheetType.BOTTOM,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: this.palette.surface,
+          systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+          onWillDismiss: (action: DismissSheetAction) => {
+            this.closePreview(true);
+            action.dismiss();
+          },
+        })
+      }
+      .layoutWeight(1)
+      .height('100%')
+      .bindSheet(this.renameModalOpen || this.markSheetQuote !== null, this.renderInputSheet(), {
+        preferType: SheetType.CENTER,
+        height: SheetSize.FIT_CONTENT,
+        showClose: false,
+        dragBar: false,
+        backgroundColor: this.palette.surface,
+        systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+        onWillDismiss: (action: DismissSheetAction) => {
+          this.renameModalOpen = false;
+          this.editingStagedQuoteIndex = -1;
+          this.markSheetQuote = null;
+          action.dismiss();
+        },
+      })
+      .backgroundColor(this.palette.bg)
+
+      if (this.wideLayout && this.previewSheetOpen) {
+        Divider()
+          .vertical(true)
+          .strokeWidth(0.5)
+          .color(this.palette.border)
+          .height('100%')
+        Column() {
+          this.renderDeliverablePreviewBody(true)
+        }
+        .id('her-reading-side-pane')
+        .width('44%')
+        .constraintSize({ minWidth: 340, maxWidth: 520 })
+        .height('100%')
+        .backgroundColor(this.palette.surface)
       }
     }
     .width('100%')
@@ -3089,42 +4712,36 @@ export struct HerPane {
 
   @Builder
   renderMenuButton() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Row() {
+    Badge({
+      value: '',
+      position: BadgePosition.RightTop,
+      style: {
+        badgeSize: AppStore.instance.attentionCount() > 0 ? 8 : 0,
+        badgeColor: this.palette.indicatorOrange,
+      },
+    }) {
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
         HermeshSymbol({
           name: 'sidebar.left',
           sizeVp: 18,
           color: this.palette.ink,
         })
       }
+      .padding(0)
       .width(44)
       .height(44)
-      .borderRadius(22)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 12,
-        color: this.palette.isDark ? '#38000000' : '#12000000',
-        offsetX: 0,
-        offsetY: 3,
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+      .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+      .accessibilityText(L('Sessions'))
+      .onClick(() => {
+        AppStore.instance.setDrawerOpen(true);
       })
-      .justifyContent(FlexAlign.Center)
-
-      if (AppStore.instance.attentionCount() > 0) {
-        Row()
-          .width(8)
-          .height(8)
-          .borderRadius(4)
-          .backgroundColor(this.palette.indicatorOrange)
-          .margin({ top: 7, right: 6 })
-      }
     }
     .width(44)
     .height(44)
-    .onClick(() => {
-      triggerLightHaptic();
-      AppStore.instance.setDrawerOpen(true);
-    })
   }
 
   @Builder
@@ -3178,17 +4795,56 @@ export struct HerPane {
       }
     }
 
-    Text(this.herState.capsuleText)
-      .fontSize(13.5)
-      .fontWeight(this.herState.capsuleKind === 'quiet' ? FontWeight.Bold : FontWeight.Medium)
-      .fontColor(
-        this.herState.capsuleKind === 'waiting' || this.herState.capsuleKind === 'needYou'
-          ? this.palette.indicatorOrange
-          : this.herState.capsuleKind === 'offline' || this.herState.capsuleKind === 'working'
-            ? this.palette.inkSecondary
-            : this.palette.ink
-      )
-      .maxLines(1)
+    if (this.herState.capsuleKind === 'status' || this.herState.capsuleKind === 'working') {
+      Text(this.herState.capsuleText)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.herState.capsuleKind === 'status' ? this.palette.ink : this.palette.inkSecondary)
+        .maxLines(1)
+        .overlay(this.shimmerMask())
+        .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
+    } else {
+      Text(this.herState.capsuleText)
+        .fontSize(13.5)
+        .fontWeight(this.herState.capsuleKind === 'quiet' ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(
+          this.herState.capsuleKind === 'waiting' || this.herState.capsuleKind === 'needYou'
+            ? this.palette.indicatorOrange
+            : this.herState.capsuleKind === 'offline'
+              ? this.palette.inkSecondary
+              : this.palette.ink
+        )
+        .maxLines(1)
+    }
+  }
+
+  @Builder
+  renderTaskMark(t: HerDelegatedTaskRowDto, sizeVp: number) {
+    if (t.status === 'waiting') {
+      Row()
+        .width(9)
+        .height(9)
+        .borderRadius(5)
+        .backgroundColor(this.palette.indicatorOrange)
+    } else if (t.status === 'failed') {
+      Row()
+        .width(9)
+        .height(9)
+        .borderRadius(5)
+        .backgroundColor(this.palette.danger)
+    } else if (t.status === 'running') {
+      AgentLogoView({
+        agentId: t.agent.length > 0 ? t.agent : t.agentTitle,
+        sizeVp: sizeVp,
+        isDark: this.palette.isDark,
+      })
+    } else {
+      HermeshSymbol({
+        name: 'checkmark.circle.fill',
+        sizeVp: sizeVp,
+        color: this.palette.success,
+      })
+    }
   }
 
   @Builder
@@ -3197,81 +4853,82 @@ export struct HerPane {
       Stack({ alignContent: Alignment.Top }) {
         // Left & Right Action Buttons
         Row() {
-          if (this.shouldShowMenuButton()) {
+          if (this.showBackButton) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
+              HermeshSymbol({
+                name: 'chevron.left',
+                sizeVp: 18,
+                color: this.palette.ink,
+              })
+            }
+            .padding(0)
+            .width(44)
+            .height(44)
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surface)
+            .border({ width: 0.5, color: this.palette.border })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+            .accessibilityText(L('Back'))
+            .onClick(() => {
+              AppStore.instance.closeSession();
+            })
+          } else if (this.shouldShowMenuButton()) {
             this.renderMenuButton()
           }
           Blank()
           Row({ space: 8 }) {
-            // Progress button (`waveform.path.ecg` icon + 8x8 orange/brandAccent badge), hidden when botId is empty
-            if (this.herState.botId.length > 0) {
-              Stack({ alignContent: Alignment.TopEnd }) {
-                Row() {
-                  HerEcgIconView({
-                    sizeVp: 20,
-                    strokeHex: this.palette.ink,
-                  })
+            if (!(this.sessionId.length > 0 && this.herState.awaitingConversation)) {
+              Badge({
+                value: '',
+                position: BadgePosition.RightTop,
+                style: {
+                  badgeSize: this.progressDotKind().length > 0 ? 8 : 0,
+                  badgeColor:
+                    this.progressDotKind() === 'orange'
+                      ? this.palette.indicatorOrange
+                      : this.palette.brandAccent,
+                },
+              }) {
+                Button({ type: ButtonType.Circle, stateEffect: true }) {
+                  HerEcgIconView({ sizeVp: 20, strokeHex: this.palette.ink })
                 }
                 .width(44)
                 .height(44)
-                .borderRadius(22)
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor(this.palette.surface)
                 .border({ width: 0.5, color: this.palette.border })
-                .shadow({
-                  radius: 12,
-                  color: this.palette.isDark ? '#38000000' : '#12000000',
-                  offsetX: 0,
-                  offsetY: 3,
+                .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+                .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+                .id('her-progress')
+                .accessibilityText(herL('Progress'))
+                .onClick(() => {
+                  this.taskListOpen = false;
+                  AppStore.instance.pushRoute(createRouteEntry('Progress'));
                 })
-                .justifyContent(FlexAlign.Center)
-
-                if (this.progressDotKind().length > 0) {
-                  Row()
-                    .width(8)
-                    .height(8)
-                    .borderRadius(4)
-                    .backgroundColor(
-                      this.progressDotKind() === 'orange'
-                        ? this.palette.indicatorOrange
-                        : this.palette.brandAccent
-                    )
-                    .margin({ top: 9, right: 8 })
-                }
               }
               .width(44)
               .height(44)
-              .onClick(() => {
-                triggerLightHaptic();
-                this.taskListOpen = false;
-                this.moreMenuOpen = false;
-                AppStore.instance.pushRoute(createRouteEntry('Progress'));
-              })
             }
 
-            // More button (`44x44vp`)
-            Row() {
+            // More button (`44x44vp`) with native API 26 Menu
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               HermeshSymbol({
                 name: 'ellipsis',
                 sizeVp: 18,
                 color: this.palette.ink,
               })
             }
+            .id(this.sessionId.length > 0 ? 'session-more' : 'her-more')
+            .accessibilityText(L('More'))
             .width(44)
             .height(44)
-            .borderRadius(22)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surface)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 12,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
-              offsetX: 0,
-              offsetY: 3,
-            })
-            .justifyContent(FlexAlign.Center)
-            .onClick(() => {
-              triggerLightHaptic();
-              this.taskListOpen = false;
-              this.moreMenuOpen = !this.moreMenuOpen;
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+            .bindMenu(this.renderMoreMenu())
           }
         }
         .width('100%')
@@ -3279,16 +4936,21 @@ export struct HerPane {
 
         // Center 72vp HerAvatar + Overlapping HerCapsule
         Column() {
-          Row() {
-            HerAvatarView({
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
+            HerHeaderPetView({
               sizeVp: 72,
               busy: this.herState.busyText.length > 0 || this.herState.busyAgentIds.length > 0,
               asleep: this.herState.statusPhase === 'offline',
               greet: true,
             })
           }
+          .padding(0)
+          .width(72)
+          .height(72)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText(L('Her’s Settings'))
           .onClick(() => {
-            triggerLightHaptic();
             if (this.taskListOpen) {
               this.taskListOpen = false;
             } else {
@@ -3300,17 +4962,20 @@ export struct HerPane {
           // `quiet`, `offline`, and `status` (`Typing…`) are non-tappable matching HerCapsule.swift.
           if (this.hasCapsuleTaskDropdown()) {
             Row({ space: 4 }) {
-              Row({ space: 7 }) {
-                this.renderCapsuleBodyContent()
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Row({ space: 7 }) {
+                  this.renderCapsuleBodyContent()
+                }
               }
               .height(30)
               .padding({ left: 11, right: 10 })
-              .borderRadius(15)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .backgroundColor(Color.Transparent)
               .onClick(() => {
                 this.cycleCapsuleTask();
               })
 
-              Row() {
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
                 HermeshSymbol({
                   name: this.taskListOpen ? 'chevron.up' : 'chevron.down',
                   sizeVp: 12,
@@ -3318,13 +4983,13 @@ export struct HerPane {
                   strokeWidth: 2.0,
                 })
               }
+              .padding(0)
               .width(34)
               .height(30)
-              .borderRadius(15)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
-              .justifyContent(FlexAlign.Center)
+              .accessibilityText(herL('Tasks from This Conversation'))
               .onClick(() => {
-                triggerLightHaptic();
                 this.taskListOpen = !this.taskListOpen;
               })
             }
@@ -3333,13 +4998,30 @@ export struct HerPane {
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 12,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
-              offsetX: 0,
-              offsetY: 3,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+            .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
             .margin({ top: -16 })
+            .bindPopup(this.taskListOpen, {
+              builder: () => {
+                this.renderTaskListPopup();
+              },
+              placement: Placement.Bottom,
+              popupColor: this.palette.surface,
+              backgroundBlurStyle: BlurStyle.NONE,
+              enableArrow: false,
+              mask: true,
+              autoCancel: true,
+              radius: 26,
+              targetSpace: 8,
+              shadow: this.palette.isDark
+                ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                : { radius: 22, color: 'rgba(0, 0, 0, 0.18)', offsetX: 0, offsetY: 8 },
+              onStateChange: (e) => {
+                if (!e.isVisible && this.taskListOpen) {
+                  this.taskListOpen = false;
+                }
+              },
+            })
           } else {
             Row({ space: 7 }) {
               this.renderCapsuleBodyContent()
@@ -3349,31 +5031,35 @@ export struct HerPane {
             .backgroundColor(this.palette.surface)
             .borderRadius(18)
             .border({ width: 0.5, color: this.palette.border })
-            .shadow({
-              radius: 12,
-              color: this.palette.isDark ? '#38000000' : '#12000000',
-              offsetX: 0,
-              offsetY: 3,
-            })
+            .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, false))
             .margin({ top: -16 })
           }
 
           if (this.capsuleJumpBanner.length > 0) {
-            Text(this.capsuleJumpBanner)
-              .fontSize(11.5)
-              .fontColor(this.palette.inkSecondary)
+            Row({ space: 6 }) {
+              if (this.capsuleJumpTask !== null) {
+                this.renderTaskMark(this.capsuleJumpTask, 15)
+              }
+              Text(this.capsuleJumpBanner)
+                .fontSize(11.5)
+                .fontColor(this.palette.inkSecondary)
+                .maxLines(1)
+            }
               .backgroundColor(this.palette.surface)
               .borderRadius(14)
               .border({ width: 0.5, color: this.palette.border })
-              .shadow({
-                radius: 10,
-                color: this.palette.isDark ? '#34000000' : '#12000000',
-                offsetX: 0,
-                offsetY: 2,
-              })
+              .shadow(
+                this.palette.isDark
+                  ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+                  : {
+                      radius: 10,
+                      color: this.palette.shadowCard,
+                      offsetX: 0,
+                      offsetY: 2,
+                    }
+              )
               .padding({ left: 12, right: 12, top: 5, bottom: 5 })
               .margin({ top: 6 })
-              .maxLines(1)
           }
         }
         .padding({ top: 4 })
@@ -3382,13 +5068,13 @@ export struct HerPane {
       .width('100%')
     }
     .width('100%')
-    .padding({ bottom: 18 })
+    .padding({ top: this.topInsetVp, bottom: 18 })
     .hitTestBehavior(HitTestMode.Transparent)
     .linearGradient({
       direction: GradientDirection.Bottom,
       colors: [
         [this.palette.bg, 0.0],
-        [this.palette.bg, 0.72],
+        [this.palette.bg, 0.58],
         [transparentHexOf(this.palette.bg), 1.0],
       ],
     })
@@ -3410,15 +5096,24 @@ export struct HerPane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
           .textAlign(TextAlign.Center)
-        Text(
-          L(
-            'This is taking longer than usual. You can keep waiting, look at Her’s settings, or run her on another machine.'
+          .onAppear(() => {
+            this.startTimer = setTimeout(() => { this.slowStart = true; }, 15000);
+          })
+          .onDisAppear(() => {
+            clearTimeout(this.startTimer);
+            this.slowStart = false;
+          })
+        if (this.slowStart) {
+          Text(
+            L(
+              'This is taking longer than usual. You can keep waiting, look at Her’s settings, or run her on another machine.'
+            )
           )
-        )
-          .fontSize(13)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-          .textAlign(TextAlign.Center)
+            .fontSize(13)
+            .lineHeight(19)
+            .fontColor(this.palette.inkSecondary)
+            .textAlign(TextAlign.Center)
+        }
       } else if (this.herState.statusPhase === 'offline') {
         HermeshSymbol({
           name: 'wifi.slash',
@@ -3437,6 +5132,14 @@ export struct HerPane {
           .lineHeight(20)
           .fontColor(this.palette.inkSecondary)
           .textAlign(TextAlign.Center)
+        Text(this.herState.statusDetail).fontSize(13).fontColor(this.palette.inkSecondary)
+        Button(L('Network Diagnostics'))
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
+          .backgroundColor(this.palette.brandAccent)
+          .fontColor($r('app.color.fixed_light_content'))
+          .onClick(() => {
+            AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.herState.machineId));
+          })
       } else {
         HermeshSymbol({
           name: 'exclamationmark.triangle',
@@ -3458,39 +5161,46 @@ export struct HerPane {
         }
       }
 
-      Column({ space: 10 }) {
-        Button(L('Her’s Settings'))
-          .height(38)
-          .fontSize(13.5)
-          .fontWeight(FontWeight.Medium)
-          .padding({ left: 18, right: 18 })
-          .backgroundColor(this.palette.surface)
-          .fontColor(this.palette.ink)
-          .borderRadius(19)
-          .border({ width: 0.5, color: this.palette.border })
-          .onClick(() => {
-            AppStore.instance.pushRoute(createRouteEntry('HerSettings'));
-          })
+      if (
+        this.herState.statusPhase === 'failed' ||
+        (this.herState.statusPhase === 'starting' && this.slowStart)
+      ) {
+        Column({ space: 10 }) {
+          Button(L('Her’s Settings'))
+            .height(38)
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .padding({ left: 18, right: 18 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surface)
+            .fontColor(this.palette.ink)
+            .borderRadius(19)
+            .border({ width: 0.5, color: this.palette.border })
+            .onClick(() => {
+              AppStore.instance.pushRoute(createRouteEntry('HerSettings'));
+            })
 
-        Button(L('Turn On Her on Another Machine…'))
-          .height(38)
-          .fontSize(13.5)
-          .fontWeight(FontWeight.Medium)
-          .padding({ left: 18, right: 18 })
-          .backgroundColor(this.palette.surface)
-          .fontColor(this.palette.ink)
-          .borderRadius(19)
-          .border({ width: 0.5, color: this.palette.border })
-          .onClick(() => {
-            this.addEnvSheetOpen = true;
-          })
+          Button(L('Turn On Her on Another Machine…'))
+            .height(38)
+            .fontSize(13.5)
+            .fontWeight(FontWeight.Medium)
+            .padding({ left: 18, right: 18 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surface)
+            .fontColor(this.palette.ink)
+            .borderRadius(19)
+            .border({ width: 0.5, color: this.palette.border })
+            .onClick(() => {
+              this.addEnvSheetOpen = true;
+            })
+        }
+        .margin({ top: 4 })
+        .alignItems(HorizontalAlign.Center)
       }
-      .margin({ top: 4 })
-      .alignItems(HorizontalAlign.Center)
     }
     .width('100%')
-    .layoutWeight(1)
-    .padding({ left: 28, right: 28, top: 104 })
+    .height('100%')
+    .padding({ left: 28, right: 28, top: this.topInsetVp + 116 })
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
@@ -3498,9 +5208,211 @@ export struct HerPane {
   // --- Conversation Stream ---
 
   @Builder
+  typingWords() {
+    Row({ space: 8 }) {
+      Row({ space: 3 }) {
+        ForEach([0, 1, 2], (_index: number) => {
+          Row().width(5).height(5).borderRadius(2.5).backgroundColor(this.palette.ink)
+        })
+      }
+      if (this.herState.busyAgentIds.length > 0) {
+        Text(this.herState.busyAgentNames[this.agentIndex % this.herState.busyAgentIds.length] ?? this.herState.busyText)
+          .fontSize(15)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+      }
+    }
+    .overlay(this.shimmerMask())
+    .blendMode(BlendMode.SRC_OVER, BlendApplyType.OFFSCREEN)
+  }
+
+  @Builder
+  shimmerMask() {
+    HerShimmerMask()
+  }
+
+  private ownerSelectionMenu(row: HerConversationRowDto, sourceText: string, includeMark: boolean): EditMenuOptions {
+    const replyId = TextMenuItemId.of('her_owner_reply');
+    const markId = TextMenuItemId.of('her_owner_mark');
+    return {
+      onCreateMenu: (items: TextMenuItem[]): TextMenuItem[] => {
+        const extra: TextMenuItem[] = [{ id: replyId, content: L('Reply') }];
+        if (includeMark) {
+          extra.push({ id: markId, content: L('Mark') });
+        }
+        return [...extra, ...items];
+      },
+      onMenuItemClick: (item: TextMenuItem, range: TextRange): boolean => {
+        if (!item.id.equals(replyId) && !item.id.equals(markId)) return false;
+        const snippet = sourceText.slice(range.start ?? 0, range.end ?? sourceText.length).trim();
+        if (snippet.length > 0) {
+          this.stageQuoteFromRow(row.key, true, sourceText, snippet, item.id.equals(markId));
+          if (this.fullMessage.length > 0) {
+            this.fullMessage = '';
+            this.fullMessageRow = null;
+          }
+        }
+        return true;
+      },
+    };
+  }
+
+  private ownerMarkedWords(rowKey: string): Array<string> {
+    const words: Array<string> = [];
+    for (let i = 0; i < this.stagedQuotes.length; i++) {
+      const q = this.stagedQuotes[i];
+      if (q.mark && (q.ref === rowKey || q.text.length > 0)) {
+        if (q.text.trim().length > 0) words.push(q.text.trim());
+      }
+    }
+    return words;
+  }
+
+  private splitOwnerHighlights(text: string, rowKey: string): Array<HerSkillSegmentDto> {
+    const needles = this.ownerMarkedWords(rowKey);
+    if (needles.length === 0) return [];
+    const out: Array<HerSkillSegmentDto> = [];
+    let pos = 0;
+    while (pos < text.length) {
+      let bestIdx = -1;
+      let bestLen = 0;
+      for (let i = 0; i < needles.length; i++) {
+        const n = needles[i];
+        const idx = text.indexOf(n, pos);
+        if (idx >= 0 && (bestIdx < 0 || idx < bestIdx || (idx === bestIdx && n.length > bestLen))) {
+          bestIdx = idx;
+          bestLen = n.length;
+        }
+      }
+      if (bestIdx < 0 || bestLen <= 0) {
+        out.push({ text: text.slice(pos), skill: '' });
+        break;
+      }
+      if (bestIdx > pos) {
+        out.push({ text: text.slice(pos, bestIdx), skill: '' });
+      }
+      out.push({ text: text.slice(bestIdx, bestIdx + bestLen), skill: 'mark' });
+      pos = bestIdx + bestLen;
+    }
+    return out;
+  }
+
+  @Builder
+  renderFullMessage() {
+    Column() {
+      Button(L('Done'))
+        .buttonStyle(ButtonStyleMode.NORMAL)
+        .backgroundColor(this.palette.surfaceElevated)
+        .fontColor(this.palette.ink)
+        .onClick(() => {
+          this.fullMessage = '';
+          this.fullMessageRow = null;
+        })
+      Scroll() {
+        Text(this.fullMessage)
+          .fontSize(15)
+          .lineHeight(21)
+          .fontColor(this.palette.ink)
+          .wordBreak(WordBreak.BREAK_WORD)
+          .copyOption(CopyOptions.LocalDevice)
+          .editMenuOptions(
+            this.fullMessageRow !== null
+              ? this.ownerSelectionMenu(this.fullMessageRow, this.fullMessage, false)
+              : undefined
+          )
+          .width('100%')
+      }
+      .layoutWeight(1)
+    }
+    .alignItems(HorizontalAlign.End)
+    .padding(16)
+    .height('100%')
+    .backgroundColor(this.palette.bg)
+  }
+
+  @Builder
   renderConversationScroll() {
-    Scroll(this.chatScroller) {
+    List({ scroller: this.chatScroller, initialIndex: this.followEnd ? this.herState.rows.length + 1 : 0 }) {
+      ListItem() {
+        this.renderConversationHeader()
+      }
+      LazyForEach(this.chatSource, (entry: HerListEntry) => {
+        ListItem() {
+          this.renderConversationRow(entry)
+        }
+        .onSizeChange(() => {
+          if (this.followEnd) this.scheduleScrollToEnd();
+        })
+      }, (entry: HerListEntry) => `${entry.index}:${entry.item.key}:${entry.version}`)
+      ListItem() {
+        this.renderConversationFooter()
+      }
+      .onSizeChange(() => {
+        if (this.followEnd) this.scheduleScrollToEnd();
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .autoAdjustScrollBarMargin(true)
+    .padding({
+      left: this.cardQuota === null && this.quotaItems.length > 0 && this.heldLeft ? QUOTA_LIST_INSET : 16,
+      right: this.cardQuota === null && this.quotaItems.length > 0 && !this.heldLeft ? QUOTA_LIST_INSET : 16,
+    })
+    .onVisibleAreaChange([0], (visible: boolean) => {
+      AppStore.instance.getEngine()?.her.setConversationVisible(visible);
+    })
+    .onAppear(() => {
+      if (this.followEnd) this.scheduleScrollToEnd();
+      else this.restoreChatAnchor(this.firstChatKey, this.initialChatYOffset);
+    })
+    .onDisAppear(() => { AppStore.instance.getEngine()?.her.setConversationVisible(false); })
+    .bindSheet(this.fullMessage.length > 0, this.renderFullMessage(), {
+      height: SheetSize.LARGE,
+      showClose: false,
+      systemMaterial: hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THICK, false),
+      onDisappear: () => {
+        this.fullMessage = '';
+        this.fullMessageRow = null;
+      },
+    })
+    .onClick(() => { this.activeActionRowKey = ''; })
+    .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+      this.chatViewportHeight = Number(size.height);
+      if (this.followEnd) this.scheduleScrollToEnd();
+    })
+    .onScrollIndex((first: number) => {
+      this.firstChatIndex = Math.max(1, first);
+      this.firstChatKey = this.herState.rows[this.firstChatIndex - 1]?.key ?? '';
+    })
+    .onWillScroll((dy: number, _state: ScrollState, source: ScrollSource) => {
+      if (source === ScrollSource.SCROLLER || source === ScrollSource.SCROLLER_ANIMATION ||
+        source === ScrollSource.EDGE_EFFECT) return;
+      if (dy < 0) {
+        this.scrollAwayVp = Math.min(6000, this.scrollAwayVp - dy);
+        this.followEnd = false;
+        if (this.firstChatIndex <= 2 && this.herState.hasMoreHistory && !this.herState.loadingHistory) {
+          AppStore.instance.getEngine()?.her.loadEarlierHistory().catch(() => {});
+        }
+      } else if (dy > 0) {
+        this.scrollAwayVp = Math.max(0, this.scrollAwayVp - dy);
+      }
+      this.farFromEnd = this.scrollAwayVp > 240;
+    })
+    .onReachEnd(() => {
+      this.followEnd = true;
+      this.resetScrollAway();
+    })
+  }
+
+  @Builder
+  renderConversationHeader() {
       Column() {
+        // Explicit clearance for immersive status bar + floating HerAvatar/HerCapsule header so
+        // the very first message is never occluded when scrolled to the top.
+        Row()
+          .width('100%')
+          .height(this.topInsetVp + 128 + (this.capsuleJumpBanner.length > 0 ? 34 : 0))
+
         // Load earlier history trigger
         if (this.herState.hasMoreHistory) {
           Row() {
@@ -3510,20 +5422,23 @@ export struct HerPane {
                 .height(20)
                 .color(this.palette.inkSecondary)
             } else {
-              Text(L('Earlier'))
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.brandAccent)
-                .padding({ left: 14, right: 14, top: 6, bottom: 6 })
-                .backgroundColor(this.palette.surface)
-                .borderRadius(14)
-                .border({ width: 0.5, color: this.palette.border })
-                .onClick(() => {
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    eng.her.loadEarlierHistory();
-                  }
-                })
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Earlier'))
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .height(30)
+              .padding({ left: 14, right: 14 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
+              .backgroundColor(this.palette.surface)
+              .border({ width: 0.5, color: this.palette.border })
+              .onClick(() => {
+                const eng = AppStore.instance.getEngine();
+                if (eng !== null) {
+                  eng.her.loadEarlierHistory().catch(() => {});
+                }
+              })
             }
           }
           .width('100%')
@@ -3564,15 +5479,58 @@ export struct HerPane {
           .alignItems(HorizontalAlign.Center)
         }
 
-        // All 11 Conversation Row Kinds with sender-aware spacing & centered timestamps
-        ForEach(
-          this.herState.rows,
-          (row: HerConversationRowDto) => {
-            this.renderConversationRow(row)
-          },
-          (row: HerConversationRowDto) =>
-            `${row.key}-${row.kind}-${row.timeText}-${row.text.length}-${row.queued ? 'q' : ''}-${row.deliveryError}-${row.questionOpen}-${row.secureCard?.phase ?? ''}-${row.secureCard?.note ?? ''}-${row.delegatedSession?.status ?? ''}-${this.highlightedRowKey === row.key ? 'hl' : ''}-${this.activeActionRowKey === row.key ? 'act' : ''}`
+      }
+      .width('100%')
+  }
+
+  @Builder
+  renderConnectionBubble() {
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      Row({ space: 8 }) {
+        MovingMarkView({
+          sizeVp: 15,
+          motion: 'wait',
+          isDark: this.palette.isDark,
+        })
+        Text(
+          this.herState.reconnecting
+            ? L('Can’t reach Hermesh · Retrying')
+            : L('Connecting to %@…', this.herState.machineName)
         )
+          .fontSize(14)
+          .fontColor(this.palette.inkSecondary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        HermeshSymbol({
+          name: 'chevron.right',
+          sizeVp: 12,
+          color: this.palette.inkTertiary,
+        })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .height(40)
+    .padding({ left: 15, right: 13 })
+    .buttonStyle(ButtonStyleMode.NORMAL)
+    .backgroundColor(this.palette.surface)
+    .border({ width: 0.5, color: this.palette.border })
+    .margin({ bottom: 10 })
+    .onClick(() => {
+      AppStore.instance.pushRoute(createRouteEntry('NetworkDiagnostics', '', this.herState.machineId));
+    })
+    .accessibilityText(L('Connection Diagnostics'))
+  }
+
+  @Builder
+  renderConversationFooter() {
+      Column() {
+        // Inline connection bubble: once there is history, a dropped/reconnecting conversation link still
+        // shows here (reconnect status + diagnostics entry) instead of hiding behind the full status gate.
+        if (this.herState.rows.length > 0 && !this.herState.convUp && this.herState.statusPhase !== 'offline') {
+          this.renderConnectionBubble()
+        }
 
         // Conversational No-Model Onboarding
         if (this.herState.onboardingNeeded && this.herState.statusPhase === 'noModel') {
@@ -3587,57 +5545,56 @@ export struct HerPane {
           .margin({ top: this.herState.rows.length > 0 ? 18 : 0 })
         }
 
-        // Typing / Busy Indicator Bubble (`HerTyping` parity: pure wave dots when Her types alone, agent label + chevron when sub-agents run)
+        // Typing / Busy Indicator Bubble (`HerTyping` parity: shimmering dots when Her types alone, agent label + chevron when sub-agents run)
         if (this.herState.busyText.length > 0 || this.herState.busyAgentIds.length > 0) {
           Row() {
             if (this.herState.busyAgentIds.length > 0) {
-              Row({ space: 8 }) {
-                RunningWaveDotsView({
-                  widthVp: 20,
-                  heightVp: 14,
-                  dotSizeVp: 4.2,
-                  color: this.palette.ink,
-                })
-                Text(
-                  this.herState.busyText.length > 0
-                    ? this.herState.busyText
-                    : this.herState.busyAgentIds[0]
-                )
-                  .fontSize(13.5)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                HermeshSymbol({
-                  name: 'chevron.right',
-                  sizeVp: 12,
-                  color: this.palette.inkTertiary,
-                })
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Row({ space: 8 }) {
+                  this.typingWords()
+                  if (this.herState.busyAgentIds.length > 1) {
+                    Text(String(this.herState.busyAgentIds.length)).fontSize(12).fontColor(this.palette.inkSecondary)
+                    SymbolGlyph($r('sys.symbol.chevron_up')).fontSize(12).fontColor([this.palette.inkSecondary])
+                  } else {
+                    SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(12).fontColor([this.palette.inkSecondary])
+                  }
+                }
               }
-              .height(40)
-              .padding({ left: 15, right: 13 })
+              .onAppear(() => {
+                this.rotationTimer = setInterval(() => {
+                  if (!this.listingAgents && this.herState.busyAgentIds.length > 1) this.agentIndex++;
+                }, 2500);
+              })
+              .onDisAppear(() => {
+                clearInterval(this.rotationTimer);
+                this.listingAgents = false;
+                this.agentIndex = 0;
+              })
+              .bindPopup(this.listingAgents, {
+                builder: this.agentList,
+                placement: Placement.Top,
+                onStateChange: (state) => { this.listingAgents = state.isVisible; }
+              })
+              .height(44)
+              .padding({ left: 15, right: 15 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surface)
-              .borderRadius(20)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
-                triggerLightHaptic();
-                if (this.herState.busyAgentIds.length === 1) {
+                if (this.herState.busyAgentIds.length === 1 && this.herState.busyAgentIds[0]?.length > 0) {
                   AppStore.instance.pushRoute(createRouteEntry('ProgressAgent', this.herState.busyAgentIds[0]));
                 } else {
-                  AppStore.instance.pushRoute(createRouteEntry('Progress'));
+                  this.listingAgents = true;
                 }
               })
             } else {
               Row() {
-                RunningWaveDotsView({
-                  widthVp: 22,
-                  heightVp: 14,
-                  dotSizeVp: 4.5,
-                  color: this.palette.ink,
-                })
+                this.typingWords()
               }
-              .height(40)
-              .padding({ left: 16, right: 16 })
+              .height(44)
+              .padding({ left: 15, right: 15 })
               .backgroundColor(this.palette.surface)
-              .borderRadius(20)
+              .borderRadius(22)
               .border({ width: 0.5, color: this.palette.border })
             }
             Blank()
@@ -3647,37 +5604,33 @@ export struct HerPane {
         }
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 102, bottom: 18 })
-      .onClick(() => {
-        if (this.activeActionRowKey.length > 0) {
-          this.activeActionRowKey = '';
-        }
-      })
-    }
-    .align(Alignment.Top)
-    .layoutWeight(1)
-    .width('100%')
+      .padding({ bottom: this.keyboardHeightVp > 0 ? 32 : 28 })
   }
 
   @Builder
   renderRoutineSourceHeader(src: HerRoutineSourceDto) {
-    Row({ space: 5 }) {
-      HermeshSymbol({
-        name: 'clock',
-        sizeVp: 12,
-        color: this.palette.inkSecondary,
-      })
-      Text(src.name)
-        .fontSize(12)
-        .fontColor(this.palette.inkSecondary)
-        .maxLines(1)
-      HermeshSymbol({
-        name: 'chevron.right',
-        sizeVp: 11,
-        color: this.palette.inkTertiary,
-      })
+    Button({ type: ButtonType.Normal, stateEffect: true }) {
+      Row({ space: 5 }) {
+        HermeshSymbol({
+          name: 'clock',
+          sizeVp: 12,
+          color: this.palette.inkSecondary,
+        })
+        Text(src.name)
+          .fontSize(12)
+          .fontColor(this.palette.inkSecondary)
+          .maxLines(1)
+        HermeshSymbol({
+          name: 'chevron.right',
+          sizeVp: 11,
+          color: this.palette.inkTertiary,
+        })
+      }
     }
-    .padding({ top: 2, bottom: 2 })
+    .buttonStyle(ButtonStyleMode.TEXTUAL)
+    .backgroundColor(Color.Transparent)
+    .padding({ left: 2, right: 2, top: 2, bottom: 2 })
+    .borderRadius(8)
     .onClick(() => {
       const r: AppRouteEntry = createRouteEntry('RoutineRun', src.routineId, this.herState.machineId);
       r.extra = src.runId;
@@ -3686,63 +5639,74 @@ export struct HerPane {
   }
 
   @Builder
-  renderBubbleActionBar(rowKey: string, fullText: string, own: boolean) {
-    if (this.activeActionRowKey === rowKey && fullText.trim().length > 0) {
+  renderBubbleActionBar(entry: HerListEntry, own: boolean) {
+    if (this.activeActionRowKey === entry.item.key && (entry.item.channel?.text ?? entry.item.text).trim().length > 0) {
       Row({ space: 2 }) {
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'arrowshape.turn.up.left',
-            sizeVp: 13,
-            color: this.palette.inkSecondary,
-          })
-          Text(L('Reply'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'arrowshape.turn.up.left',
+              sizeVp: 13,
+              color: this.palette.inkSecondary,
+            })
+            Text(L('Reply'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
         .onClick(() => {
-          this.stageQuoteFromRow(rowKey, own, fullText, '', false);
+          this.stageQuoteFromRow(entry.item.key, own, (entry.item.channel?.text ?? entry.item.text), '', false);
         })
 
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'highlighter',
-            sizeVp: 13,
-            color: '#E8A000',
-          })
-          Text(L('Mark'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'highlighter',
+              sizeVp: 13,
+              color: this.palette.mark,
+            })
+            Text(L('Mark'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
         .onClick(() => {
-          this.stageQuoteFromRow(rowKey, own, fullText, '', true);
+          this.stageQuoteFromRow(entry.item.key, own, (entry.item.channel?.text ?? entry.item.text), '', true);
         })
 
-        Row({ space: 5 }) {
-          HermeshSymbol({
-            name: 'doc.on.doc',
-            sizeVp: 13,
-            color: this.palette.inkSecondary,
-          })
-          Text(L('Copy'))
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 5 }) {
+            HermeshSymbol({
+              name: 'doc.on.doc',
+              sizeVp: 13,
+              color: this.palette.inkSecondary,
+            })
+            Text(L('Copy'))
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+          }
         }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
         .height(28)
         .padding({ left: 9, right: 9 })
         .borderRadius(14)
         .onClick(() => {
           this.activeActionRowKey = '';
-          copyTextToClipboard(fullText);
-          triggerLightHaptic();
+          copyTextToClipboard(entry.item.channel?.text ?? entry.item.text);
           AppStore.instance.showToast(L('Copied'));
         })
       }
@@ -3750,21 +5714,25 @@ export struct HerPane {
       .backgroundColor(this.palette.surface)
       .borderRadius(16)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 10,
-        color: this.palette.isDark ? '#38000000' : '#14000000',
-        offsetX: 0,
-        offsetY: 3,
-      })
+      .shadow(
+        this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : {
+              radius: 10,
+              color: this.palette.shadowCard,
+              offsetX: 0,
+              offsetY: 3,
+            }
+      )
     }
   }
 
   @Builder
-  renderConversationRow(row: HerConversationRowDto) {
+  renderConversationRow(entry: HerListEntry) {
     Column({ space: 4 }) {
-      if (row.timeText.length > 0) {
+      if (entry.item.timeText.length > 0) {
         Row() {
-          Text(row.timeText)
+          Text(entry.item.timeText)
             .fontSize(11.5)
             .fontColor(this.palette.inkTertiary)
             .textAlign(TextAlign.Center)
@@ -3774,73 +5742,149 @@ export struct HerPane {
         .justifyContent(FlexAlign.Center)
       }
 
-      if (row.routineSource !== null) {
-        this.renderRoutineSourceHeader(row.routineSource)
+      if (entry.item.routineSource !== null) {
+        ForEach([entry.item.routineSource], (card: HerRoutineSourceDto) => {
+          this.renderRoutineSourceHeader(card)
+        })
       }
 
-      if (row.kind === 'user' || row.kind === 'waiting' || row.kind === 'sending') {
-        this.renderOwnerBubbleRow(row)
-      } else if (row.kind === 'bot') {
-        this.renderBotMarkdownRow(row)
-      } else if (row.kind === 'attachment') {
-        this.renderAttachmentRow(row)
-      } else if (row.kind === 'question') {
-        this.renderQuestionRow(row)
-      } else if (row.kind === 'card' && row.secureCard !== null) {
+      if (entry.item.kind === 'user' || entry.item.kind === 'waiting' || entry.item.kind === 'sending') {
+        this.renderOwnerBubbleRow(entry)
+      } else if (entry.item.kind === 'bot') {
+        this.renderBotMarkdownRow(entry)
+      } else if (entry.item.kind === 'attachment') {
+        this.renderAttachmentRow(entry)
+      } else if (entry.item.kind === 'question') {
+        this.renderQuestionRow(entry)
+      } else if (entry.item.kind === 'card') {
         Column({ space: 6 }) {
-          if (row.text.length > 0) {
-            this.renderBotMarkdownRow(row)
+          if (entry.item.text.length > 0) {
+            this.renderBotMarkdownRow(entry)
           }
-          HerSecureCardView({
-            card: row.secureCard,
-            machineName: this.herState.machineName,
-            convOnline: this.isHerConvOnline(),
-            backgroundEpoch: this.backgroundEpoch,
-            palette: this.palette,
-          })
+          if (entry.item.secureCard !== null) {
+            HerSecureCardView({
+              card: entry.item.secureCard,
+              machineName: this.herState.machineName,
+              convOnline: this.isHerConvOnline(),
+              backgroundEpoch: this.backgroundEpoch,
+              palette: this.palette,
+            })
+          } else {
+            Row({ space: 8 }) {
+              HermeshSymbol({
+                name: 'lock.fill',
+                sizeVp: 14,
+                color: this.palette.inkSecondary,
+              })
+              Text(L('Update Hermesh to answer this request'))
+                .fontSize(13)
+                .fontColor(this.palette.inkSecondary)
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .backgroundColor(this.palette.surface)
+            .borderRadius(14)
+            .border({ width: 0.5, color: this.palette.border })
+          }
         }
         .width('100%')
         .padding({ right: 20 })
-      } else if (row.kind === 'session' && row.delegatedSession !== null) {
-        this.renderDelegatedSessionRow(row.delegatedSession, row.key)
-      } else if (row.kind === 'work' && row.workSummaryCard !== null) {
-        this.renderTeamWorkRow(row.workSummaryCard)
-      } else if (row.kind === 'routine' && row.routineEvent !== null) {
-        this.renderRoutineEventRow(row.routineEvent)
-      } else if (row.kind === 'failure') {
-        this.renderFailureRow(row)
+      } else if (entry.item.kind === 'session' && entry.item.delegatedSession !== null) {
+        ForEach([entry.item.delegatedSession], (card: HerDelegatedSessionCardDto) => {
+          this.renderDelegatedSessionRow(card, entry.item.key)
+        })
+      } else if (entry.item.kind === 'work' && entry.item.workSummaryCard !== null) {
+        ForEach([entry.item.workSummaryCard], (card: HerTeamWorkCardDto) => {
+          this.renderTeamWorkRow(card)
+        })
+      } else if (entry.item.kind === 'routine' && entry.item.routineEvent !== null) {
+        ForEach([entry.item.routineEvent], (card: HerRoutineEventDto) => {
+          this.renderRoutineEventRow(card)
+        })
+      } else if (entry.item.kind === 'failure') {
+        this.renderFailureRow(entry)
       }
     }
     .width('100%')
-    .margin({ top: this.rowTopMarginForKey(row.key) })
-    .padding(this.highlightedRowKey === row.key && row.kind !== 'session' ? 4 : 0)
+    .margin({ top: this.rowTopMargin(entry.index) })
+    .padding(this.highlightedRowKey === entry.item.key && entry.item.kind !== 'session' ? 4 : 0)
     .backgroundColor(
-      this.highlightedRowKey === row.key && row.kind !== 'session'
+      this.highlightedRowKey === entry.item.key && entry.item.kind !== 'session'
         ? '#33FBBF24'
         : 'transparent'
     )
     .borderRadius(16)
-    .onAreaChange((_oldArea: Area, newArea: Area) => {
-      const yVal = Number(newArea.position.y);
-      if (Number.isFinite(yVal)) {
-        this.rowYOffsets[row.key] = yVal;
-      }
-    })
     .alignItems(
-      row.kind === 'user' || row.kind === 'waiting' || row.kind === 'sending'
+      entry.item.kind === 'user' || entry.item.kind === 'waiting' || entry.item.kind === 'sending'
         ? HorizontalAlign.End
         : HorizontalAlign.Start
     )
   }
 
+  // Bound preview work even for large pastes and never split a surrogate pair.
+  private messagePreview(text: string): string {
+    if (text.length <= 3000) return '';
+    let end = 0;
+    for (let count = 0; count < 3000 && end < text.length; count++) {
+      end += (text.codePointAt(end) ?? 0) > 0xffff ? 2 : 1;
+    }
+    return end < text.length ? text.slice(0, end) + '…' : '';
+  }
+
   @Builder
-  renderOwnerBubbleRow(row: HerConversationRowDto) {
+  renderOwnerText(entry: HerListEntry, text: string, preview: string) {
+    CollapsibleBubbleText({
+      expanded: preview.length === 0 &&
+        this.expandedMessages.includes(entry.item.key),
+      showAll: preview.length > 0,
+      fadeColor: this.palette.bubble,
+      foreground: this.palette.bubbleText,
+      accent: '#E6FFFFFF',
+      menu: this.ownerSelectionMenu(entry.item, preview.length > 0 ? preview : text, true),
+      onToggle: () => {
+        if (preview.length > 0) {
+          this.fullMessageRow = entry.item;
+          this.fullMessage = text;
+          return;
+        }
+        this.followEnd = false;
+        this.expandedMessages = this.expandedMessages.includes(entry.item.key) ?
+          this.expandedMessages.filter((key: string) => key !== entry.item.key) : this.expandedMessages.concat([entry.item.key]);
+      },
+    }) {
+      if (preview.length > 0) {
+        Span(preview)
+      } else if (this.splitOwnerHighlights(text, entry.item.key).length > 0) {
+        ForEach(this.splitOwnerHighlights(text, entry.item.key), (seg: HerSkillSegmentDto) => {
+          Span(seg.text)
+            .fontColor(seg.skill === 'mark' ? '#FEF08A' : this.palette.bubbleText)
+            .decoration({
+              type: seg.skill === 'mark' ? TextDecorationType.Underline : TextDecorationType.None,
+              color: '#FACC15',
+            })
+        })
+      } else if (entry.item.channel === null && entry.item.segments.length > 0) {
+        ForEach(entry.item.segments, (seg: HerSkillSegmentDto) => {
+          Span(seg.text)
+            .fontColor(seg.skill.length > 0 ? '#FEF08A' : this.palette.bubbleText)
+            .fontFamily(seg.skill.length > 0 ? 'monospace' : 'sans-serif')
+            .fontWeight(seg.skill.length > 0 ? FontWeight.Bold : FontWeight.Regular)
+        })
+      } else {
+        Span(text)
+      }
+    }
+  }
+
+  @Builder
+  renderOwnerBubbleRow(entry: HerListEntry) {
     Column({ space: 6 }) {
       // Inline raster images sent by owner
-      if (row.images.length > 0) {
+      if (entry.item.images.length > 0) {
         Row({ space: 6 }) {
           ForEach(
-            row.images,
+            entry.item.images,
             (img: HerInlineImageDto, idx: number) => {
               Image(`data:${img.mimeType.length > 0 ? img.mimeType : 'image/jpeg'};base64,${img.base64Data}`)
                 .width(76)
@@ -3848,32 +5892,35 @@ export struct HerPane {
                 .borderRadius(12)
                 .objectFit(ImageFit.Cover)
                 .onClick(() => {
-                  this.openInlineImagePreview(img, L('You'));
+                  this.openHerImages(entry.item.images, idx);
                 })
             },
-            (_img: HerInlineImageDto, idx: number) => `${row.key}-img-${idx}`
+            (_img: HerInlineImageDto, idx: number) => `${entry.item.key}-img-${idx}`
           )
         }
       }
 
       // Attached file chips sent by owner
-      if (row.files.length > 0) {
+      if (entry.item.files.length > 0) {
         Row({ space: 6 }) {
           ForEach(
-            row.files,
+            entry.item.files,
             (f: HerAttachmentFileDto, idx: number) => {
-              Row({ space: 5 }) {
-                HermeshSymbol({
-                  name: 'doc',
-                  sizeVp: 13,
-                  color: this.palette.inkSecondary,
-                })
-                Text(f.name)
-                  .fontSize(12.5)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 5 }) {
+                  HermeshSymbol({
+                    name: 'doc',
+                    sizeVp: 13,
+                    color: this.palette.inkSecondary,
+                  })
+                  Text(f.name)
+                    .fontSize(12.5)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                }
               }
               .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .borderRadius(14)
               .constraintSize({ maxWidth: 220 })
@@ -3881,36 +5928,56 @@ export struct HerPane {
                 this.downloadAndPreviewFile(f);
               })
             },
-            (f: HerAttachmentFileDto, idx: number) => `${row.key}-uf-${idx}-${f.name}`
+            (f: HerAttachmentFileDto, idx: number) => `${entry.item.key}-uf-${idx}-${f.name}`
           )
         }
       }
 
+      // A message a channel (Feishu/Telegram/WeChat) brought: who asked and where above the bubble.
+      if (entry.item.channel !== null) {
+        Row({ space: 6 }) {
+          Text(entry.item.channel.from)
+            .fontSize(12)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.palette.ink)
+          Text(entry.item.channel.place)
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+        }
+        .constraintSize({ maxWidth: '84%' })
+        .justifyContent(FlexAlign.End)
+      }
+
       // Signature brand-blue user bubble (`this.palette.bubble`) with `#29FFFFFF` translucent quoted blocks
-      if (row.text.length > 0 || row.replies.length > 0) {
+      if (entry.item.text.length > 0 || entry.item.replies.length > 0 || entry.item.channel !== null) {
         Column({ space: 6 }) {
           ForEach(
-            row.replies,
+            entry.item.replies,
             (q: HerReplyQuoteDto, qIdx: number) => {
               if (!q.mark && !q.partial) {
-                Row({ space: 6 }) {
-                  HermeshSymbol({
-                    name: 'arrowshape.turn.up.left',
-                    sizeVp: 11.5,
-                    color: '#E0E7FF',
-                  })
-                  Text(q.own ? L('You') : this.herState.botName)
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.palette.bubbleText)
-                  Text(q.text)
-                    .fontSize(12)
-                    .fontColor('#D9FFFFFF')
-                    .maxLines(1)
-                    .layoutWeight(1)
+                Button({ type: ButtonType.Normal, stateEffect: true }) {
+                  Row({ space: 6 }) {
+                    HermeshSymbol({
+                      name: 'arrowshape.turn.up.left',
+                      sizeVp: 11.5,
+                      color: '#E0E7FF',
+                    })
+                    Text(q.own ? L('You') : this.herState.botName)
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(this.palette.bubbleText)
+                    Text(q.text)
+                      .fontSize(12)
+                      .fontColor('#D9FFFFFF')
+                      .maxLines(1)
+                      .layoutWeight(1)
+                  }
+                  .width('100%')
                 }
                 .width('100%')
                 .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+                .buttonStyle(ButtonStyleMode.NORMAL)
                 .backgroundColor('#29FFFFFF')
                 .borderRadius(10)
                 .onClick(() => {
@@ -3954,58 +6021,84 @@ export struct HerPane {
                 })
               }
             },
-            (_q: HerReplyQuoteDto, qIdx: number) => `${row.key}-rq-${qIdx}`
+            (_q: HerReplyQuoteDto, qIdx: number) => `${entry.item.key}-rq-${qIdx}`
           )
 
-          if (row.segments.length > 0) {
-            Text() {
-              ForEach(
-                row.segments,
-                (seg: HerSkillSegmentDto, sIdx: number) => {
-                  Span(seg.text)
-                    .fontColor(seg.skill.length > 0 ? '#FEF08A' : this.palette.bubbleText)
-                    .fontFamily(seg.skill.length > 0 ? 'monospace' : 'sans-serif')
-                    .fontWeight(seg.skill.length > 0 ? FontWeight.Bold : FontWeight.Regular)
-                },
-                (_seg: HerSkillSegmentDto, sIdx: number) => `${row.key}-seg-${sIdx}`
-              )
-            }
-            .fontSize(15)
-            .lineHeight(21)
-          } else if (row.text.length > 0) {
-            Text(row.text)
-              .fontSize(15)
-              .lineHeight(21)
-              .fontColor(this.palette.bubbleText)
+          if ((entry.item.channel?.text ?? entry.item.text).length > 0) {
+            this.renderOwnerText(entry, entry.item.channel?.text ?? entry.item.text,
+              this.messagePreview(entry.item.channel?.text ?? entry.item.text))
           }
         }
         .padding({ left: 14, right: 14, top: 9, bottom: 9 })
         .backgroundColor(this.palette.bubble)
         .borderRadius(18)
-        .opacity(row.kind === 'waiting' || row.kind === 'sending' || row.queued ? 0.64 : 1.0)
+        .clip(true)
+        .opacity(entry.item.kind === 'waiting' || entry.item.kind === 'sending' || entry.item.queued ? 0.64 : 1.0)
         .constraintSize({ maxWidth: '84%' })
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          if (row.text.trim().length > 0) {
-            this.toggleBubbleActionBar(row.key);
+          if ((entry.item.channel !== null ? entry.item.channel.text : entry.item.text).trim().length > 0) {
+            this.toggleBubbleActionBar(entry.item.key);
           }
         })
         .gesture(
-          LongPressGesture().onAction(() => {
-            if (row.text.trim().length > 0) {
-              triggerLightHaptic();
-              this.activeActionRowKey = row.key;
-            }
-          })
+          GestureGroup(
+            GestureMode.Exclusive,
+            LongPressGesture().onAction(() => {
+              if ((entry.item.channel !== null ? entry.item.channel.text : entry.item.text).trim().length > 0) {
+                this.activeActionRowKey = entry.item.key;
+              }
+            }),
+            PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+              .onActionStart(() => { if ((entry.item.channel?.text ?? entry.item.text).trim().length > 0) triggerHaptic('armed'); })
+              .onActionEnd((ev: GestureEvent) => {
+                if (ev.offsetX < -30) {
+                  const text = entry.item.channel !== null ? entry.item.channel.text : entry.item.text;
+                  if (text.trim().length > 0) {
+                    this.stageQuoteFromRow(entry.item.key, true, text, '', false);
+                  }
+                }
+              })
+          )
         )
 
-        this.renderBubbleActionBar(row.key, row.text, true)
+        this.renderBubbleActionBar(entry, true)
+
+        if (entry.item.channel !== null && entry.item.channel.background.length > 0) {
+          Column({ space: 4 }) {
+            Row({ space: 4 }) {
+              Text(L('Earlier Messages in the Group'))
+                .fontSize(12)
+                .fontColor(this.palette.inkSecondary)
+              HermeshSymbol({
+                name: this.channelBackgroundOpen.includes(entry.item.key) ? 'chevron.up' : 'chevron.down',
+                sizeVp: 11,
+                color: this.palette.inkSecondary,
+              })
+            }
+            .onClick(() => {
+              this.channelBackgroundOpen = this.channelBackgroundOpen.includes(entry.item.key)
+                ? this.channelBackgroundOpen.filter((key: string) => key !== entry.item.key)
+                : this.channelBackgroundOpen.concat([entry.item.key]);
+            })
+
+            if (this.channelBackgroundOpen.includes(entry.item.key)) {
+              Text(entry.item.channel.background)
+                .fontSize(12.5)
+                .lineHeight(18)
+                .fontColor(this.palette.inkSecondary)
+                .copyOption(CopyOptions.LocalDevice)
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
+          .constraintSize({ maxWidth: 320 })
+        }
       }
 
       // Outbox status line for `waiting` & `sending`
-      if (row.kind === 'waiting') {
+      if (entry.item.kind === 'waiting') {
         Row({ space: 8 }) {
-          if (row.deliveryError.length > 0 && row.deliveryError !== 'offline') {
+          if (entry.item.deliveryError.length > 0 && entry.item.deliveryError !== 'offline') {
             HermeshSymbol({
               name: 'exclamationmark.triangle',
               sizeVp: 12,
@@ -4013,9 +6106,9 @@ export struct HerPane {
             })
           }
           Text(
-            row.deliveryError.length === 0 || row.deliveryError === 'offline'
+            entry.item.deliveryError.length === 0 || entry.item.deliveryError === 'offline'
               ? herL('Delivered when %@ is back', this.herState.machineName)
-              : herL('Not delivered: %@', row.deliveryError)
+              : herL('Not delivered: %@', entry.item.deliveryError)
           )
             .fontSize(11.5)
             .fontColor(this.palette.inkTertiary)
@@ -4028,23 +6121,36 @@ export struct HerPane {
             .onClick(() => {
               const eng = AppStore.instance.getEngine();
               if (eng !== null) {
-                triggerLightHaptic();
-                eng.her.discardWaiting(row.key);
+                eng.her.discardWaiting(entry.item.key);
               }
             })
         }
-      } else if (row.kind === 'sending') {
+      } else if (entry.item.kind === 'sending') {
         Row({ space: 8 }) {
-          if (row.deliveryError.length > 0) {
+          if (entry.item.deliveryError.length > 0) {
             HermeshSymbol({
               name: 'exclamationmark.triangle',
               sizeVp: 12,
               color: this.palette.danger,
             })
-            Text(herL('Not delivered: %@', row.deliveryError))
+            Text(herL('Not delivered: %@', entry.item.deliveryError))
               .fontSize(11.5)
               .fontColor(this.palette.danger)
               .maxLines(2)
+            Text(L('Try Again'))
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.inkSecondary)
+              .onClick(() => {
+                this.retryFailedHerRow(entry.item.key);
+              })
+            Text(L('Edit'))
+              .fontSize(11.5)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.inkSecondary)
+              .onClick(() => {
+                this.editFailedHerRow(entry.item.key);
+              })
             Text(L('Discard'))
               .fontSize(11.5)
               .fontWeight(FontWeight.Bold)
@@ -4052,8 +6158,7 @@ export struct HerPane {
               .onClick(() => {
                 const eng = AppStore.instance.getEngine();
                 if (eng !== null) {
-                  triggerLightHaptic();
-                  eng.her.discardWaiting(row.key);
+                  eng.her.discardWaiting(entry.item.key);
                 }
               })
           } else {
@@ -4069,19 +6174,19 @@ export struct HerPane {
   }
 
   @Builder
-  renderBotMarkdownRow(row: HerConversationRowDto) {
+  renderBotMarkdownRow(entry: HerListEntry) {
     Column({ space: 5 }) {
       Column() {
         Column() {
           MarkdownView({
-            markdown: row.text,
+            markdown: entry.item.text,
             streaming: false,
             palette: this.palette,
             onOpenFileRef: (path: string, _line: number | null, _endLine?: number | null) => {
               this.openInlineFileRef(path);
             },
             onQuoteReply: (selectedText: string, annotate: boolean) => {
-              this.stageQuoteFromRow(row.key, false, row.text, selectedText, annotate);
+              this.stageQuoteFromRow(entry.item.key, false, entry.item.text, selectedText, annotate);
             },
           })
         }
@@ -4093,8 +6198,8 @@ export struct HerPane {
         .border({ width: 0.5, color: this.palette.border })
         .alignItems(HorizontalAlign.Start)
         .onClick(() => {
-          if (row.text.trim().length > 0) {
-            this.toggleBubbleActionBar(row.key);
+          if (entry.item.text.trim().length > 0) {
+            this.toggleBubbleActionBar(entry.item.key);
           }
         })
       }
@@ -4102,29 +6207,38 @@ export struct HerPane {
       .padding({ right: 28 })
       .alignItems(HorizontalAlign.Start)
       .gesture(
-        LongPressGesture().onAction(() => {
-          if (row.text.trim().length > 0) {
-            triggerLightHaptic();
-            this.activeActionRowKey = row.key;
-          }
-        })
+        GestureGroup(
+          GestureMode.Exclusive,
+          LongPressGesture().onAction(() => {
+            if (entry.item.text.trim().length > 0) {
+              this.activeActionRowKey = entry.item.key;
+            }
+          }),
+          PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+            .onActionStart(() => { if (entry.item.text.trim().length > 0) triggerHaptic('armed'); })
+            .onActionEnd((ev: GestureEvent) => {
+              if (ev.offsetX < -30 && entry.item.text.trim().length > 0) {
+                this.stageQuoteFromRow(entry.item.key, false, entry.item.text, '', false);
+              }
+            })
+        )
       )
 
-      this.renderBubbleActionBar(row.key, row.text, false)
+      this.renderBubbleActionBar(entry, false)
     }
     .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  renderAttachmentRow(row: HerConversationRowDto) {
+  renderAttachmentRow(entry: HerListEntry) {
     Column({ space: 8 }) {
-      if (row.text.length > 0) {
-        this.renderBotMarkdownRow(row)
+      if (entry.item.text.length > 0) {
+        this.renderBotMarkdownRow(entry)
       }
 
-      if (row.images.length > 0) {
+      if (entry.item.images.length > 0) {
         ForEach(
-          row.images,
+          entry.item.images,
           (img: HerInlineImageDto, idx: number) => {
             Image(`data:${img.mimeType.length > 0 ? img.mimeType : 'image/png'};base64,${img.base64Data}`)
               .width(248)
@@ -4133,17 +6247,17 @@ export struct HerPane {
               .objectFit(ImageFit.Contain)
               .border({ width: 0.5, color: this.palette.border })
               .onClick(() => {
-                this.openInlineImagePreview(img, this.herState.botName);
+                this.openHerImages(entry.item.images, idx);
               })
           },
-          (_img: HerInlineImageDto, idx: number) => `${row.key}-aimg-${idx}`
+          (_img: HerInlineImageDto, idx: number) => `${entry.item.key}-aimg-${idx}`
         )
       }
 
-      if (row.files.length > 0) {
+      if (entry.item.files.length > 0) {
         Column() {
           ForEach(
-            row.files,
+            entry.item.files,
             (file: HerAttachmentFileDto, idx: number) => {
               Column() {
                 if (idx > 0) {
@@ -4174,7 +6288,11 @@ export struct HerPane {
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.ink)
                       .maxLines(1)
-                    Text(formatByteCount(file.sizeBytes))
+                    Text(
+                      this.fileReadingPercent(file) > 0
+                        ? herL('%@ · Read %lld%%', formatByteCount(file.sizeBytes), this.fileReadingPercent(file))
+                        : formatByteCount(file.sizeBytes)
+                    )
                       .fontSize(12)
                       .fontColor(this.palette.inkSecondary)
                   }
@@ -4188,24 +6306,36 @@ export struct HerPane {
                 })
 
                 if (file.isLiveOfficeDoc) {
-                  Row({ space: 5 }) {
-                    Text(herL('View current document'))
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.brandAccent)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row({ space: 5 }) {
+                      Text(herL('View current document'))
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.brandAccent)
+                    }
+                    .width('100%')
                   }
+                  .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 56, right: 12, top: 0, bottom: 10 })
                   .onClick(() => {
                     this.openLiveOfficeSheet(file);
                   })
                 } else if (file.isLiveWorkbook) {
-                  Row({ space: 5 }) {
-                    Text(herL('Open current workbook'))
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.brandAccent)
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
+                    Row({ space: 5 }) {
+                      Text(herL('Open current workbook'))
+                        .fontSize(13)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.brandAccent)
+                    }
+                    .width('100%')
                   }
+                  .borderRadius(0)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
                   .width('100%')
                   .padding({ left: 56, right: 12, top: 0, bottom: 10 })
                   .onClick(() => {
@@ -4215,7 +6345,7 @@ export struct HerPane {
               }
               .width('100%')
             },
-            (file: HerAttachmentFileDto, idx: number) => `${row.key}-af-${idx}-${file.path}`
+            (file: HerAttachmentFileDto, idx: number) => `${entry.item.key}-af-${idx}-${file.path}`
           )
         }
         .width('90%')
@@ -4229,38 +6359,47 @@ export struct HerPane {
   }
 
   @Builder
-  renderQuestionRow(row: HerConversationRowDto) {
+  renderQuestionRow(entry: HerListEntry) {
     Column({ space: 5 }) {
       Column() {
         Column() {
           MarkdownView({
-            markdown: row.text,
+            markdown: entry.item.text,
             streaming: false,
             palette: this.palette,
             onQuoteReply: (selectedText: string, annotate: boolean) => {
-              this.stageQuoteFromRow(row.key, false, row.text, selectedText, annotate);
+              this.stageQuoteFromRow(entry.item.key, false, entry.item.text, selectedText, annotate);
             },
           })
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 })
         .onClick(() => {
-          if (row.text.trim().length > 0) {
-            this.toggleBubbleActionBar(row.key);
+          if (entry.item.text.trim().length > 0) {
+            this.toggleBubbleActionBar(entry.item.key);
           }
         })
         .gesture(
-          LongPressGesture().onAction(() => {
-            if (row.text.trim().length > 0) {
-              triggerLightHaptic();
-              this.activeActionRowKey = row.key;
-            }
-          })
+          GestureGroup(
+            GestureMode.Exclusive,
+            LongPressGesture().onAction(() => {
+              if (entry.item.text.trim().length > 0) {
+                this.activeActionRowKey = entry.item.key;
+              }
+            }),
+            PanGesture({ fingers: 1, direction: PanDirection.Left, distance: 40 })
+              .onActionStart(() => { if (entry.item.text.trim().length > 0) triggerHaptic('armed'); })
+              .onActionEnd((ev: GestureEvent) => {
+                if (ev.offsetX < -30 && entry.item.text.trim().length > 0) {
+                  this.stageQuoteFromRow(entry.item.key, false, entry.item.text, '', false);
+                }
+              })
+          )
         )
 
-        if (row.questionOpen && row.questionOptions.length > 0) {
+        if (entry.item.questionOpen && entry.item.questionOptions.length > 0) {
           ForEach(
-            row.questionOptions,
+            entry.item.questionOptions,
             (opt: string, oIdx: number) => {
               Column() {
                 Divider()
@@ -4280,17 +6419,15 @@ export struct HerPane {
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                .enabled(this.quickAnsweringKey.length === 0 && this.herState.convUp)
+                .opacity(this.quickAnsweringKey.length === 0 && this.herState.convUp ? 1.0 : this.palette.disabledOpacity)
                 .onClick(() => {
-                  const eng = AppStore.instance.getEngine();
-                  if (eng !== null) {
-                    triggerLightHaptic();
-                    eng.her.answerQuickQuestion(opt);
-                  }
+                  this.requestQuickQuestion(entry.item.key, opt);
                 })
               }
               .width('100%')
             },
-            (opt: string, oIdx: number) => `${row.key}-qo-${oIdx}-${opt}`
+            (opt: string, oIdx: number) => `${entry.item.key}-qo-${oIdx}-${opt}`
           )
         }
       }
@@ -4299,19 +6436,52 @@ export struct HerPane {
       .borderRadius(18)
       .border({ width: 0.5, color: this.palette.border })
 
-      this.renderBubbleActionBar(row.key, row.text, false)
+      this.renderBubbleActionBar(entry, false)
     }
     .alignItems(HorizontalAlign.Start)
   }
 
+  private async answerDelegatedQuick(ds: HerDelegatedSessionCardDto, option: string): Promise<void> {
+    const eng = AppStore.instance.getEngine();
+    if (eng === null || this.answeringDelegatedKey.length > 0) {
+      return;
+    }
+    this.answeringDelegatedKey = ds.sessionId;
+    try {
+      await eng.her.answerDelegatedQuestion(ds.sessionId, ds.questionId, ds.questionItemId, option);
+    } catch (err) {
+      AppStore.instance.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.answeringDelegatedKey = '';
+    }
+  }
+
+  private requestQuickQuestion(rowKey: string, opt: string): void {
+    if (this.quickAnsweringKey.length > 0 || !this.herState.convUp) return;
+    this.quickAnsweringKey = rowKey;
+    const payload: PendingSendPayload = {
+      text: opt,
+      options: { localPaths: [], pictures: [], quotes: [] },
+      fromComposer: false,
+      retryId: '',
+      quickQuestion: true,
+    };
+    // Route through the first-use AI sharing consent; a declined disclosure keeps the answer un-sent.
+    this.startSendWithConsent(payload);
+  }
+
   @Builder
-  renderDelegatedSessionRow(ds: HerDelegatedSessionCardDto, rowKey: string) {
+  renderDelegatedHeader(ds: HerDelegatedSessionCardDto, rowKey: string) {
     Row({ space: 10 }) {
-      AgentLogoView({
-        agentId: ds.agent.length > 0 ? ds.agent : ds.agentTitle,
-        sizeVp: 32,
-        isDark: this.palette.isDark,
-      })
+      if (this.cardQuota?.key === rowKey) {
+        Row().width(QUOTA_ITEM_WIDTH).height(CARD_QUOTA_HEIGHT)
+      } else {
+        AgentLogoView({
+          agentId: ds.agent.length > 0 ? ds.agent : ds.agentTitle,
+          sizeVp: 32,
+          isDark: this.palette.isDark,
+        })
+      }
 
       Column({ space: 2 }) {
         Text(ds.title)
@@ -4319,29 +6489,67 @@ export struct HerPane {
           .fontWeight(FontWeight.Bold)
           .fontColor(this.palette.ink)
           .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${ds.agentTitle} · ${ds.machine}`)
           .fontSize(12)
           .fontColor(this.palette.inkSecondary)
           .maxLines(1)
-        Text(
-          ds.status === 'waiting'
-            ? L('Waiting for an answer')
-            : ds.status === 'failed'
-              ? L('Failed')
-              : ds.status === 'running'
-                ? herL('In progress')
-                : L('Done')
-        )
-          .fontSize(12)
-          .fontColor(
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (ds.status === 'running') {
+          Row({ space: 6 }) {
+            if (ds.currentTool.length > 0) {
+              Text(ds.currentTool)
+                .fontSize(11.5)
+                .fontFamily('monospace')
+                .fontColor(this.palette.inkSecondary)
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            if (ds.turnStartedAtSec > 0) {
+              Text(herTimerClock(this.nowEpochSec - ds.turnStartedAtSec))
+                .maxLines(1)
+                .fontSize(11.5)
+                .fontFamily('monospace')
+                .fontColor(this.palette.inkSecondary)
+            }
+          }
+          .width('100%')
+        } else if (ds.status === 'done' && ds.filesChanged > 0) {
+          Row({ space: 6 }) {
+            Text(herL('%lld files', ds.filesChanged))
+              .fontSize(12)
+              .fontColor(this.palette.inkSecondary)
+            Text(`+${ds.insertions}`)
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.palette.success)
+            Text(`-${ds.deletions}`)
+              .fontSize(12)
+              .fontFamily('monospace')
+              .fontColor(this.palette.danger)
+          }
+        } else {
+          Text(
             ds.status === 'waiting'
-              ? this.palette.indicatorOrange
+              ? L('Waiting for an answer')
               : ds.status === 'failed'
-                ? this.palette.danger
+                ? L('Failed')
                 : ds.status === 'running'
-                  ? this.palette.brandAccent
-                  : this.palette.inkSecondary
+                  ? herL('In progress')
+                  : L('Done')
           )
+            .fontSize(12)
+            .fontColor(
+              ds.status === 'waiting'
+                ? this.palette.indicatorOrange
+                : ds.status === 'failed'
+                  ? this.palette.danger
+                  : ds.status === 'running'
+                    ? this.palette.brandAccent
+                    : this.palette.inkSecondary
+            )
+        }
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
@@ -4358,17 +6566,91 @@ export struct HerPane {
         })
       }
     }
-    .width('90%')
+    .width('100%')
     .padding(12)
+    .onClick(() => {
+      AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
+    })
+  }
+
+  @Builder
+  renderDelegatedSessionRow(ds: HerDelegatedSessionCardDto, rowKey: string) {
+    Column({ space: 0 }) {
+      // Sibling hit targets keep quota taps out of the session header's click handler.
+      Stack({ alignContent: Alignment.Start }) {
+        this.renderDelegatedHeader(ds, rowKey)
+        if (this.cardQuota?.key === rowKey) {
+          AgentQuotaIcon({
+            palette: this.palette,
+            card: true,
+            item: this.cardQuota!.item,
+          })
+          .margin({ left: 12 })
+        }
+      }
+      .width('100%')
+
+      if (ds.status === 'waiting' && (ds.questionText.length > 0 || ds.quickOptions.length > 0)) {
+        Column({ space: 8 }) {
+          if (ds.questionText.length > 0) {
+            Text(ds.questionText)
+              .fontSize(13.5)
+              .lineHeight(19)
+              .fontColor(this.palette.ink)
+              .maxLines(2)
+              .width('100%')
+          }
+          if (ds.quickOptions.length > 0) {
+            Row({ space: 8 }) {
+              ForEach(
+                ds.quickOptions,
+                (opt: string) => {
+                  Button(opt)
+                    .layoutWeight(1)
+                    .height(34)
+                    .fontSize(12.5)
+                    .fontWeight(FontWeight.Medium)
+                    .enabled(this.answeringDelegatedKey !== ds.sessionId)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
+                    .backgroundColor(this.palette.surfaceElevated)
+                    .fontColor(this.palette.ink)
+                    .borderRadius(17)
+                    .onClick(() => {
+                      this.answerDelegatedQuick(ds, opt);
+                    })
+                },
+                (opt: string) => `${rowKey}-dq-${opt}`
+              )
+            }
+            .width('100%')
+          } else {
+            Row({ space: 3 }) {
+              Text(L('Open to Answer'))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accentText)
+              HermeshSymbol({
+                name: 'chevron.right',
+                sizeVp: 12,
+                color: this.palette.accentText,
+              })
+            }
+            .onClick(() => {
+              AppStore.instance.openSessionById(ds.sessionId, ds.machineId);
+            })
+          }
+        }
+        .width('100%')
+        .padding({ left: 52, right: 12, bottom: 12 })
+        .alignItems(HorizontalAlign.Start)
+      }
+    }
+    .width('90%')
     .backgroundColor(this.palette.surface)
     .borderRadius(18)
     .border({
       width: this.highlightedRowKey === rowKey ? 2 : 0.5,
       color: this.highlightedRowKey === rowKey ? this.palette.brandAccent : this.palette.border,
-    })
-    .onClick(() => {
-      triggerLightHaptic();
-      AppStore.instance.openSessionById(ds.sessionId, '');
     })
   }
 
@@ -4420,23 +6702,45 @@ export struct HerPane {
         .height(32)
       }
 
+      if (work.topSenders.length > 0) {
+        Row({ space: 12 }) {
+          ForEach(
+            work.topSenders,
+            (g: HerWorkGroupDto, sIdx: number) => {
+              Row({ space: 5 }) {
+                HermeshSymbol({
+                  name: 'person.crop.circle.fill',
+                  sizeVp: 16,
+                  color: this.palette.inkSecondary,
+                })
+                Text(`${g.title} ${g.sessions}`)
+                  .fontSize(12)
+                  .fontColor(this.palette.inkSecondary)
+                  .maxLines(1)
+              }
+            },
+            (g: HerWorkGroupDto, sIdx: number) => `ws-${sIdx}-${g.id}-${g.sessions}`
+          )
+        }
+      }
       if (work.topAgents.length > 0) {
-        Row({ space: 10 }) {
+        Row({ space: 12 }) {
           ForEach(
             work.topAgents,
-            (ag: string, aIdx: number) => {
+            (ag: HerWorkGroupDto, aIdx: number) => {
               Row({ space: 5 }) {
                 AgentLogoView({
-                  agentId: ag,
+                  agentId: ag.id,
                   sizeVp: 16,
                   isDark: this.palette.isDark,
                 })
-                Text(ag)
+                Text(`${ag.title} ${ag.sessions}`)
                   .fontSize(12)
                   .fontColor(this.palette.inkSecondary)
+                  .maxLines(1)
               }
             },
-            (ag: string, aIdx: number) => `wa-${aIdx}-${ag}`
+            (ag: HerWorkGroupDto, aIdx: number) => `wa-${aIdx}-${ag.id}-${ag.sessions}`
           )
         }
       }
@@ -4448,7 +6752,6 @@ export struct HerPane {
     .border({ width: 0.5, color: this.palette.border })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openSheet(createSheetEntry('UsageLimits'));
     })
   }
@@ -4476,7 +6779,6 @@ export struct HerPane {
       .backgroundColor(this.palette.surfaceElevated)
       .borderRadius(16)
       .onClick(() => {
-        triggerLightHaptic();
         if (ev.action === 'delete') {
           AppStore.instance.pushRoute(createRouteEntry('Routines'));
         } else {
@@ -4489,14 +6791,14 @@ export struct HerPane {
   }
 
   @Builder
-  renderFailureRow(row: HerConversationRowDto) {
+  renderFailureRow(entry: HerListEntry) {
     Column({ space: 4 }) {
       Text(L('This task didn’t finish'))
         .fontSize(13.5)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.palette.danger)
-      if (row.failureMessage.length > 0) {
-        Text(row.failureMessage)
+      if (entry.item.failureMessage.length > 0) {
+        Text(entry.item.failureMessage)
           .fontSize(12.5)
           .fontColor(this.palette.inkSecondary)
       }
@@ -4513,35 +6815,58 @@ export struct HerPane {
   @Builder
   renderEnvironmentSwitcherBar() {
     Row({ space: 8 }) {
-      Row({ space: 6 }) {
-        EnvironmentBadgeView({
-          platform: this.machinePlatformForId(this.herState.machineId),
-          machineName: this.herState.machineName,
-          online: this.herState.statusPhase !== 'offline',
-          sizeVp: 18,
-          tiled: false,
-          showDot: true,
-          isDark: this.palette.isDark,
-        })
-        Text(this.herState.machineName)
-          .fontSize(12.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.herState.statusPhase === 'offline' ? this.palette.inkSecondary : this.palette.ink)
-          .maxLines(1)
-        HermeshSymbol({
-          name: 'chevron.down',
-          sizeVp: 11,
-          color: this.palette.inkTertiary,
-          strokeWidth: 2.0,
-        })
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+        Row({ space: 6 }) {
+          EnvironmentBadgeView({
+            platform: this.machinePlatformForId(this.herState.machineId),
+            machineName: this.herState.machineName,
+            online: this.herState.statusPhase !== 'offline',
+            sizeVp: 18,
+            tiled: false,
+            showDot: true,
+            isDark: this.palette.isDark,
+          })
+          Text(this.herState.machineName)
+            .fontSize(12.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.herState.statusPhase === 'offline' ? this.palette.inkSecondary : this.palette.ink)
+            .maxLines(1)
+          HermeshSymbol({
+            name: 'chevron.down',
+            sizeVp: 11,
+            color: this.palette.inkTertiary,
+            strokeWidth: 2.0,
+          })
+        }
       }
       .height(32)
       .padding({ left: 10, right: 10 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(16)
+      .opacity(this.followEnd || this.envPickerOpen ? 1 : 0.4)
       .onClick(() => {
-        triggerLightHaptic();
-        this.envPickerOpen = true;
+        this.envPickerOpen = !this.envPickerOpen;
+      })
+      .bindPopup(this.envPickerOpen, {
+        builder: () => {
+          this.renderEnvPickerPopup();
+        },
+        placement: Placement.TopLeft,
+        popupColor: this.palette.surface,
+        backgroundBlurStyle: BlurStyle.NONE,
+        enableArrow: false,
+        mask: true,
+        autoCancel: true,
+        radius: 18,
+        targetSpace: 8,
+        shadow: this.palette.isDark
+          ? { radius: 0, color: Color.Transparent, offsetX: 0, offsetY: 0 }
+          : { radius: 22, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 6 },
+        onStateChange: (e) => {
+          if (!e.isVisible && this.envPickerOpen) {
+            this.envPickerOpen = false;
+          }
+        },
       })
 
       this.renderUnreadElsewhereChip()
@@ -4554,36 +6879,37 @@ export struct HerPane {
   @Builder
   renderUnreadElsewhereChip() {
     if (this.unreadOtherMachine() !== null) {
-      Row({ space: 6 }) {
-        EnvironmentBadgeView({
-          platform: this.machinePlatformForId(this.unreadOtherMachine()?.machineId ?? ''),
-          machineName: this.unreadOtherMachine()?.machineName ?? '',
-          online: this.unreadOtherMachine()?.online ?? true,
-          sizeVp: 16,
-          tiled: false,
-          showDot: true,
-          isDark: this.palette.isDark,
-        })
-        Text(
-          L(
-            '%lld unread on %@',
-            this.unreadOtherMachine()?.unreadCount ?? 0,
-            this.unreadOtherMachine()?.machineName ?? ''
+      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+        Row({ space: 6 }) {
+          EnvironmentBadgeView({
+            platform: this.machinePlatformForId(this.unreadOtherMachine()?.machineId ?? ''),
+            machineName: this.unreadOtherMachine()?.machineName ?? '',
+            online: this.unreadOtherMachine()?.online ?? true,
+            sizeVp: 16,
+            tiled: false,
+            showDot: true,
+            isDark: this.palette.isDark,
+          })
+          Text(
+            L(
+              '%lld unread on %@',
+              this.unreadOtherMachine()?.unreadCount ?? 0,
+              this.unreadOtherMachine()?.machineName ?? ''
+            )
           )
-        )
-          .fontSize(12)
-          .fontColor(this.palette.inkSecondary)
-          .maxLines(1)
+            .fontSize(12)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(1)
+        }
       }
       .height(30)
       .padding({ left: 10, right: 10 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surfaceElevated)
-      .borderRadius(15)
       .onClick(() => {
         const other = this.unreadOtherMachine();
         const eng = AppStore.instance.getEngine();
         if (eng !== null && other !== null) {
-          triggerLightHaptic();
           eng.her.selectMachine(other.machineId);
         }
       })
@@ -4602,6 +6928,9 @@ export struct HerPane {
               sizeVp: 20,
               isDark: this.palette.isDark,
             })
+            if (this.herState.pendingApproval.waiting > 1) {
+              Text(herL('1 of %lld', this.herState.pendingApproval.waiting)).fontSize(12).fontColor(this.palette.inkSecondary)
+            }
             Text(this.herState.pendingApproval.question)
               .fontSize(14.5)
               .fontWeight(FontWeight.Bold)
@@ -4671,21 +7000,28 @@ export struct HerPane {
           .borderRadius(14)
           .border({ width: 0.5, color: this.palette.border })
 
-          // Segmented scope selector pills — hidden when only `[Once]` is available
+          // Native CapsuleSegmentButtonV2 scope selector — hidden when only `[Once]` is available
           if (this.approvalScopeCount(this.herState.pendingApproval) > 1) {
-            Row({ space: 6 }) {
-              this.renderScopeTab('once', L('Once'))
-              if (this.herState.pendingApproval.canAlwaysAllow) {
-                this.renderScopeTab('always', L('Always'))
-              }
-              if (this.herState.pendingApproval.canFullAccess && !AppStore.instance.isDemo) {
-                this.renderScopeTab('fullAccess', L('Full Access'))
-              }
-            }
-            .width('100%')
-            .padding(3)
-            .backgroundColor(this.palette.surfaceElevated)
-            .borderRadius(12)
+            HermeshSegmentControl({
+              labels: this.herApprovalScopeLabels(this.herState.pendingApproval),
+              selectedIndex: Math.max(
+                0,
+                this.herApprovalScopeIds(this.herState.pendingApproval).indexOf(
+                  this.effectiveApprovalScope(this.herState.pendingApproval)
+                )
+              ),
+              palette: this.palette,
+              compact: true,
+              onSelect: (idx: number) => {
+                const ap = this.herState.pendingApproval;
+                if (ap === null) return;
+                const ids = this.herApprovalScopeIds(ap);
+                if (idx >= 0 && idx < ids.length) {
+                  this.approvalScope = ids[idx];
+                }
+              },
+            })
+              .width('100%')
 
             Text(
               this.approvalScopeHint(
@@ -4706,27 +7042,29 @@ export struct HerPane {
 
           // Live Browser Takeover button when `canOpenLiveBrowser`
           if (this.herState.pendingApproval.canOpenLiveBrowser) {
-            Row({ space: 6 }) {
-              HermeshSymbol({
-                name: 'globe',
-                sizeVp: 16,
-                color: this.palette.ink,
-              })
-              Text(herL('Open Remote Page'))
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 6 }) {
+                HermeshSymbol({
+                  name: 'globe',
+                  sizeVp: 16,
+                  color: this.palette.ink,
+                })
+                Text(herL('Open Remote Page'))
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink)
+              }
+              .justifyContent(FlexAlign.Center)
             }
             .width('100%')
             .height(40)
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor(this.palette.surfaceElevated)
             .borderRadius(14)
             .border({ width: 0.5, color: this.palette.border })
-            .justifyContent(FlexAlign.Center)
             .onClick(() => {
               const ap = this.herState.pendingApproval;
               if (ap === null) return;
-              triggerLightHaptic();
               const r: AppRouteEntry = createRouteEntry('HerBrowser', ap.liveBrowserTab, this.herState.machineId);
               r.extra = 'live';
               r.path = ap.question;
@@ -4734,30 +7072,32 @@ export struct HerPane {
             })
           }
 
-          Row({ space: 6 }) {
-            if (this.effectiveApprovalScope(this.herState.pendingApproval) === 'fullAccess') {
-              HermeshSymbol({
-                name: 'bolt.fill',
-                sizeVp: 15,
-                color: '#FFFFFF',
-              })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Row({ space: 6 }) {
+              if (this.effectiveApprovalScope(this.herState.pendingApproval) === 'fullAccess') {
+                HermeshSymbol({
+                  name: 'bolt.fill',
+                  sizeVp: 15,
+                  color: this.palette.fixedLight,
+                })
+              }
+              Text(this.approvalPrimaryLabel(this.effectiveApprovalScope(this.herState.pendingApproval)))
+                .fontSize(14.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.fixed_light_content'))
             }
-            Text(this.approvalPrimaryLabel(this.effectiveApprovalScope(this.herState.pendingApproval)))
-              .fontSize(14.5)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#FFFFFF')
+            .justifyContent(FlexAlign.Center)
           }
           .width('100%')
           .height(44)
-          .enabled(!this.approvalSubmitting)
-          .opacity(this.approvalSubmitting ? 0.5 : 1.0)
+          .enabled(!this.approvalSubmitting && this.isHerConvOnline())
+          .opacity(this.approvalSubmitting || !this.isHerConvOnline() ? 0.5 : 1.0)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(
             this.effectiveApprovalScope(this.herState.pendingApproval) === 'fullAccess'
               ? this.palette.indicatorOrange
               : this.palette.brandAccent
           )
-          .borderRadius(22)
-          .justifyContent(FlexAlign.Center)
           .onClick(() => {
             const ap = this.herState.pendingApproval;
             if (ap !== null && !this.approvalSubmitting) {
@@ -4765,72 +7105,78 @@ export struct HerPane {
             }
           })
 
-          Text(L('Deny'))
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.danger)
-            .textAlign(TextAlign.Center)
-            .width('100%')
-            .padding({ top: 4, bottom: 4 })
-            .onClick(() => {
-              this.submitApprovalDecision('deny');
-            })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(L('Deny'))
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.danger)
+          }
+          .width('100%')
+          .height(34)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .backgroundColor(Color.Transparent)
+          .enabled(!this.approvalSubmitting && this.isHerConvOnline())
+          .onClick(() => {
+            this.submitApprovalDecision('deny');
+          })
         }
         .width('100%')
         .padding(14)
         .backgroundColor(this.palette.surface)
         .borderRadius(26)
         .border({ width: 0.5, color: this.palette.border })
-        .shadow({
-          radius: 18,
-          color: this.palette.isDark ? '#42000000' : '#16000000',
-          offsetX: 0,
-          offsetY: 4,
-        })
+        .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.REGULAR, true))
       }
       .width('100%')
-      .padding({ left: 10, right: 10, bottom: 8 })
+      .padding({ left: 10, right: 10, bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(10, this.bottomInsetVp) })
     }
   }
 
-  @Builder
-  renderScopeTab(scopeId: string, label: string) {
-    if (this.herState.pendingApproval !== null) {
-      Row() {
-        Text(label)
-          .fontSize(12.5)
-          .fontWeight(
-            this.effectiveApprovalScope(this.herState.pendingApproval) === scopeId
-              ? FontWeight.Bold
-              : FontWeight.Regular
-          )
-          .fontColor(
-            this.effectiveApprovalScope(this.herState.pendingApproval) === scopeId
-              ? this.palette.ink
-              : this.palette.inkSecondary
-          )
-      }
-      .layoutWeight(1)
-      .height(30)
-      .borderRadius(9)
-      .backgroundColor(
-        this.effectiveApprovalScope(this.herState.pendingApproval) === scopeId
-          ? this.palette.surface
-          : 'transparent'
-      )
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => {
-        triggerLightHaptic();
-        this.approvalScope = scopeId;
-      })
-    }
+  private herApprovalScopeIds(ap: HerApprovalCardDto): Array<string> {
+    const ids: Array<string> = ['once'];
+    if (ap.canAlwaysAllow) ids.push('always');
+    if (ap.canFullAccess && !AppStore.instance.isDemo) ids.push('fullAccess');
+    return ids;
+  }
+
+  private herApprovalScopeLabels(ap: HerApprovalCardDto): Array<string> {
+    const labels: Array<string> = [L('Once')];
+    if (ap.canAlwaysAllow) labels.push(L('Always'));
+    if (ap.canFullAccess && !AppStore.instance.isDemo) labels.push(L('Full Access'));
+    return labels;
   }
 
   // --- Unified Floating `HerComposer` Card ---
 
   @Builder
   renderComposer() {
-    Column() {
+    Column({ space: 6 }) {
+      // Top banner above the composer while Her is (re)starting/failed but history is already shown.
+      if (
+        this.herState.rows.length > 0 &&
+        (this.herState.statusPhase === 'starting' || this.herState.statusPhase === 'failed')
+      ) {
+        Row({ space: 8 }) {
+          HermeshSymbol({
+            name: 'clock',
+            sizeVp: 13,
+            color: this.palette.inkSecondary,
+          })
+          Text(
+            this.herState.statusPhase === 'starting'
+              ? L('Her is starting on %@…', this.herState.machineName)
+              : L('Her couldn’t start on %@', this.herState.machineName)
+          )
+            .fontSize(13)
+            .fontColor(this.palette.inkSecondary)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      }
+
       Column({ space: 6 }) {
         // Staged Quote / Mark Banner inside unified composer card
         if (this.stagedQuotes.length > 0) {
@@ -4843,13 +7189,13 @@ export struct HerPane {
                     .width(3)
                     .height(32)
                     .borderRadius(1.5)
-                    .backgroundColor(q.mark ? '#E8A000' : this.palette.brandAccent)
+                    .backgroundColor(q.mark ? this.palette.mark : this.palette.brandAccent)
                   Column({ space: 1 }) {
                     Row({ space: 4 }) {
                       HermeshSymbol({
                         name: q.mark ? 'highlighter' : 'arrowshape.turn.up.left',
                         sizeVp: 11.5,
-                        color: q.mark ? '#E8A000' : this.palette.brandAccent,
+                        color: q.mark ? this.palette.mark : this.palette.brandAccent,
                       })
                       Text(
                         q.mark
@@ -4874,26 +7220,26 @@ export struct HerPane {
                   .alignItems(HorizontalAlign.Start)
                   .onClick(() => {
                     if (q.mark) {
-                      triggerLightHaptic();
                       this.editingStagedQuoteIndex = qIdx;
                       this.markSheetQuote = q;
                       this.markNoteDraft = q.note;
                     }
                   })
 
-                  Row() {
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
                     HermeshSymbol({
                       name: 'xmark.circle.fill',
                       sizeVp: 17,
                       color: this.palette.inkTertiary,
                     })
                   }
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
+                  .padding(0)
                   .width(32)
                   .height(32)
                   .borderRadius(16)
-                  .justifyContent(FlexAlign.Center)
                   .onClick(() => {
-                    triggerLightHaptic();
                     this.stagedQuotes = this.stagedQuotes.filter(
                       (_item: HerReplyQuoteDto, idx: number) => idx !== qIdx
                     );
@@ -4924,27 +7270,21 @@ export struct HerPane {
                       .height(56)
                       .borderRadius(12)
                       .objectFit(ImageFit.Cover)
-                    Row() {
-                      Row() {
-                        HermeshSymbol({
-                          name: 'xmark.circle.fill',
-                          sizeVp: 18,
-                          color: '#FFFFFF',
-                        })
-                      }
-                      .width(20)
-                      .height(20)
-                      .borderRadius(10)
-                      .backgroundColor('#88000000')
-                      .justifyContent(FlexAlign.Center)
+                    Button({ type: ButtonType.Circle, stateEffect: true }) {
+                      HermeshSymbol({
+                        name: 'xmark.circle.fill',
+                        sizeVp: 18,
+                        color: this.palette.fixedLight,
+                      })
                     }
-                    .width(30)
-                    .height(30)
-                    .padding(3)
-                    .justifyContent(FlexAlign.End)
-                    .alignItems(VerticalAlign.Top)
+                    .padding(0)
+                    .width(22)
+                    .height(22)
+                    .margin(3)
+                    .buttonStyle(ButtonStyleMode.NORMAL)
+                    .backgroundColor('#88000000')
+                    .accessibilityText(L('Remove'))
                     .onClick(() => {
-                      triggerLightHaptic();
                       this.stagedPhotos = this.stagedPhotos.filter(
                         (x: StagedComposerPhoto) => x.id !== ph.id
                       );
@@ -4968,19 +7308,20 @@ export struct HerPane {
                         .fontSize(12.5)
                         .fontColor(this.palette.ink)
                         .maxLines(1)
-                      Row() {
+                      Button({ type: ButtonType.Normal, stateEffect: true }) {
                         HermeshSymbol({
                           name: 'xmark.circle.fill',
                           sizeVp: 16,
                           color: this.palette.inkTertiary,
                         })
                       }
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
+                      .backgroundColor(Color.Transparent)
+                      .padding(0)
                       .width(28)
                       .height(28)
                       .borderRadius(14)
-                      .justifyContent(FlexAlign.Center)
                       .onClick(() => {
-                        triggerLightHaptic();
                         this.stagedFiles = this.stagedFiles.filter(
                           (x: StagedComposerFile) => x.id !== fi.id
                         );
@@ -4992,14 +7333,19 @@ export struct HerPane {
                     .constraintSize({ maxWidth: 220 })
 
                     if (fi.isPasted && fi.pastedLength <= PASTE_TEXT_RESTORE_MAX) {
-                      Text(herL('Insert as Text'))
-                        .fontSize(12.5)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.palette.brandAccent)
-                        .padding({ left: 6, right: 6, top: 6, bottom: 6 })
-                        .onClick(() => {
-                          this.insertPastedFileAsText(fi);
-                        })
+                      Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                        Text(herL('Insert as Text'))
+                          .fontSize(12.5)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.palette.brandAccent)
+                      }
+                      .height(28)
+                      .padding({ left: 8, right: 8 })
+                      .buttonStyle(ButtonStyleMode.TEXTUAL)
+                      .backgroundColor(Color.Transparent)
+                      .onClick(() => {
+                        this.insertPastedFileAsText(fi);
+                      })
                     }
                   }
                 },
@@ -5037,7 +7383,7 @@ export struct HerPane {
 
         // Input Row (`+` | Auto-Growing 1-6 Line TextArea | Send `↑`)
         Row({ space: 8 }) {
-          Row() {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'plus',
               sizeVp: 17,
@@ -5045,25 +7391,19 @@ export struct HerPane {
               strokeWidth: 2.0,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
-          .borderRadius(18)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surfaceElevated)
-          .justifyContent(FlexAlign.Center)
           .enabled(this.herState.statusPhase !== 'noModel' && !AppStore.instance.isDemo)
           .opacity(this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo ? 0.45 : 1.0)
-          .onClick(() => {
-            if (this.herState.statusPhase === 'noModel' || AppStore.instance.isDemo) return;
-            triggerLightHaptic();
-            this.attachPopoverOpen = !this.attachPopoverOpen;
-          })
+          .accessibilityText(L('Add'))
+          .bindMenu(this.renderAttachMenu())
 
           TextArea({
             text: this.composerText,
-            placeholder:
-              this.herState.statusPhase === 'noModel'
-                ? herL('I can reply once a model is connected')
-                : herL('Message %@', this.herState.botName),
+            placeholder: this.composerPlaceholder(),
           })
             .layoutWeight(1)
             .constraintSize({ minHeight: 36, maxHeight: 132 })
@@ -5078,21 +7418,21 @@ export struct HerPane {
               this.handleComposerTextChange(v);
             })
 
-          Row() {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'arrow.up',
               sizeVp: 16,
-              color: '#FFFFFF',
+              color: this.canSendComposer() ? this.palette.fixedLight : this.palette.inkSecondary,
               strokeWidth: 2.2,
             })
           }
+          .padding(0)
           .width(36)
           .height(36)
-          .borderRadius(18)
-          .backgroundColor(this.palette.brandAccent)
+          .buttonStyle(ButtonStyleMode.NORMAL)
+          .backgroundColor(this.canSendComposer() ? this.palette.brandAccent : this.palette.surfaceElevated)
           .enabled(this.canSendComposer())
-          .opacity(this.canSendComposer() ? 1.0 : 0.4)
-          .justifyContent(FlexAlign.Center)
+          .accessibilityText(L('Send'))
           .onClick(() => {
             this.requestSendComposer();
           })
@@ -5105,165 +7445,86 @@ export struct HerPane {
       .backgroundColor(this.palette.surface)
       .borderRadius(24)
       .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 14,
-        color: this.palette.isDark ? '#3A000000' : '#14000000',
-        offsetX: 0,
-        offsetY: 3,
-      })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.REGULAR, true))
       .opacity(this.herState.statusPhase === 'noModel' ? 0.6 : 1.0)
     }
     .width('100%')
-    .padding({ left: 12, right: 12, bottom: 8 })
+    .padding({ left: 12, right: 12, bottom: this.keyboardHeightVp > 0 ? 8 : Math.max(10, this.bottomInsetVp) })
   }
 
-  // --- Floating `+` Attachment Popover (`Photos`, `Files`, `Connectors`) ---
+  // --- Native `+` Attachment Menu (`Photos`, `Files`, `Connectors`) ---
 
   @Builder
-  renderAttachPopoverOverlay() {
-    Stack({ alignContent: Alignment.BottomStart }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#00000000')
-        .hitTestBehavior(HitTestMode.Block)
-        .onClick(() => {
-          this.attachPopoverOpen = false;
-        })
-
-      Column() {
-        Row({ space: 12 }) {
-          HermeshSymbol({
-            name: 'photo',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Photos'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+  renderAttachMenu() {
+    Menu() {
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.picture')).fontColor([this.palette.ink]),
+        content: L('Photos'),
+      })
         .onClick(() => {
           this.pickAndStagePhotos();
         })
 
-        Row({ space: 12 }) {
-          HermeshSymbol({
-            name: 'folder',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Files'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.folder')).fontColor([this.palette.ink]),
+        content: L('Files'),
+      })
         .onClick(() => {
           this.pickAndStageFiles();
         })
 
-        Divider()
-          .color(this.palette.borderSubtle)
-          .strokeWidth(0.5)
-          .margin({ top: 4, bottom: 4 })
-
-        Row({ space: 12 }) {
-          HermeshSymbol({
-            name: 'powerplug',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Connectors'))
-            .fontSize(15)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.powercord')).fontColor([this.palette.ink]),
+        content: L('Connectors'),
+      })
         .onClick(() => {
-          triggerLightHaptic();
           this.openConnectorsQuickSheet();
         })
-      }
-      .width(200)
-      .padding({ top: 6, bottom: 6 })
-      .margin({ left: 16, bottom: 58 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 22,
-        color: this.palette.isDark ? '#50000000' : '#20000000',
-        offsetX: 0,
-        offsetY: 6,
+
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.plus')).fontColor([this.palette.ink]),
+        content: herL('Add a Custom Connector…'),
       })
+        .onClick(() => {
+          AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
+        })
     }
-    .width('100%')
-    .height('100%')
   }
 
-  // --- Overlays & Modals ---
+  // --- Native Popups, Menus & Sheets ---
 
   @Builder
-  renderTaskListOverlay() {
-    Stack({ alignContent: Alignment.Top }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .hitTestBehavior(HitTestMode.Block)
-        .onClick(() => {
-          this.taskListOpen = false;
-        })
+  renderTaskListPopup() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Text(herL('Tasks from This Conversation'))
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Text(`${this.herState.capsuleTasks.length}`)
+          .fontSize(13)
+          .fontColor(this.palette.inkSecondary)
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 14, bottom: 4 })
 
-      Column({ space: 6 }) {
-        Row({ space: 6 }) {
-          Text(herL('Tasks from This Conversation'))
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-          Text(`${this.herState.capsuleTasks.length}`)
-            .fontSize(13)
-            .fontColor(this.palette.inkSecondary)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 14, bottom: 4 })
-
-        Scroll() {
-          Column() {
-            ForEach(
-              this.herState.capsuleTasks,
-              (t: HerDelegatedTaskRowDto, idx: number) => {
-                Column() {
-                  if (idx > 0) {
-                    Divider()
-                      .color(this.palette.borderSubtle)
-                      .strokeWidth(0.5)
-                      .margin({ left: 16, right: 16 })
-                  }
-                  Row({ space: 8 }) {
+      Scroll() {
+        Column() {
+          ForEach(
+            this.herState.capsuleTasks,
+            (t: HerDelegatedTaskRowDto, idx: number) => {
+              Column() {
+                if (idx > 0 && this.taskGroup(this.herState.capsuleTasks[idx - 1]) !== this.taskGroup(t)) {
+                  Divider()
+                    .color(this.palette.borderSubtle)
+                    .strokeWidth(0.5)
+                    .margin({ left: 16, right: 16 })
+                }
+                Row({ space: 8 }) {
+                  Button({ type: ButtonType.Normal, stateEffect: true }) {
                     Row({ space: 10 }) {
                       Row() {
-                        if (t.status === 'waiting') {
-                          Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.indicatorOrange)
-                        } else if (t.status === 'failed') {
-                          Row().width(9).height(9).borderRadius(5).backgroundColor(this.palette.danger)
-                        } else if (t.status === 'running') {
-                          AgentLogoView({
-                            agentId: t.agent.length > 0 ? t.agent : t.agentTitle,
-                            sizeVp: 18,
-                            isDark: this.palette.isDark,
-                          })
-                        } else {
-                          HermeshSymbol({
-                            name: 'checkmark.circle.fill',
-                            sizeVp: 16,
-                            color: this.palette.success,
-                          })
-                        }
+                        this.renderTaskMark(t, 18)
                       }
                       .width(20)
                       .justifyContent(FlexAlign.Center)
@@ -5280,116 +7541,167 @@ export struct HerPane {
                       .layoutWeight(1)
                       .alignItems(HorizontalAlign.Start)
 
-                      Text(
-                        t.status === 'waiting'
-                          ? L('Waiting')
-                          : t.status === 'failed'
-                            ? L('Failed')
-                            : t.timeText
-                      )
-                        .fontSize(12)
-                        .fontColor(
-                          t.status === 'waiting'
-                            ? this.palette.indicatorOrange
-                            : t.status === 'failed'
-                              ? this.palette.danger
-                              : this.palette.inkSecondary
+                      if (t.status === 'waiting') {
+                        Text(L('Waiting'))
+                          .fontSize(12)
+                          .fontColor(this.palette.indicatorOrange)
+                      } else if (t.status === 'failed') {
+                        Text(L('Failed'))
+                          .fontSize(12)
+                          .fontColor(this.palette.danger)
+                      } else if (t.status === 'running') {
+                        Text(
+                          herTimerClock(
+                            Math.max(
+                              0,
+                              this.nowEpochSec - (t.turnStartedAtSec > 0 ? t.turnStartedAtSec : t.createdAtSec)
+                            )
+                          )
                         )
+                          .fontSize(12)
+                          .fontFeature('"tnum" 1')
+                          .fontColor(this.palette.inkSecondary)
+                      } else {
+                        Row({ space: 5 }) {
+                          if (this.isTaskUnread(t.sessionId)) {
+                            Row()
+                              .width(7)
+                              .height(7)
+                              .borderRadius(3.5)
+                              .backgroundColor(this.palette.brandAccent)
+                          }
+                          Text(
+                            t.updatedAtSec > 0
+                              ? agoText(new Date(t.updatedAtSec * 1000), new Date(this.nowEpochSec * 1000))
+                              : t.timeText
+                          )
+                            .fontSize(12)
+                            .fontColor(this.palette.inkSecondary)
+                        }
+                      }
                     }
-                    .layoutWeight(1)
-                    .padding({ top: 9, bottom: 9 })
-                    .onClick(() => {
-                      triggerLightHaptic();
-                      this.taskListOpen = false;
-                      this.scrollToSessionRow(t.sessionId);
-                    })
-                    .gesture(
-                      LongPressGesture().onAction(() => {
-                        triggerLightHaptic();
-                        this.taskListOpen = false;
-                        AppStore.instance.openSessionById(t.sessionId, '');
-                      })
-                    )
-
-                    // Secondary button to open the delegated task directly
-                    Row() {
-                      HermeshSymbol({
-                        name: 'arrow.up.right.square',
-                        sizeVp: 15,
-                        color: this.palette.inkSecondary,
-                      })
-                    }
-                    .width(32)
-                    .height(32)
-                    .borderRadius(16)
-                    .backgroundColor(this.palette.surfaceElevated)
-                    .justifyContent(FlexAlign.Center)
-                    .onClick(() => {
-                      triggerLightHaptic();
+                    .width('100%')
+                  }
+                  .layoutWeight(1)
+                  .padding({ top: 9, bottom: 9 })
+                  .borderRadius(10)
+                  .buttonStyle(ButtonStyleMode.TEXTUAL)
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.taskListOpen = false;
+                    this.scrollToSessionRow(t.sessionId);
+                  })
+                  .gesture(
+                    LongPressGesture().onAction(() => {
                       this.taskListOpen = false;
                       AppStore.instance.openSessionById(t.sessionId, '');
                     })
+                  )
+
+                  // Secondary button to open the delegated task directly
+                  Button({ type: ButtonType.Circle, stateEffect: true }) {
+                    HermeshSymbol({
+                      name: 'arrow.up.right.square',
+                      sizeVp: 15,
+                      color: this.palette.inkSecondary,
+                    })
                   }
-                  .width('100%')
-                  .padding({ left: 16, right: 12 })
+                  .padding(0)
+                  .width(32)
+                  .height(32)
+                  .buttonStyle(ButtonStyleMode.NORMAL)
+                  .backgroundColor(this.palette.surfaceElevated)
+                  .onClick(() => {
+                    this.taskListOpen = false;
+                    AppStore.instance.openSessionById(t.sessionId, '');
+                  })
                 }
                 .width('100%')
-              },
-              (t: HerDelegatedTaskRowDto) => `ct-${t.sessionId}-${t.status}-${t.timeText}-${this.palette.isDark ? 'd' : 'l'}`
-            )
-          }
-          .width('100%')
+                .padding({ left: 16, right: 12 })
+              }
+              .width('100%')
+            },
+            (t: HerDelegatedTaskRowDto) =>
+              `ct-${t.sessionId}-${t.status}-${t.updatedAtSec}-${this.isTaskUnread(t.sessionId)}-${this.palette.isDark ? 'd' : 'l'}`
+          )
         }
-        .align(Alignment.Top)
-        .constraintSize({ maxHeight: 320 })
+        .width('100%')
       }
-      .width('92%')
-      .constraintSize({ maxWidth: 420 })
-      .margin({ top: 104 })
-      .padding({ bottom: 8 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(26)
-      .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 24,
-        color: this.palette.isDark ? '#50000000' : '#1F000000',
-        offsetX: 0,
-        offsetY: 8,
-      })
+      .align(Alignment.Top)
+      .constraintSize({ maxHeight: 320 })
     }
-    .width('100%')
-    .height('100%')
+    .width(340)
+    .constraintSize({ maxWidth: 420 })
+    .padding({ bottom: 8 })
+    .backgroundColor(this.palette.surface)
+    .borderRadius(26)
+    .border({ width: 0.5, color: this.palette.border })
   }
 
   @Builder
-  renderMoreMenuOverlay() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#00000000')
-        .hitTestBehavior(HitTestMode.Block)
-        .onClick(() => {
-          this.moreMenuOpen = false;
-        })
-
-      Column() {
-        if (this.canOpenRemoteDesktop()) {
-          Row({ space: 11 }) {
-            HermeshSymbol({
-              name: 'display',
-              sizeVp: 17,
-              color: this.palette.ink,
+  renderMoreMenu() {
+    Menu() {
+      if (this.boundSessionCard() !== null) {
+        if (this.boundSessionCard()?.status !== 'archived' && this.continueOnMenuKind() !== 'hidden') {
+          MenuItem({
+            symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_left_arrow_right')).fontColor([this.palette.ink]),
+            content: L('Continue On'),
+          })
+            .onClick(() => {
+              this.taskListOpen = false;
+              this.openContinueOnBoundSession();
             })
-            Text(L('Remote Desktop'))
-              .fontSize(14.5)
-              .fontColor(this.palette.ink)
-              .layoutWeight(1)
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+        }
+
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.pencil_line')).fontColor([this.palette.ink]),
+          content: L('Rename'),
+        })
           .onClick(() => {
-            this.moreMenuOpen = false;
+            this.taskListOpen = false;
+            const card = this.boundSessionCard();
+            this.renameDraftTitle = card !== null ? card.title : '';
+            this.renameModalOpen = true;
+          })
+
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier(
+            this.boundSessionCard()?.pinned ? $r('sys.symbol.pin_slash') : $r('sys.symbol.pin')
+          ).fontColor([this.palette.ink]),
+          content: this.boundSessionCard()?.pinned ? L('Unpin') : L('Pin'),
+        })
+          .onClick(() => {
+            this.taskListOpen = false;
+            this.togglePinSession();
+          })
+
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.archivebox')).fontColor([this.palette.ink]),
+          content: this.boundSessionCard()?.status === 'archived' ? L('Unarchive') : L('Archive'),
+        })
+          .onClick(() => {
+            this.taskListOpen = false;
+            this.toggleArchiveSession();
+          })
+
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.trash')).fontColor([this.palette.danger]),
+          content: this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'),
+        })
+          .contentFontColor(this.palette.danger)
+          .onClick(() => {
+            this.taskListOpen = false;
+            this.deleteConfirmOpen = true;
+          })
+      }
+
+      if (this.canOpenRemoteDesktop()) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.display')).fontColor([this.palette.ink]),
+          content: L('Remote Desktop'),
+        })
+          .onClick(() => {
+            this.taskListOpen = false;
             const m = this.activeMachineDto();
             if (m !== null) {
               AppStore.instance.openRemoteDesktopWithAuth(
@@ -5399,277 +7711,325 @@ export struct HerPane {
               );
             }
           })
+      }
 
-          Divider()
-            .color(this.palette.borderSubtle)
-            .strokeWidth(0.5)
-        }
-
-        Row({ space: 11 }) {
-          HermeshSymbol({
-            name: 'arrow.up.right.square',
-            sizeVp: 17,
-            color: this.palette.ink,
-          })
-          Text(L('Manage Configuration'))
-            .fontSize(14.5)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-        .enabled(this.canManageHerConfiguration())
-        .opacity(this.canManageHerConfiguration() ? 1.0 : 0.4)
-        .onClick(() => {
-          if (!this.canManageHerConfiguration()) return;
-          this.moreMenuOpen = false;
-          AppStore.instance.pushRoute(createRouteEntry('HerConsole'));
+      if (this.sessionId.length === 0) {
+        MenuItem({
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.arrow_right_up_and_square')).fontColor([this.palette.ink]),
+          content: L('Manage Configuration'),
         })
-
-        Divider()
-          .color(this.palette.borderSubtle)
-          .strokeWidth(0.5)
-
-        Row({ space: 11 }) {
-          HermeshSymbol({
-            name: 'gearshape',
-            sizeVp: 17,
-            color: this.palette.ink,
+          .enabled(this.canManageHerConfiguration())
+          .onClick(() => {
+            if (!this.canManageHerConfiguration()) return;
+            this.taskListOpen = false;
+            AppStore.instance.pushRoute(createRouteEntry('HerConsole'));
           })
-          Text(L('Her’s Settings'))
-            .fontSize(14.5)
-            .fontColor(this.palette.ink)
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      }
+
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.gearshape')).fontColor([this.palette.ink]),
+        content: L('Her’s Settings'),
+      })
         .onClick(() => {
-          this.moreMenuOpen = false;
+          this.taskListOpen = false;
           AppStore.instance.pushRoute(createRouteEntry('HerSettings'));
         })
-      }
-      .width(236)
-      .padding({ top: 4, bottom: 4 })
-      .margin({ top: 58, right: 16 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(16)
-      .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 24,
-        color: this.palette.isDark ? '#54000000' : '#22000000',
-        offsetX: 0,
-        offsetY: 8,
-      })
     }
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
-  renderConnectorsQuickSheet() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.connectorsSheetOpen = false;
-        })
+  renderInputSheet() {
+    Column() {
+      if (this.renameModalOpen) {
+        this.renderHerRenameModal()
+      } else if (this.markSheetQuote !== null) {
+        this.renderMarkNoteModal()
+      }
+    }
+    .width('100%')
+    .padding(20)
+  }
 
-      Column({ space: 12 }) {
-        Row() {
-          Text(L('Connectors'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
+  @Builder
+  renderHerRenameModal() {
+      Column({ space: 14 }) {
+        Text(L('Rename Session'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+          .width('100%')
+
+        TextInput({ text: this.renameDraftTitle })
+          .fontSize(15)
+          .fontColor(this.palette.ink)
+          .backgroundColor(this.palette.surfaceElevated)
+          .borderRadius(10)
+          .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+          .onChange((val: string) => {
+            this.renameDraftTitle = val;
+          })
+
+        Row({ space: 10 }) {
+          Button(L('Cancel'))
+            .layoutWeight(1)
+            .height(40)
+            .buttonStyle(ButtonStyleMode.NORMAL)
+            .backgroundColor(this.palette.surfaceElevated)
             .fontColor(this.palette.ink)
-          Blank()
+            .borderRadius(12)
+            .onClick(() => {
+              this.renameModalOpen = false;
+            })
+          Button(L('Rename'))
+            .layoutWeight(1)
+            .height(40)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
+            .backgroundColor(this.palette.brandAccent)
+            .fontColor($r('app.color.fixed_light_content'))
+            .borderRadius(12)
+            .onClick(() => {
+              this.submitRenameSession();
+            })
+        }
+        .width('100%')
+      }
+      .width('100%')
+  }
+
+  @Builder
+  renderHerDeleteModal() {
+    NativeConfirmDialogHost({
+      title: this.boundIsChannelPlace()
+        ? L('Clear the conversation in “%@”?', this.boundSessionCard()?.title ?? '')
+        : L('Delete Session'),
+      message: this.boundIsChannelPlace() ? '' : (this.boundSessionCard()?.title ?? ''),
+      confirmLabel: this.boundIsChannelPlace() ? L('Clear Conversation') : L('Delete'),
+      destructive: true,
+      cancelLabel: L('Cancel'),
+      palette: this.palette,
+      onConfirm: () => {
+        this.confirmDeleteSession();
+      },
+      onCancel: () => {
+        this.deleteConfirmOpen = false;
+      },
+    })
+  }
+
+  @Builder
+  renderHerAuxBottomSheet() {
+    Column() {
+      if (this.connectorsSheetOpen) {
+        this.renderConnectorsQuickSheetContent()
+      } else if (this.addEnvSheetOpen) {
+        this.renderAddEnvironmentSheetContent()
+      }
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 10, bottom: Math.max(20, this.bottomInsetVp + 12) })
+  }
+
+  @Builder
+  renderConnectorsQuickSheetContent() {
+    Column({ space: 12 }) {
+      Row() {
+        Text(L('Connectors'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Blank()
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
           Text(L('Done'))
             .fontSize(14.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.brandAccent)
-            .padding({ left: 8, right: 4, top: 4, bottom: 4 })
-            .onClick(() => {
-              this.connectorsSheetOpen = false;
-            })
+        }
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
+        .padding({ left: 8, right: 4, top: 4, bottom: 4 })
+        .onClick(() => {
+          this.connectorsSheetOpen = false;
+        })
+      }
+      .width('100%')
+
+      if (!this.isHerConvOnline()) {
+        Text(
+          L(
+            '%@ is offline. This is how things were last; changes can be made once it is back.',
+            this.herState.machineName
+          )
+        )
+          .fontSize(12.5)
+          .fontColor(this.palette.inkSecondary)
+          .width('100%')
+      }
+
+      if (this.connectorsLoading && this.quickConnectors.length === 0) {
+        Row() {
+          LoadingProgress()
+            .width(24)
+            .height(24)
+            .color(this.palette.inkSecondary)
         }
         .width('100%')
-
-        if (!this.isHerConvOnline()) {
-          Text(
-            L(
-              '%@ is offline. This is how things were last; changes can be made once it is back.',
-              this.herState.machineName
-            )
-          )
-            .fontSize(12.5)
+        .padding({ top: 20, bottom: 20 })
+        .justifyContent(FlexAlign.Center)
+      } else if (this.quickConnectors.length === 0) {
+        Row() {
+          Text(L('No connectors yet.'))
+            .fontSize(14)
             .fontColor(this.palette.inkSecondary)
-            .width('100%')
         }
+        .width('100%')
+        .padding(16)
+        .backgroundColor(this.palette.surface)
+        .borderRadius(16)
+        .border({ width: 0.5, color: this.palette.border })
+      } else {
+        Scroll() {
+          Column() {
+            ForEach(
+              this.quickConnectors,
+              (c: HerConnectorItemDto, idx: number) => {
+                Column() {
+                  if (idx > 0) {
+                    Divider()
+                      .color(this.palette.borderSubtle)
+                      .strokeWidth(0.5)
+                      .margin({ left: 56 })
+                  }
 
-        if (this.connectorsLoading && this.quickConnectors.length === 0) {
-          Row() {
-            LoadingProgress()
-              .width(24)
-              .height(24)
-              .color(this.palette.inkSecondary)
-          }
-          .width('100%')
-          .padding({ top: 20, bottom: 20 })
-          .justifyContent(FlexAlign.Center)
-        } else if (this.quickConnectors.length === 0) {
-          Row() {
-            Text(L('No connectors yet.'))
-              .fontSize(14)
-              .fontColor(this.palette.inkSecondary)
-          }
-          .width('100%')
-          .padding(16)
-          .backgroundColor(this.palette.surface)
-          .borderRadius(16)
-          .border({ width: 0.5, color: this.palette.border })
-        } else {
-          Scroll() {
-            Column() {
-              ForEach(
-                this.quickConnectors,
-                (c: HerConnectorItemDto, idx: number) => {
-                  Column() {
-                    if (idx > 0) {
-                      Divider()
-                        .color(this.palette.borderSubtle)
-                        .strokeWidth(0.5)
-                        .margin({ left: 56 })
+                  Row({ space: 12 }) {
+                    if (rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name).length > 0) {
+                      Row() {
+                        Image($rawfile(rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name)))
+                          .width(22)
+                          .height(22)
+                          .objectFit(ImageFit.Contain)
+                      }
+                      .width(30)
+                      .height(30)
+                      .backgroundColor($r('app.color.fixed_light_bg'))
+                      .borderRadius(8)
+                      .border({
+                        width: 0.5,
+                        color: this.palette.badgeBorder,
+                      })
+                      .justifyContent(FlexAlign.Center)
+                    } else if (c.iconDataUri.length > 0) {
+                      Row() {
+                        Image(c.iconDataUri)
+                          .width(22)
+                          .height(22)
+                          .objectFit(ImageFit.Contain)
+                      }
+                      .width(30)
+                      .height(30)
+                      .backgroundColor($r('app.color.fixed_light_bg'))
+                      .borderRadius(8)
+                      .border({
+                        width: 0.5,
+                        color: this.palette.badgeBorder,
+                      })
+                      .justifyContent(FlexAlign.Center)
+                    } else if (c.isCommand) {
+                      Row() {
+                        HermeshSymbol({
+                          name: 'terminal',
+                          sizeVp: 16,
+                          color: '#34D399',
+                        })
+                      }
+                      .width(30)
+                      .height(30)
+                      .borderRadius(8)
+                      .backgroundColor('#17171A')
+                      .border({
+                        width: 0.5,
+                        color: this.palette.badgeBorder,
+                      })
+                      .justifyContent(FlexAlign.Center)
+                    } else {
+                      Row() {
+                        Text(c.title.slice(0, 2).toUpperCase())
+                          .fontSize(11.5)
+                          .fontWeight(FontWeight.Bold)
+                          .fontColor(this.palette.inkSecondary)
+                      }
+                      .width(30)
+                      .height(30)
+                      .borderRadius(8)
+                      .backgroundColor(this.palette.surfaceElevated)
+                      .justifyContent(FlexAlign.Center)
                     }
 
-                    Row({ space: 12 }) {
-                      if (rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name).length > 0) {
-                        Row() {
-                          Image($rawfile(rawfileIconForConnector(c.curatedId.length > 0 ? c.curatedId : c.name)))
-                            .width(22)
-                            .height(22)
-                            .objectFit(ImageFit.Contain)
-                        }
-                        .width(30)
-                        .height(30)
-                        .backgroundColor('#FFFFFF')
-                        .borderRadius(8)
-                        .border({
-                          width: 0.5,
-                          color: this.palette.isDark ? '#26FFFFFF' : '#14000000',
-                        })
-                        .justifyContent(FlexAlign.Center)
-                      } else if (c.iconDataUri.length > 0) {
-                        Row() {
-                          Image(c.iconDataUri)
-                            .width(22)
-                            .height(22)
-                            .objectFit(ImageFit.Contain)
-                        }
-                        .width(30)
-                        .height(30)
-                        .backgroundColor('#FFFFFF')
-                        .borderRadius(8)
-                        .border({
-                          width: 0.5,
-                          color: this.palette.isDark ? '#26FFFFFF' : '#14000000',
-                        })
-                        .justifyContent(FlexAlign.Center)
-                      } else if (c.isCommand) {
-                        Row() {
-                          HermeshSymbol({
-                            name: 'terminal',
-                            sizeVp: 16,
-                            color: '#34D399',
-                          })
-                        }
-                        .width(30)
-                        .height(30)
-                        .borderRadius(8)
-                        .backgroundColor('#17171A')
-                        .border({
-                          width: 0.5,
-                          color: this.palette.isDark ? '#26FFFFFF' : '#14000000',
-                        })
-                        .justifyContent(FlexAlign.Center)
-                      } else {
-                        Row() {
-                          Text(c.title.slice(0, 2).toUpperCase())
-                            .fontSize(11.5)
-                            .fontWeight(FontWeight.Bold)
-                            .fontColor(this.palette.inkSecondary)
-                        }
-                        .width(30)
-                        .height(30)
-                        .borderRadius(8)
-                        .backgroundColor(this.palette.surfaceElevated)
-                        .justifyContent(FlexAlign.Center)
-                      }
-
-                      Column({ space: 2 }) {
-                        Text(c.title)
-                          .fontSize(14.5)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.palette.ink)
+                    Column({ space: 2 }) {
+                      Text(c.title)
+                        .fontSize(14.5)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.ink)
+                        .maxLines(1)
+                      Row({ space: 5 }) {
+                        Row()
+                          .width(7)
+                          .height(7)
+                          .borderRadius(4)
+                          .backgroundColor(
+                            c.needsOwnerAction
+                              ? this.palette.indicatorOrange
+                              : c.statusLook === 'ok'
+                                ? this.palette.success
+                                : c.statusLook === 'failed'
+                                  ? this.palette.danger
+                                  : this.palette.inkTertiary
+                          )
+                        Text(c.statusLabel)
+                          .fontSize(12)
+                          .fontColor(
+                            c.needsOwnerAction
+                              ? this.palette.indicatorOrange
+                              : this.palette.inkSecondary
+                          )
                           .maxLines(1)
-                        Row({ space: 5 }) {
-                          Row()
-                            .width(7)
-                            .height(7)
-                            .borderRadius(4)
-                            .backgroundColor(
-                              c.needsOwnerAction
-                                ? this.palette.indicatorOrange
-                                : c.statusLook === 'ok'
-                                  ? this.palette.success
-                                  : c.statusLook === 'failed'
-                                    ? this.palette.danger
-                                    : this.palette.inkTertiary
-                            )
-                          Text(c.statusLabel)
-                            .fontSize(12)
-                            .fontColor(
-                              c.needsOwnerAction
-                                ? this.palette.indicatorOrange
-                                : this.palette.inkSecondary
-                            )
-                            .maxLines(1)
-                        }
                       }
-                      .layoutWeight(1)
-                      .alignItems(HorizontalAlign.Start)
-
-                      Toggle({ type: ToggleType.Switch, isOn: c.enabled })
-                        .selectedColor(this.palette.brandAccent)
-                        .enabled(this.isHerConvOnline() && c.editable)
-                        .onChange((isOn: boolean) => {
-                          if (isOn !== c.enabled) {
-                            this.toggleQuickConnector(c, isOn);
-                          }
-                        })
                     }
-                    .width('100%')
-                    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                    .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+
+                    Toggle({ type: ToggleType.Switch, isOn: c.enabled })
+                      .selectedColor(this.palette.brandAccent)
+                      .enabled(this.isHerConvOnline() && c.editable)
+                      .onChange((isOn: boolean) => {
+                        if (isOn !== c.enabled) {
+                          this.toggleQuickConnector(c, isOn);
+                        }
+                      })
                   }
                   .width('100%')
-                },
-                (c: HerConnectorItemDto) => `qc-${c.name}-${c.enabled}-${c.statusLook}`
-              )
-            }
-            .width('100%')
+                  .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                }
+                .width('100%')
+              },
+              (c: HerConnectorItemDto) => `qc-${c.name}-${c.enabled}-${c.statusLook}`
+            )
           }
-          .align(Alignment.Top)
-          .constraintSize({ maxHeight: 300 })
-          .backgroundColor(this.palette.surface)
-          .borderRadius(18)
-          .border({ width: 0.5, color: this.palette.border })
-
-          Text(L('Her stops using a connector turned off from her next step.'))
-            .fontSize(12)
-            .fontColor(this.palette.inkSecondary)
-            .width('100%')
-            .padding({ left: 4, right: 4 })
+          .width('100%')
         }
+        .align(Alignment.Top)
+        .constraintSize({ maxHeight: 300 })
+        .backgroundColor(this.palette.surface)
+        .borderRadius(18)
+        .border({ width: 0.5, color: this.palette.border })
 
+        Text(L('Her stops using a connector turned off from her next step.'))
+          .fontSize(12)
+          .fontColor(this.palette.inkSecondary)
+          .width('100%')
+          .padding({ left: 4, right: 4 })
+      }
+
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
         Row({ space: 8 }) {
           Text(L('Manage Connectors'))
             .fontSize(14.5)
@@ -5683,65 +8043,85 @@ export struct HerPane {
           })
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 13, bottom: 13 })
-        .backgroundColor(this.palette.surface)
-        .borderRadius(16)
-        .border({ width: 0.5, color: this.palette.border })
-        .onClick(() => {
-          triggerLightHaptic();
-          this.connectorsSheetOpen = false;
-          AppStore.instance.pushRoute(createRouteEntry('HerConnectors'));
-        })
       }
       .width('100%')
-      .constraintSize({ maxWidth: 540 })
-      .padding(20)
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 24, topRight: 24 })
+      .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(16)
+      .border({ width: 0.5, color: this.palette.border })
+      .onClick(() => {
+        this.connectorsSheetOpen = false;
+        const r = createRouteEntry('HerConnectors');
+        r.extra = 'add_custom';
+        AppStore.instance.pushRoute(r);
+      })
+
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        Row({ space: 8 }) {
+          Text(herL('Add a Custom Connector…'))
+            .fontSize(14.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.brandAccent)
+            .layoutWeight(1)
+          HermeshSymbol({
+            name: 'plus',
+            sizeVp: 14,
+            color: this.palette.inkTertiary,
+          })
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 13, bottom: 13 })
+      .buttonStyle(ButtonStyleMode.NORMAL)
+      .backgroundColor(this.palette.surface)
+      .borderRadius(16)
+      .border({ width: 0.5, color: this.palette.border })
+      .onClick(() => {
+        this.connectorsSheetOpen = false;
+        const r = createRouteEntry('HerConnectors');
+        r.extra = 'add_custom';
+        AppStore.instance.pushRoute(r);
+      })
     }
     .width('100%')
-    .height('100%')
   }
 
   @Builder
-  renderEnvPickerOverlay() {
-    Stack({ alignContent: Alignment.BottomStart }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#28000000')
-        .onClick(() => {
-          this.envPickerOpen = false;
-        })
-
-      Column() {
-        ForEach(
-          this.herEnabledMachines(),
-          (m: HerMachineOptionDto) => {
+  renderEnvPickerPopup() {
+    Column() {
+      ForEach(
+        this.herEnabledMachines(),
+        (m: HerMachineOptionDto) => {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             Row({ space: 10 }) {
-              EnvironmentBadgeView({
-                platform: this.machinePlatformForId(m.machineId),
-                machineName: m.machineName,
-                online: m.online,
-                sizeVp: 20,
-                tiled: false,
-                showDot: true,
-                isDark: this.palette.isDark,
-              })
+              Badge({
+                count: m.unreadCount,
+                maxCount: 99,
+                position: BadgePosition.RightTop,
+                style: {
+                  color: this.palette.fixedLight,
+                  fontSize: 10.5,
+                  badgeSize: 16,
+                  badgeColor: this.palette.brandAccent,
+                },
+              }) {
+                EnvironmentBadgeView({
+                  platform: this.machinePlatformForId(m.machineId),
+                  machineName: m.machineName,
+                  online: m.online,
+                  sizeVp: 20,
+                  tiled: false,
+                  showDot: true,
+                  isDark: this.palette.isDark,
+                })
+              }
               Text(m.machineName)
                 .fontSize(14.5)
                 .fontWeight(m.machineId === this.herState.machineId ? FontWeight.Bold : FontWeight.Regular)
                 .fontColor(this.palette.ink)
                 .layoutWeight(1)
-              if (m.unreadCount > 0) {
-                Text(`${m.unreadCount}`)
-                  .fontSize(11.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF')
-                  .backgroundColor(this.palette.brandAccent)
-                  .borderRadius(10)
-                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              }
               if (m.machineId === this.herState.machineId) {
                 HermeshSymbol({
                   name: 'checkmark',
@@ -5752,24 +8132,30 @@ export struct HerPane {
               }
             }
             .width('100%')
-            .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-            .onClick(() => {
-              this.envPickerOpen = false;
-              const eng = AppStore.instance.getEngine();
-              if (eng !== null) {
-                triggerLightHaptic();
-                eng.her.selectMachine(m.machineId);
-              }
-            })
-          },
-          (m: HerMachineOptionDto) => `ep-${m.machineId}-${m.online ? 'up' : 'dn'}`
-        )
+          }
+          .borderRadius(0)
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .backgroundColor(Color.Transparent)
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .accessibilitySelected(m.machineId === this.herState.machineId)
+          .onClick(() => {
+            this.envPickerOpen = false;
+            const eng = AppStore.instance.getEngine();
+            if (eng !== null) {
+              eng.her.selectMachine(m.machineId);
+            }
+          })
+        },
+        (m: HerMachineOptionDto) => `ep-${m.machineId}-${m.online ? 'up' : 'dn'}`
+      )
 
-        Divider()
-          .color(this.palette.borderSubtle)
-          .strokeWidth(0.5)
-          .margin({ top: 4, bottom: 4 })
+      Divider()
+        .color(this.palette.borderSubtle)
+        .strokeWidth(0.5)
+        .margin({ top: 4, bottom: 4 })
 
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
         Row({ space: 10 }) {
           HermeshSymbol({
             name: 'plus',
@@ -5784,170 +8170,94 @@ export struct HerPane {
             .layoutWeight(1)
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-        .onClick(() => {
-          triggerLightHaptic();
-          this.envPickerOpen = false;
-          this.addEnvSheetOpen = true;
-        })
       }
-      .width(260)
-      .padding({ top: 6, bottom: 6 })
-      .margin({ left: 16, bottom: 104 })
-      .backgroundColor(this.palette.surface)
-      .borderRadius(18)
-      .border({ width: 0.5, color: this.palette.border })
-      .shadow({
-        radius: 24,
-        color: this.palette.isDark ? '#54000000' : '#22000000',
-        offsetX: 0,
-        offsetY: 8,
+      .borderRadius(0)
+      .buttonStyle(ButtonStyleMode.TEXTUAL)
+      .backgroundColor(Color.Transparent)
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      .onClick(() => {
+        this.envPickerOpen = false;
+        this.addEnvSheetOpen = true;
       })
     }
-    .width('100%')
-    .height('100%')
+    .width(260)
+    .padding({ top: 6, bottom: 6 })
+    .backgroundColor(this.palette.surface)
+    .borderRadius(18)
+    .border({ width: 0.5, color: this.palette.border })
   }
 
   @Builder
-  renderAddEnvironmentModal() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.addEnvSheetOpen = false;
+  renderAddEnvironmentSheetContent() {
+    Column({ space: 14 }) {
+      Row({ space: 8 }) {
+        HerSmallCatView({
+          sizeVp: 22,
+          filled: true,
         })
-
-      Column({ space: 14 }) {
-        Row({ space: 8 }) {
-          HerSmallCatView({
-            sizeVp: 22,
-            filled: true,
-          })
-          Text(L('Add an Environment'))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-          Blank()
+        Text(L('Add an Environment'))
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.ink)
+        Blank()
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
           Text(L('Close'))
             .fontSize(14)
             .fontColor(this.palette.inkSecondary)
-            .onClick(() => {
-              this.addEnvSheetOpen = false;
-            })
         }
-        .width('100%')
-
-        Text(L('Her’s conversations, files and model keys stay on that machine.'))
-          .fontSize(13.5)
-          .fontColor(this.palette.inkSecondary)
-          .width('100%')
-
-        Scroll() {
-          this.renderMachineChoicesList()
-        }
-        .align(Alignment.Top)
-        .constraintSize({ maxHeight: 380 })
+        .buttonStyle(ButtonStyleMode.TEXTUAL)
+        .backgroundColor(Color.Transparent)
+        .padding({ left: 8, right: 4, top: 4, bottom: 4 })
+        .onClick(() => {
+          this.addEnvSheetOpen = false;
+        })
       }
       .width('100%')
-      .constraintSize({ maxWidth: 560 })
-      .padding(20)
-      .backgroundColor(this.palette.bg)
-      .borderRadius({ topLeft: 24, topRight: 24 })
+
+      Text(L('Her’s conversations, files and model keys stay on that machine.'))
+        .fontSize(13.5)
+        .fontColor(this.palette.inkSecondary)
+        .width('100%')
+
+      Scroll() {
+        this.renderMachineChoicesList()
+      }
+      .align(Alignment.Top)
+      .constraintSize({ maxHeight: 380 })
     }
     .width('100%')
-    .height('100%')
   }
 
   @Builder
   renderAiSharingConsentModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.aiConsentDialogOpen = false;
-          this.pendingConsentPayload = null;
-        })
-
-      Column({ space: 14 }) {
-        Text(L('Share data with third-party AI?'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette.ink)
-
-        Text(
-          L(
-            'Data: messages, chat history, images, attachment contents, memory, and tool results, which may include data from connected services.\n\nPurpose: generate replies and perform Her’s tasks, including scheduled tasks on your computer.\n\nNote: Her sends data through your computer to the AI model service configured there, including any custom provider or gateway.'
-          )
-        )
-          .fontSize(13)
-          .lineHeight(19)
-          .fontColor(this.palette.inkSecondary)
-
-        Row({ space: 10 }) {
-          Button(L('Don’t Allow'))
-            .layoutWeight(1)
-            .height(40)
-            .fontSize(13.5)
-            .backgroundColor(this.palette.surfaceElevated)
-            .fontColor(this.palette.ink)
-            .borderRadius(12)
-            .onClick(() => {
-              this.aiConsentDialogOpen = false;
-              this.pendingConsentPayload = null;
-            })
-
-          Button(L('Allow AI Sharing'))
-            .layoutWeight(1)
-            .height(40)
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Bold)
-            .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
-            .borderRadius(12)
-            .onClick(() => {
-              AppStore.instance.setBoolPref('her-ai-consent', true);
-              this.aiConsentDialogOpen = false;
-              const pending = this.pendingConsentPayload;
-              this.pendingConsentPayload = null;
-              if (pending !== null) {
-                this.composerText = '';
-                this.stagedPhotos = [];
-                this.stagedFiles = [];
-                this.stagedQuotes = [];
-                this.executeSendPayload(pending);
-              }
-            })
+    NativeConfirmDialogHost({
+      title: L('Share data with third-party AI?'),
+      message: this.consentDisclosureText(),
+      confirmLabel: L('Allow AI Sharing'),
+      cancelLabel: L('Don’t Allow'),
+      destructive: false,
+      palette: this.palette,
+      onConfirm: () => {
+        AppStore.instance.setBoolPref('her-ai-consent', true);
+        this.aiConsentDialogOpen = false;
+        const pending = this.pendingConsentPayload;
+        this.pendingConsentPayload = null;
+        if (pending !== null) {
+          this.dispatchPendingPayload(pending);
         }
-        .width('100%')
-      }
-      .width('88%')
-      .constraintSize({ maxWidth: 400 })
-      .padding(20)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      },
+      onCancel: () => {
+        this.aiConsentDialogOpen = false;
+        this.pendingConsentPayload = null;
+        this.quickAnsweringKey = '';
+      },
+    })
   }
 
   @Builder
   renderMarkNoteModal() {
     if (this.markSheetQuote !== null) {
-      Stack() {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#66000000')
-          .onClick(() => {
-            this.editingStagedQuoteIndex = -1;
-            this.markSheetQuote = null;
-          })
-
         Column({ space: 12 }) {
           Text(L('Mark'))
             .fontSize(17)
@@ -5959,7 +8269,7 @@ export struct HerPane {
               .width(3)
               .height(42)
               .borderRadius(1.5)
-              .backgroundColor('#E8A000')
+              .backgroundColor(this.palette.mark)
 
             Column({ space: 2 }) {
               Text(
@@ -6007,6 +8317,7 @@ export struct HerPane {
               .layoutWeight(1)
               .height(40)
               .fontSize(14)
+              .buttonStyle(ButtonStyleMode.NORMAL)
               .backgroundColor(this.palette.surfaceElevated)
               .fontColor(this.palette.ink)
               .borderRadius(12)
@@ -6020,8 +8331,9 @@ export struct HerPane {
               .height(40)
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
+              .buttonStyle(ButtonStyleMode.EMPHASIZED)
               .backgroundColor(this.palette.brandAccent)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
               .borderRadius(12)
               .onClick(() => {
                 this.commitMarkNote();
@@ -6029,72 +8341,122 @@ export struct HerPane {
           }
           .width('100%')
         }
-        .width('88%')
-        .constraintSize({ maxWidth: 400 })
-        .padding(18)
-        .backgroundColor(this.palette.surface)
-        .borderRadius(20)
-        .border({ width: 0.5, color: this.palette.border })
-        .shadow({
-          radius: 24,
-          color: this.palette.isDark ? '#54000000' : '#22000000',
-          offsetX: 0,
-          offsetY: 8,
-        })
-      }
-      .width('100%')
-      .height('100%')
+        .width('100%')
     }
   }
 
   @Builder
-  renderDeliverablePreviewModal() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#66000000')
-        .onClick(() => {
-          this.previewSheetOpen = false;
-        })
+  renderDeliverablePreviewSheet() {
+    Column() {
+      this.renderDeliverablePreviewBody(false)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.palette.surface)
+  }
 
-      Column({ space: 12 }) {
-        Row({ space: 10 }) {
-          Text(this.previewTitle)
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .layoutWeight(1)
+  @Builder
+  renderDeliverablePreviewBody(isSidePane: boolean) {
+    Column({ space: this.previewToolbarHidden ? 0 : 12 }) {
+        if (!this.previewToolbarHidden) {
+          Row({ space: 10 }) {
+            Text(this.previewTitle)
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
 
-          if (this.previewLocalBytes !== null) {
-            Text(L('Save'))
-              .fontSize(14)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.brandAccent)
+            if (this.previewImageBase64.length > 0) {
+              SaveButton({
+                icon: SaveIconStyle.FULL_FILLED,
+                text: SaveDescription.SAVE_IMAGE,
+              })
+                .height(30)
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.brandAccent)
+                .backgroundColor(this.palette.surfaceElevated)
+                .borderRadius(15)
+                .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+                  if (result === SaveButtonOnClickResult.SUCCESS) {
+                    void this.savePreviewImageToPhotos();
+                  }
+                })
+            }
+
+            if (this.previewLocalBytes !== null) {
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Share'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+              .onClick(() => {
+                const b = this.previewLocalBytes;
+                if (b !== null) {
+                  AppStore.instance.shareBytes(this.previewTitle, b);
+                }
+              })
+
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Save'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
               .onClick(() => {
                 const b = this.previewLocalBytes;
                 if (b !== null) {
                   AppStore.instance.saveBytesWithDocumentPicker(this.previewTitle, b);
                 }
               })
-          }
+            }
 
-          Text(L('Close'))
-            .fontSize(14)
-            .fontColor(this.palette.inkSecondary)
+            if (this.readingFile) {
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Text(L('Hide'))
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.brandAccent)
+              }
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+              .onClick(() => {
+                this.closePreview(true);
+              })
+            }
+            Button({ type: ButtonType.Capsule, stateEffect: true }) {
+              Text(L('Close'))
+                .fontSize(14)
+                .fontColor(this.palette.inkSecondary)
+            }
+            .buttonStyle(ButtonStyleMode.TEXTUAL)
+            .backgroundColor(Color.Transparent)
+            .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .onClick(() => {
-              this.previewSheetOpen = false;
+              this.closePreview(false);
             })
+          }
+          .width('100%')
         }
-        .width('100%')
 
-        Scroll() {
+        Scroll(this.previewScroll) {
           Column() {
             if (this.previewImageBase64.length > 0) {
               Image(`data:${this.previewImageMime};base64,${this.previewImageBase64}`)
                 .width('100%')
                 .objectFit(ImageFit.Contain)
+            } else if (this.previewCodeText.length > 0) {
+              this.renderPreviewCodeLines()
             } else {
               MarkdownView({
                 markdown: this.previewMarkdown,
@@ -6104,20 +8466,52 @@ export struct HerPane {
             }
           }
           .width('100%')
+          .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+            this.previewHeight = Number(size.height);
+            this.alignPreview();
+          })
         }
+        .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+          this.previewViewport = Number(size.height);
+          this.alignPreview();
+        })
+        .onWillScroll((_x: number, dy: number, _state: ScrollState, source: ScrollSource) => {
+          if (source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION &&
+            source !== ScrollSource.EDGE_EFFECT) {
+            this.previewMoved = true;
+            try {
+              const off = this.previewScroll.currentOffset();
+              if (off === undefined || off === null || !Number.isFinite(off.yOffset)) {
+                return;
+              }
+              const curY = off.yOffset;
+              if (dy > 4 && curY > 60 && !this.previewToolbarHidden) {
+                this.previewToolbarHidden = true;
+              } else if ((dy < -4 || curY <= 0) && this.previewToolbarHidden) {
+                this.previewToolbarHidden = false;
+              }
+            } catch {
+              // Scroller not yet attached
+            }
+          }
+        })
         .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')
       }
-      .width('92%')
-      .constraintSize({ maxWidth: 600 })
-      .height('80%')
-      .padding(18)
-      .backgroundColor(this.palette.surface)
-      .borderRadius(20)
-      .border({ width: 0.5, color: this.palette.border })
-    }
-    .width('100%')
-    .height('100%')
+      .width('100%')
+      .height('100%')
+      .padding(isSidePane ? 16 : 18)
+  }
+
+  @Builder
+  renderInlineImageGallery() {
+    ImageLightbox({
+      items: this.inlineGalleryItems,
+      start: this.inlineGalleryStart,
+      close: () => {
+        this.inlineGalleryOpen = false;
+      },
+    })
   }
 }

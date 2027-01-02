@@ -104,6 +104,15 @@ func TestHuaweiPushAlertRetractAndDeadToken(t *testing.T) {
 	if pl["extraData"] != string(payload) {
 		t.Fatalf("extraData mismatch: %v", pl["extraData"])
 	}
+	notif, _ := pl["notification"].(map[string]any)
+	if fg, ok := notif["foregroundShow"].(bool); !ok || fg {
+		t.Fatalf("expected foregroundShow=false, got %v", notif["foregroundShow"])
+	}
+	clickAction, _ := notif["clickAction"].(map[string]any)
+	clickData, _ := clickAction["data"].(map[string]any)
+	if clickData["hermesh_thread"] != "abcd1234abcd1234" {
+		t.Fatalf("expected clickAction.data.hermesh_thread, got %v", clickAction)
+	}
 
 	// 2. Background retraction -> push-type=6 and reuses cached OAuth token.
 	if err := router.Push(context.Background(), Push{

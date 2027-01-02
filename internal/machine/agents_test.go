@@ -193,7 +193,7 @@ func (p *limitsProbe) Discover(context.Context) rt.Info {
 	return rt.Info{Name: p.name, Available: true, Version: "1.5.16", LoggedIn: p.loggedIn.Load()}
 }
 
-func (p *limitsProbe) ReadLimits(context.Context) *rt.Limits {
+func (p *limitsProbe) ReadLimits(context.Context) (*rt.Limits, error) {
 	p.limitRuns.Add(1)
 	return &rt.Limits{
 		Windows: []rt.LimitWindow{{
@@ -202,7 +202,7 @@ func (p *limitsProbe) ReadLimits(context.Context) *rt.Limits {
 			ResetsAt:    time.Now().Add(4 * time.Hour).UTC().Truncate(time.Second),
 			Group:       "Gemini Models",
 		}},
-	}
+	}, nil
 }
 
 func TestCheckLimitsOnlyWhenAsked(t *testing.T) {

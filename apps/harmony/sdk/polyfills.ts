@@ -184,12 +184,112 @@ class PureAbortController {
   }
 }
 
+interface HostEncoderInstance {
+  encode?: (input: string) => Uint8Array;
+  encodeInto?: (input: string, dest?: Uint8Array) => Uint8Array | { read: number; written: number };
+}
+
+interface HostDecoderInstance {
+  decode?: (input?: ArrayBufferView | ArrayBuffer, options?: { stream?: boolean }) => string;
+  decodeToString?: (input: Uint8Array, options?: { stream?: boolean }) => string;
+  decodeWithStream?: (input: Uint8Array, options?: { stream?: boolean }) => string;
+}
+
+type HostEncoderCtor = new (encoding?: string) => HostEncoderInstance;
+type HostDecoderCtor = {
+  new (encoding?: string, options?: { fatal?: boolean; ignoreBOM?: boolean }): HostDecoderInstance;
+  create?: (encoding?: string, options?: { fatal?: boolean; ignoreBOM?: boolean }) => HostDecoderInstance;
+};
+
+function wrapHostTextEncoder(Ctor: HostEncoderCtor): typeof PureUtf8TextEncoder {
+  return class NativeHostTextEncoder extends PureUtf8TextEncoder {
+    private readonly native: HostEncoderInstance | null;
+
+    constructor() {
+      super();
+      let inst: HostEncoderInstance | null = null;
+      try {
+        inst = new Ctor("utf-8");
+      } catch {
+        try {
+          inst = new Ctor();
+        } catch {
+          inst = null;
+        }
+      }
+      this.native = inst;
+    }
+
+    override encode(input: string = ""): Uint8Array {
+      if (input.length === 0) return new Uint8Array(0);
+      if (this.native) {
+        if (typeof this.native.encode === "function") {
+          return this.native.encode(input);
+        }
+        if (typeof this.native.encodeInto === "function") {
+          const out = this.native.encodeInto(input);
+          if (out instanceof Uint8Array) return out;
+        }
+      }
+      return super.encode(input);
+    }
+  };
+}
+
+function wrapHostTextDecoder(Ctor: HostDecoderCtor): typeof PureUtf8TextDecoder {
+  return class NativeHostTextDecoder extends PureUtf8TextDecoder {
+    private readonly native: HostDecoderInstance | null;
+
+    constructor(label: string = "utf-8", options?: { fatal?: boolean; ignoreBOM?: boolean }) {
+      super(label, options);
+      let inst: HostDecoderInstance | null = null;
+      try {
+        if (typeof Ctor.create === "function") {
+          inst = Ctor.create(label, options);
+        } else {
+          inst = new Ctor(label, options);
+        }
+      } catch {
+        inst = null;
+      }
+      this.native = inst;
+    }
+
+    override decode(input?: ArrayBufferView | ArrayBuffer, options?: { stream?: boolean }): string {
+      if (!input) return "";
+      const u8 =
+        input instanceof Uint8Array
+          ? input
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input)
+            : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+      if (u8.byteLength === 0) return "";
+      if (this.native) {
+        if (typeof this.native.decode === "function") {
+          return this.native.decode(u8, options);
+        }
+        if (typeof this.native.decodeToString === "function") {
+          return this.native.decodeToString(u8, options);
+        }
+        if (typeof this.native.decodeWithStream === "function") {
+          return this.native.decodeWithStream(u8, options);
+        }
+      }
+      return super.decode(u8);
+    }
+  };
+}
+
 export function installArkJsPolyfills(host: ArkJsHostConstructors = {}): void {
   const g = globalThis as Record<string, unknown>;
-  if (typeof g.TextEncoder !== "function") {
-    g.TextEncoder = typeof host.TextEncoder === "function" ? host.TextEncoder : PureUtf8TextEncoder;
+  if (typeof host.TextEncoder === "function") {
+    g.TextEncoder = wrapHostTextEncoder(host.TextEncoder as HostEncoderCtor);
+  } else if (typeof g.TextEncoder !== "function") {
+    g.TextEncoder = PureUtf8TextEncoder;
   }
-  if (typeof g.TextDecoder !== "function") {
+  if (typeof host.TextDecoder === "function") {
+    g.TextDecoder = wrapHostTextDecoder(host.TextDecoder as HostDecoderCtor);
+  } else if (typeof g.TextDecoder !== "function") {
     g.TextDecoder = PureUtf8TextDecoder;
   }
   if (typeof g.URL !== "function" && typeof host.URL === "function") {

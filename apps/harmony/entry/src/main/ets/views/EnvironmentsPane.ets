@@ -2,7 +2,10 @@
 // who may use which one, with a line for each session that has not finished; under it a card for every environment, or,
 // a node of the map picked, the sessions through it. Pairing is in the bar's +.
 
+import { SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
 import {
+  hermeshImmersiveMaterial,
+  hermeshPointLightEffect,
   AgentLogoView,
   EnvironmentBadgeView,
   HermeshMarkView,
@@ -13,10 +16,11 @@ import {
   LIGHT_PALETTE,
   MovingMarkView,
   RunningWaveDotsView,
-  triggerLightHaptic,
   TrustedShieldGlyphView,
 } from '../design/Theme';
 import {
+  cachedEnvironmentCards,
+  cachedLinkMap,
   EnvironmentAgentDto,
   EnvironmentCardDto,
   L,
@@ -32,6 +36,7 @@ import {
 } from '../gen/hermesh_sdk';
 import { AppStore, createRouteEntry, createSheetEntry } from '../model/AppModel';
 import {
+  MachineMenuItems,
   formatPlatformLabel,
   launchRemoteDesktopForMachine,
   machineSupportsRemoteDesktop,
@@ -161,7 +166,6 @@ function showsScreen(m: MachineDto | null): boolean {
 function openRemoteDesktop(machineId: string): void {
   const m: MachineDto | null = findMachine(machineId);
   if (m !== null) {
-    triggerLightHaptic();
     launchRemoteDesktopForMachine(m);
   }
 }
@@ -176,7 +180,6 @@ export struct EnvironmentsPane {
   @State hideMenuButton: boolean =
     AppStore.instance.isSidebarExpanded() || AppStore.instance.isRailVisible();
   @State attentionCount: number = AppStore.instance.attentionCount();
-  @State plusMenuOpen: boolean = false;
 
   @State map: LinkMapDto = EMPTY_MAP;
   @State pickedNodeId: string = '';
@@ -201,12 +204,6 @@ export struct EnvironmentsPane {
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
       this.refresh();
     });
-    this.cometIntervalId = setInterval(() => {
-      if (this.map.anyAtWork) {
-        this.cometClockSec += 0.04;
-        this.drawLinkMapCanvas();
-      }
-    }, 40);
     this.clockIntervalId = setInterval(() => {
       if (this.map.pickedNodeId.length > 0) {
         this.nowEpochSec = Math.floor(Date.now() / 1000);
@@ -219,7 +216,7 @@ export struct EnvironmentsPane {
       this.unsubscribeStore();
       this.unsubscribeStore = null;
     }
-    clearInterval(this.cometIntervalId);
+    this.stopCometTimer();
     clearInterval(this.clockIntervalId);
     clearTimeout(this.ringTimerId);
   }
@@ -231,7 +228,8 @@ export struct EnvironmentsPane {
     this.hideMenuButton = s.isSidebarExpanded() || s.isRailVisible();
     this.attentionCount = s.attentionCount();
     const eng = s.getEngine();
-    const cards: Array<EnvironmentCardDto> = eng !== null ? eng.getEnvironmentCards() : [];
+    const cards: Array<EnvironmentCardDto> = this.world.cached ? cachedEnvironmentCards(this.world) :
+      eng !== null ? eng.getEnvironmentCards() : [];
     if (JSON.stringify(cards) !== JSON.stringify(this.cards)) {
       this.cards = cards;
     }
@@ -239,17 +237,52 @@ export struct EnvironmentsPane {
     this.ringShownMachine();
   }
 
+  private isLiveAwake(): boolean {
+    const s = AppStore.instance;
+    return (
+      !s.isBackgrounded &&
+      !s.drawerOpen &&
+      !s.accountSheetOpen &&
+      s.activeSheet === null &&
+      s.routeStack.length === 0 &&
+      s.activeScreen === null
+    );
+  }
+
+  private stopCometTimer(): void {
+    if (this.cometIntervalId >= 0) {
+      clearInterval(this.cometIntervalId);
+      this.cometIntervalId = -1;
+    }
+  }
+
+  private ensureCometTimer(): void {
+    if (this.cometIntervalId >= 0) return;
+    if (!this.isLiveAwake() || !this.map.anyAtWork) return;
+    // Comet dots on the canvas still need frames, but only while the map actually has work to draw.
+    this.cometIntervalId = setInterval(() => {
+      if (!this.isLiveAwake() || !this.map.anyAtWork) {
+        this.stopCometTimer();
+        return;
+      }
+      this.cometClockSec += 0.04;
+      this.drawLinkMapCanvas();
+    }, 40);
+  }
+
   private refreshMap(): void {
     const eng = AppStore.instance.getEngine();
-    let map: LinkMapDto = eng !== null ? eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId) : EMPTY_MAP;
+    let map: LinkMapDto = this.world.cached ? cachedLinkMap(this.world, this.linkMapWidthVp, this.pickedNodeId) :
+      eng !== null ? eng.getLinkMap(this.linkMapWidthVp, this.pickedNodeId) : EMPTY_MAP;
     // A node that is gone is not picked.
-    if (eng !== null && this.pickedNodeId.length > 0 && map.pickedNodeId.length === 0) {
+    if (!this.world.cached && eng !== null && this.pickedNodeId.length > 0 && map.pickedNodeId.length === 0) {
       this.pickedNodeId = '';
       map = eng.getLinkMap(this.linkMapWidthVp, '');
     }
     if (JSON.stringify(map) !== JSON.stringify(this.map)) {
       this.map = map;
     }
+    this.ensureCometTimer();
     this.drawLinkMapCanvas();
   }
 
@@ -289,7 +322,7 @@ export struct EnvironmentsPane {
       if (top < 0 || bottom > ui.px2vp(page.size.height)) {
         this.pageScroller.scrollTo({
           xOffset: 0,
-          yOffset: this.pageScroller.currentOffset().yOffset + top - 12,
+          yOffset: (this.pageScroller.currentOffset()?.yOffset ?? 0) + top - 12,
           animation: true,
         });
       }
@@ -393,7 +426,7 @@ export struct EnvironmentsPane {
     const liveHex: string = this.liveMapStrokeHex();
 
     // Radial hub glow when any edge is actively working (matching LinkMapView.swift:36-40)
-    if (map.anyAtWork) {
+    if (map.anyAtWork && !this.palette.isDark) {
       ctx.save();
       const glow = ctx.createRadialGradient(map.hubX, map.hubY, 4, map.hubX, map.hubY, 52);
       glow.addColorStop(0, hexWithAlpha(liveHex, 0.22));
@@ -409,7 +442,7 @@ export struct EnvironmentsPane {
     for (let i: number = 0; i < map.nodes.length; i++) {
       const n: LinkMapNodeDto = map.nodes[i];
       const c: LinkMapBezierDto = n.hubCurve;
-      const baseAlpha: number = 0.13 * (n.lit ? 1.0 : 0.14);
+      const baseAlpha: number = 0.13 * n.baseLinkOpacity;
 
       ctx.save();
       ctx.beginPath();
@@ -427,7 +460,7 @@ export struct EnvironmentsPane {
 
       // Weighted active session curve (checks n.activeLit for focused segment opacity matching LinkMapView.swift:114)
       if (n.activeStrokeWidth > 0) {
-        const segOpacity: number = n.activeLit ? 1.0 : 0.14;
+        const segOpacity: number = n.activeSegmentOpacity;
         const segAlpha: number = Math.min(0.8, 0.58 + 0.06 * Math.max(0, n.activeCount - 1));
         ctx.save();
         ctx.beginPath();
@@ -446,7 +479,7 @@ export struct EnvironmentsPane {
     let atWorkIdx: number = 0;
     for (let i: number = 0; i < map.edges.length; i++) {
       const edge: LinkMapEdgeDto = map.edges[i];
-      if (!edge.atWork || !edge.lit) {
+      if (!edge.cometVisible) {
         continue;
       }
       const lap: number = 4.2 + atWorkIdx * 0.6;
@@ -519,10 +552,14 @@ export struct EnvironmentsPane {
     return false;
   }
 
+  private machineVisualKindForNode(node: LinkMapNodeDto): string {
+    return this.world.machines.find((m: MachineDto) => m.machineId === node.rawId)?.visualKind ?? 'linux';
+  }
+
   private machinePlatformForNode(node: LinkMapNodeDto): string {
     for (let i: number = 0; i < this.world.machines.length; i++) {
       const m: MachineDto = this.world.machines[i];
-      if (m.machineId === node.rawId || m.name === node.title) {
+      if (m.machineId === node.rawId) {
         return m.platform.length > 0 ? m.platform : 'macos';
       }
     }
@@ -530,7 +567,6 @@ export struct EnvironmentsPane {
   }
 
   private openPlusMenuSheet(sheetKind: string): void {
-    this.plusMenuOpen = false;
     AppStore.instance.openSheet(createSheetEntry(sheetKind));
   }
 
@@ -547,7 +583,7 @@ export struct EnvironmentsPane {
       Column() {
         this.renderNavigationBar()
 
-        if (!this.world.loaded) {
+        if (!this.world.loaded && !this.world.cached) {
           // Nothing kept yet: the first launch, or after joining.
           Column({ space: 12 }) {
             MovingMarkView({
@@ -585,21 +621,6 @@ export struct EnvironmentsPane {
       .width('100%')
       .height('100%')
 
-      // Trailing '+' Popover Menu with full-screen transparent outside-tap backdrop
-      if (this.plusMenuOpen) {
-        Stack({ alignContent: Alignment.TopEnd }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .onClick(() => {
-              this.plusMenuOpen = false;
-            })
-
-          this.renderPlusDropdownMenu()
-        }
-        .width('100%')
-        .height('100%')
-      }
     }
     .width('100%')
     .height('100%')
@@ -611,39 +632,39 @@ export struct EnvironmentsPane {
     Row() {
       // Leading 44x44 Menu button (hidden when sidebar expanded or rail visible)
       if (!this.hideMenuButton) {
-        Stack({ alignContent: Alignment.TopEnd }) {
-          Row() {
+        Badge({
+          value: '',
+          position: BadgePosition.RightTop,
+          style: {
+            badgeSize: this.attentionCount > 0 ? 9 : 0,
+            badgeColor: this.palette.indicatorOrange,
+          },
+        }) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
             HermeshSymbol({
               name: 'sidebar.left',
               sizeVp: 18,
               color: this.palette.ink,
             })
           }
+          .padding(0)
           .width(44)
           .height(44)
-          .borderRadius(22)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
-          .justifyContent(FlexAlign.Center)
-
-          if (this.attentionCount > 0) {
-            Row()
-              .width(9)
-              .height(9)
-              .borderRadius(4.5)
-              .backgroundColor(this.palette.indicatorOrange)
-              .margin({ top: 2, right: 2 })
-          }
+          .border({ width: 0.5, color: this.palette.border })
+          .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+          .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+          .accessibilityText(L('Menu'))
+          .onClick(() => {
+            AppStore.instance.setDrawerOpen(true);
+          })
         }
         .width(44)
         .height(44)
-        .onClick(() => {
-          triggerLightHaptic();
-          AppStore.instance.setDrawerOpen(true);
-        })
       } else {
         Row().width(44).height(44)
       }
-
       // Centered SyncLine (MovingMarkView / HermeshMarkView + text) when syncing/offline, else the title
       if (this.syncText.length > 0) {
         Row({ space: 7 }) {
@@ -688,8 +709,8 @@ export struct EnvironmentsPane {
           .layoutWeight(1)
       }
 
-      // Trailing 44x44 '+' menu button
-      Row() {
+      // Trailing 44x44 '+' menu button with native Menu
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
         HermeshSymbol({
           name: 'plus',
           sizeVp: 19,
@@ -697,15 +718,16 @@ export struct EnvironmentsPane {
           strokeWidth: 2.0,
         })
       }
+      .padding(0)
       .width(44)
       .height(44)
-      .borderRadius(22)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(this.palette.surface)
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => {
-        triggerLightHaptic();
-        this.plusMenuOpen = !this.plusMenuOpen;
-      })
+      .border({ width: 0.5, color: this.palette.border })
+      .systemMaterial(hermeshImmersiveMaterial(this.palette.isDark, uiMaterial.ImmersiveStyle.THIN, true))
+      .visualEffect(hermeshPointLightEffect(this.palette.isDark, false))
+      .accessibilityText(L('Add'))
+      .bindMenu(this.renderPlusDropdownMenu())
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 8, bottom: 8 })
@@ -713,56 +735,40 @@ export struct EnvironmentsPane {
 
   @Builder
   renderPlusDropdownMenu() {
-    Column({ space: 2 }) {
-      this.renderPlusMenuItem('link', L('Connect an Agent…'), () => {
-        this.openPlusMenuSheet('ConnectAgent');
+    Menu() {
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.link')).fontColor([this.palette.inkSecondary]),
+        content: L('Connect an Agent…'),
       })
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
-      this.renderPlusMenuItem('desktopcomputer', L('Add Environment…'), () => {
-        this.openPlusMenuSheet('AddMachine');
-      })
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
-      this.renderPlusMenuItem('qrcode.viewfinder', L('Scan a Code…'), () => {
-        this.openPlusMenuSheet('Scan');
-      })
-      Row().width('100%').height(0.5).backgroundColor(this.palette.border)
-      this.renderPlusMenuItem('number', L('Enter a Pairing Code…'), () => {
-        this.openPlusMenuSheet('EnterCode');
-      })
-    }
-    .width(240)
-    .margin({ top: 58, right: 16 })
-    .backgroundColor(this.palette.isDark ? '#242429' : '#FFFFFF')
-    .borderRadius(16)
-    .border({ width: 0.5, color: this.palette.border })
-    .shadow({ radius: 20, color: 'rgba(0, 0, 0, 0.20)', offsetX: 0, offsetY: 6 })
-  }
-
-  @Builder
-  renderPlusMenuItem(symbolName: string, title: string, onTap: () => void) {
-    Row({ space: 10 }) {
-      Row() {
-        HermeshSymbol({
-          name: symbolName,
-          sizeVp: 17,
-          color: this.palette.inkSecondary,
+        .onClick(() => {
+          this.openPlusMenuSheet('ConnectAgent');
         })
-      }
-      .width(20)
-      .justifyContent(FlexAlign.Center)
-
-      Text(title)
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink)
-        .layoutWeight(1)
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.desktop')).fontColor([this.palette.inkSecondary]),
+        content: L('Add Environment…'),
+      })
+        .onClick(() => {
+          this.openPlusMenuSheet('AddMachine');
+        })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.barcode_viewfinder')).fontColor([this.palette.inkSecondary]),
+        content: L('Scan a Code…'),
+      })
+        .onClick(() => {
+          if (AppStore.instance.isDemo) {
+            AppStore.instance.openSheet(createSheetEntry('Scan'));
+          } else {
+            AppStore.instance.scanAndRouteQr();
+          }
+        })
+      MenuItem({
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.hash')).fontColor([this.palette.inkSecondary]),
+        content: L('Enter a Pairing Code…'),
+      })
+        .onClick(() => {
+          this.openPlusMenuSheet('EnterCode');
+        })
     }
-    .width('100%')
-    .padding({ left: 14, right: 14, top: 11, bottom: 11 })
-    .onClick(() => {
-      triggerLightHaptic();
-      onTap();
-    })
   }
 
   @Builder
@@ -788,13 +794,12 @@ export struct EnvironmentsPane {
         .width(50)
         .height(50)
         .borderRadius(25)
-        .backgroundColor(this.palette.isDark ? this.palette.surfaceElevated : '#FFFFFF')
+        .backgroundColor(this.palette.menu)
         .border({ width: 0.8, color: hexWithAlpha(this.palette.ink, 0.1) })
-        .shadow({ radius: 14, color: 'rgba(0, 0, 0, 0.14)', offsetX: 0, offsetY: 2 })
+        .shadow(this.palette.isDark ? { radius: 0, color: Color.Transparent } : { radius: 14, color: 'rgba(0, 0, 0, 0.14)', offsetX: 0, offsetY: 2 })
         .justifyContent(FlexAlign.Center)
         .offset({ x: this.map.hubX - 25, y: this.map.hubY - 25 })
         .onClick(() => {
-          triggerLightHaptic();
           this.pick('');
         })
 
@@ -826,7 +831,7 @@ export struct EnvironmentsPane {
             this.renderLinkMapNodeOverlay(node)
           },
           (node: LinkMapNodeDto) =>
-            `lm-node-${node.id}-${node.selected}-${node.lit}-${node.activeLit}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
+            `lm-node-${node.id}-${this.machineVisualKindForNode(node)}-${node.selected}-${node.lit}-${node.activeLit}-${node.offline}-${node.x}-${node.y}-${node.width}-${node.agents.length}-${this.palette.isDark}`
         )
       }
       .width('100%')
@@ -893,7 +898,7 @@ export struct EnvironmentsPane {
             ? this.palette.brandAccentSoft
             : this.palette.isDark
               ? this.palette.surfaceElevated
-              : '#F5F6FA'
+              : this.palette.surfaceCode
         )
         .borderRadius(14)
         .border({
@@ -901,13 +906,13 @@ export struct EnvironmentsPane {
           color: node.selected ? this.palette.brandAccent : hexWithAlpha(this.palette.ink, 0.08),
         })
         .onClick(() => {
-          triggerLightHaptic();
           this.pick(this.pickedNodeId === node.id ? '' : node.id);
         })
       } else {
         Column({ space: 4 }) {
           Row({ space: 6 }) {
             EnvironmentBadgeView({
+              visualKind: this.machineVisualKindForNode(node),
               platform: this.machinePlatformForNode(node),
               machineName: node.title,
               online: !node.offline,
@@ -954,7 +959,7 @@ export struct EnvironmentsPane {
             ? this.palette.brandAccentSoft
             : this.palette.isDark
               ? this.palette.surfaceElevated
-              : '#F5F6FA'
+              : this.palette.surfaceCode
         )
         .borderRadius(14)
         .border({
@@ -962,14 +967,13 @@ export struct EnvironmentsPane {
           color: node.selected ? this.palette.brandAccent : hexWithAlpha(this.palette.ink, 0.08),
         })
         .onClick(() => {
-          triggerLightHaptic();
           this.pick(this.pickedNodeId === node.id ? '' : node.id);
         })
       }
     }
     .width(node.width)
     .height(node.height)
-    .opacity(node.lit ? 1.0 : 0.14)
+    .opacity(node.displayOpacity)
     .offset({ x: node.x, y: node.y })
   }
 
@@ -1043,7 +1047,6 @@ export struct EnvironmentsPane {
     .borderRadius(26)
     .border({ width: 1, color: this.palette.inkTertiary })
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openSheet(createSheetEntry('AddMachine'));
     })
   }
@@ -1061,17 +1064,16 @@ export struct EnvironmentsPane {
           .layoutWeight(1)
 
         if (this.pickedScreenMachineId().length > 0) {
-          Row({ space: 4 }) {
-            HermeshSymbol({
-              name: 'display',
-              sizeVp: 14,
-              color: this.palette.brandAccent,
-            })
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
             Text(L('Remote Desktop'))
               .fontSize(13)
-              .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.brandAccent)
           }
+          .id('through-remote-desktop')
+          .buttonStyle(ButtonStyleMode.TEXTUAL)
+          .backgroundColor(Color.Transparent)
+          .borderRadius(8)
+          .padding({ left: 6, right: 12, top: 8, bottom: 8 })
           .onClick(() => {
             openRemoteDesktop(this.pickedScreenMachineId());
           })
@@ -1082,7 +1084,6 @@ export struct EnvironmentsPane {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.brandAccent)
           .onClick(() => {
-            triggerLightHaptic();
             this.pick('');
           })
       }
@@ -1186,7 +1187,6 @@ export struct EnvironmentsPane {
     .padding({ left: 16, right: 16, top: 10, bottom: 10 })
     .alignItems(HorizontalAlign.Start)
     .onClick(() => {
-      triggerLightHaptic();
       AppStore.instance.openSession(s);
     })
   }
@@ -1219,22 +1219,8 @@ struct EnvironmentCardView {
 
   @Builder
   renderContextMenu() {
-    Menu() {
-      if (this.remoteDesktop) {
-        MenuItem({ content: L('Remote Desktop') })
-          .onClick(() => {
-            openRemoteDesktop(this.card.machineId);
-          })
-      } else if (!this.card.online) {
-        MenuItem({ content: L('Remote Desktop'), labelInfo: L('Offline') })
-          .enabled(false)
-      }
-
-      MenuItem({ content: L('New Session on %@', this.card.name) })
-        .onClick(() => {
-          triggerLightHaptic();
-          AppStore.instance.openRoot('NewSession', this.card.machineId);
-        })
+    if (findMachine(this.card.machineId) !== null) {
+      MachineMenuItems(findMachine(this.card.machineId)!, true, true)
     }
   }
 
@@ -1255,7 +1241,6 @@ struct EnvironmentCardView {
       .backgroundColor(this.palette.surface)
       .borderRadius(26)
       .onClick(() => {
-        triggerLightHaptic();
         AppStore.instance.pushRoute(createRouteEntry('Machine', this.card.machineId, this.card.machineId));
       })
       .bindContextMenu(this.renderContextMenu(), ResponseType.LongPress)

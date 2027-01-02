@@ -1495,18 +1495,38 @@ func filterLANAddrs(addrs []string) []string {
 	return out
 }
 
-func localGlobalIPv6s() []string {
-	ifaces, err := anet.Interfaces()
+// defaultRouteGlobalIPv6 performs a zero-packet UDP6 route lookup to learn the
+// kernel's preferred source global unicast IPv6 for outbound internet traffic.
+// Returns "" when no global IPv6 default route exists (or when routed via ULA).
+var defaultRouteGlobalIPv6 = func() string {
+	conn, err := net.DialTimeout("udp6", "[2606:4700:4700::1111]:443", 50*time.Millisecond)
 	if err != nil {
-		return nil
+		return ""
 	}
-	seen := map[string]bool{}
+	defer conn.Close()
+	ua, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || ua.IP == nil || ua.IP.To4() != nil || !ua.IP.IsGlobalUnicast() || !transport.UsableInterfaceIP(ua.IP) {
+		return ""
+	}
+	return ua.IP.String()
+}
+
+func selectLocalGlobalIPv6s(ifaces []net.Interface, addrsOf func(*net.Interface) ([]net.Addr, error), preferredIP string) []string {
+	type ifacePrefix struct {
+		iface string
+		p64   [8]byte
+	}
+	seenIP := map[string]bool{}
+	seenPrefix := map[ifacePrefix]int{}
 	var out []string
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+	preferredFound := false
+
+	for i := range ifaces {
+		iface := ifaces[i]
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || !transport.UsableInterface(iface.Name) {
 			continue
 		}
-		addrs, err := anet.InterfaceAddrsByInterface(&iface)
+		addrs, err := addrsOf(&iface)
 		if err != nil {
 			continue
 		}
@@ -1518,21 +1538,57 @@ func localGlobalIPv6s() []string {
 			case *net.IPAddr:
 				ip = v.IP
 			}
-			if ip == nil || ip.To4() != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() {
+			if ip == nil || ip.To4() != nil || !ip.IsGlobalUnicast() || !transport.UsableInterfaceIP(ip) {
 				continue
 			}
 			s := ip.String()
-			if seen[s] {
+			if seenIP[s] {
 				continue
 			}
-			seen[s] = true
-			out = append(out, s)
+			seenIP[s] = true
+			var k ifacePrefix
+			k.iface = iface.Name
+			if v6 := ip.To16(); v6 != nil {
+				copy(k.p64[:], v6[:8])
+			}
+			if idx, dup := seenPrefix[k]; dup {
+				if preferredIP != "" && s == preferredIP {
+					out[idx] = s
+					preferredFound = true
+				}
+				continue
+			}
 			if len(out) >= 4 {
-				return out
+				if preferredIP != "" && s == preferredIP {
+					out[len(out)-1] = s
+					preferredFound = true
+				}
+				continue
+			}
+			seenPrefix[k] = len(out)
+			out = append(out, s)
+			if preferredIP != "" && s == preferredIP {
+				preferredFound = true
+			}
+		}
+	}
+	if preferredFound {
+		for idx, s := range out {
+			if s == preferredIP && idx > 0 {
+				out[0], out[idx] = out[idx], out[0]
+				break
 			}
 		}
 	}
 	return out
+}
+
+func localGlobalIPv6s() []string {
+	ifaces, err := anet.Interfaces()
+	if err != nil {
+		return nil
+	}
+	return selectLocalGlobalIPv6s(ifaces, anet.InterfaceAddrsByInterface, defaultRouteGlobalIPv6())
 }
 
 // dialPunchedQUIC upgrades a relayed owner tunnel to direct QUIC over global

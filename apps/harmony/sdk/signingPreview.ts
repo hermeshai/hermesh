@@ -2,7 +2,7 @@
 // Parses the exact bytes to be signed with @bufbuild/protobuf v2, refuses any message containing unknown fields
 // ($unknown) or non-canonical wire encoding, and builds human-verifiable confirmation cards.
 
-import { fromBinary, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
+import { equals, fromBinary, toBinary, type DescMessage, type MessageShape } from "@bufbuild/protobuf";
 import {
   AdminCommandSchema,
   AgentSpeed,
@@ -10,6 +10,8 @@ import {
   EraseOrderSchema,
   GrantSchema,
   MachineCertSchema,
+  MaintainProviderSchema,
+  type MaintainProvider,
   OwnerDeviceCertSchema,
   PairingKind,
   PairingRequestSchema,
@@ -47,6 +49,32 @@ export const SIGNING_TYPES = {
   ERASE_ORDER: "hermesh.identity.v1.EraseOrder",
   SHARE: "hermesh.identity.v1.Share",
 } as const;
+
+export type SigningExpectation =
+  | { code: string }
+  | { types: string[] }
+  | { machine: string; operation: MaintainProvider }
+  | { firstSetup: true };
+
+// Only called with cards produced by previewSigningBatch from these exact requests.
+export function matchesSigningExpectation(
+  expected: SigningExpectation,
+  requests: SigningRequest[],
+  cards: SigningCard[],
+  firstSetup: boolean,
+): boolean {
+  if (!cards.length || cards.length !== requests.length) return false;
+  if ("code" in expected) return !!expected.code && cards.some((card) => card.code === expected.code);
+  if ("types" in expected) return requests.every((r) => expected.types.includes(r.type));
+  if ("operation" in expected) {
+    if (requests.length !== 1 || requests[0].type !== SIGNING_TYPES.ADMIN_COMMAND) return false;
+    const command = strictDecode(requests[0], AdminCommandSchema);
+    return command.targetMachineId === expected.machine && command.command.case === "maintainProvider" &&
+      equals(MaintainProviderSchema, command.command.value, expected.operation);
+  }
+  return firstSetup || requests.every((r) =>
+    r.type === SIGNING_TYPES.PAIRING_REQUEST || r.type === SIGNING_TYPES.OWNER_DEVICE_CERT);
+}
 
 export type SigningCardRowKind =
   | "Project"
@@ -242,6 +270,7 @@ export function codingAgentTitle(name: string): string {
     copilot: "Copilot CLI",
     opencode: "OpenCode",
     qwen: "Qwen Code",
+    qwenpaw: "QwenPaw",
     goose: "Goose",
     omp: "OMP",
     auggie: "Augment",
@@ -858,18 +887,40 @@ function describeGrant(g: Grant, hints: SigningHints, reissue: boolean): Signing
     }
   }
 
+  const lines: string[] = [];
+  if (cur?.spec) {
+    const wasProj = formatScope(cur.spec.projectIds);
+    const wasMach = machineScope(cur.spec.machineIds, hints);
+    const wasAgents = formatScope(cur.spec.agents.map(codingAgentTitle));
+    if (wasProj !== projects) lines.push(kitL("Projects: %@ → %@", wasProj, projects));
+    if (wasMach !== machines) lines.push(kitL("Machines: %@ → %@", wasMach, machines));
+    if (wasAgents !== agents) lines.push(kitL("Coding agents: %@ → %@", wasAgents, agents));
+    lines.push(...limits);
+    const before = formatDateTime(cur.expiresAt?.seconds ?? 0n);
+    lines.push(kitL("Expires: %@ (before the change: %@)", whenText, before));
+    if (lines.length === 1) {
+      lines.unshift(kitL("Projects, machines and coding agents stay the same; only the expiry changes."));
+    }
+    lines.push(
+      kitL(
+        "(What applies before the change comes from Hermesh’s current list; what applies after it comes from what will be signed.)",
+      ),
+    );
+  } else {
+    lines.push(kitL("New settings:"));
+    lines.push(kitL("Projects: %@", projects));
+    lines.push(kitL("Machines: %@", machines));
+    lines.push(kitL("Coding agents: %@", agents));
+    lines.push(...limits);
+    lines.push(kitL("Expires: %@", whenText));
+    lines.push(kitL("(Hermesh has no record of its settings before the change, so they can’t be compared.)"));
+  }
   return {
     type,
     title: kitL("Change the access of personal agent “%@”", name),
     who: kitL("Personal agent “%@” (%@)", name, fpLine),
     code: null,
-    lines: [
-      kitL("Projects: %@", projects),
-      kitL("Machines: %@", machines),
-      kitL("Coding agents: %@", agents),
-      ...limits,
-      kitL("Expires: %@", whenText),
-    ],
+    lines,
     rows,
     why: kitL(
       "Once approved, the new settings take effect at once (version %lld) and the old ones stop working; from then on it can act only within the new settings.",

@@ -38,6 +38,7 @@ add_library(hermesh_napi SHARED
   math_napi.cpp
   office_napi.cpp
   screen_napi.cpp
+  screen_preview.cpp
 )
 
 target_include_directories(hermesh_napi PRIVATE
@@ -56,6 +57,11 @@ target_link_libraries(hermesh_napi PUBLIC
   libace_napi.z.so
   libace_ndk.z.so
   libnative_window.so
+  libnative_buffer.so
+  libimage_source.so
+  libpixelmap.so
+  libnative_drawing.so
+  libz.so
   libnative_media_codecbase.so
   libnative_media_core.so
   libnative_media_vdec.so

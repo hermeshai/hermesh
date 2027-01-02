@@ -1,3 +1,4 @@
+import { DEBUG } from '../../../../build/default/generated/profile/default/BuildProfile';
 // Hardware keystore (HUKS) + UserIAM root signing and EL2 file-key / notice-key envelope encryption:
 //   - AES-256-GCM key `hermesh.file_key` wraps 32-byte EL2 secrets (`file-key.bin`, `notice-key.bin`)
 //   - ECDSA P-256 key `hermesh.root.<profile>` signs OwnerDeviceCert / RootCert / MachineCert / Grant /
@@ -202,23 +203,47 @@ export function isDeviceScreenLockEnrolled(): boolean {
 function promptUserIamToken(challenge: Uint8Array, title: string): Promise<Uint8Array> {
   return new Promise<Uint8Array>((resolve, reject) => {
     try {
-      const authTypes: Array<userAuth.UserAuthType> = [userAuth.UserAuthType.PIN];
+      const atl2: userAuth.AuthTrustLevel = userAuth.AuthTrustLevel.ATL2;
+      const atl1: userAuth.AuthTrustLevel =
+        userAuth.AuthTrustLevel.ATL1 !== undefined ? userAuth.AuthTrustLevel.ATL1 : atl2;
+      const authTypes: Array<userAuth.UserAuthType> = [];
+      let trustLevel: userAuth.AuthTrustLevel = atl2;
+
+      // Prefer checking Face first (both ATL2 for 3D/strong face and ATL1 fallback for 2D face devices)
+      // so devices with enrolled Face unlock are never restricted to Fingerprint-only.
+      let faceAvailable = false;
       try {
-        userAuth.getAvailableStatus(userAuth.UserAuthType.FINGERPRINT, userAuth.AuthTrustLevel.ATL2);
+        userAuth.getAvailableStatus(userAuth.UserAuthType.FACE, atl2);
+        faceAvailable = true;
+      } catch {
+        if (atl1 !== atl2) {
+          try {
+            userAuth.getAvailableStatus(userAuth.UserAuthType.FACE, atl1);
+            faceAvailable = true;
+            trustLevel = atl1;
+          } catch {
+            // Face not enrolled or unavailable on this device
+          }
+        }
+      }
+      if (faceAvailable) {
+        authTypes.push(userAuth.UserAuthType.FACE);
+      }
+
+      try {
+        userAuth.getAvailableStatus(userAuth.UserAuthType.FINGERPRINT, trustLevel);
         authTypes.push(userAuth.UserAuthType.FINGERPRINT);
       } catch {
         // Fingerprint not enrolled on this device
       }
-      try {
-        userAuth.getAvailableStatus(userAuth.UserAuthType.FACE, userAuth.AuthTrustLevel.ATL2);
-        authTypes.push(userAuth.UserAuthType.FACE);
-      } catch {
-        // Face not enrolled on this device
-      }
+
+      authTypes.push(userAuth.UserAuthType.PIN);
+
       const authParam: userAuth.AuthParam = {
         challenge: challenge,
         authType: authTypes,
-        authTrustLevel: userAuth.AuthTrustLevel.ATL2,
+        authTrustLevel: trustLevel,
+        skipLockedBiometricAuth: true,
       };
       const widgetParam: userAuth.WidgetParam = {
         title: title,
@@ -255,7 +280,7 @@ export async function confirmLocalDeviceOwner(
 ): Promise<boolean> {
   const enrolled = isDeviceScreenLockEnrolled();
   if (!enrolled) {
-    if (allowAutomatedE2eWithoutPin) {
+    if (DEBUG && allowAutomatedE2eWithoutPin) {
       return true;
     }
     throw new Error('DEVICE_LOCK_REQUIRED');
@@ -296,7 +321,7 @@ function buildRootKeyGenProps(useUnenrolledE2eKey: boolean): Array<huks.HuksPara
     ),
     makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
   ];
-  if (!useUnenrolledE2eKey) {
+  if (!DEBUG || !useUnenrolledE2eKey) {
     baseProps.push(
       makeParam(
         huks.HuksTag.HUKS_TAG_USER_AUTH_TYPE,
@@ -308,8 +333,9 @@ function buildRootKeyGenProps(useUnenrolledE2eKey: boolean): Array<huks.HuksPara
         huks.HuksTag.HUKS_TAG_KEY_AUTH_ACCESS_TYPE,
         huks.HuksAuthAccessType.HUKS_AUTH_ACCESS_INVALID_CLEAR_PASSWORD
       ),
-      makeParam(huks.HuksTag.HUKS_TAG_CHALLENGE_TYPE, huks.HuksChallengeType.HUKS_CHALLENGE_TYPE_NORMAL),
-      makeParam(huks.HuksTag.HUKS_TAG_AUTH_TIMEOUT, 10)
+      // Timestamp-based auth: one UserIAM authentication covers a short window, so a batch can reuse one token.
+      makeParam(huks.HuksTag.HUKS_TAG_CHALLENGE_TYPE, huks.HuksChallengeType.HUKS_CHALLENGE_TYPE_NONE),
+      makeParam(huks.HuksTag.HUKS_TAG_AUTH_TIMEOUT, 5)
     );
   }
   return baseProps;
@@ -362,6 +388,10 @@ async function resolveExistingRootEcdsaKey(
 
   for (let i = 0; i < candidates.length; i++) {
     const alias = candidates[i];
+    // An index restored from a debug install may still reference unprotected keys.
+    if (!useUnenrolledE2eKey && (alias.startsWith(TEST_ROOT_KEY_ALIAS) || alias.startsWith('hermesh.root.e2e.'))) {
+      continue;
+    }
     try {
       const exists = await huks.isKeyItemExist(alias, { properties: [] });
       if (!exists) continue;
@@ -389,73 +419,108 @@ export async function signBatchWithHuks(
   allowAutomatedE2eWithoutPin: boolean = false
 ): Promise<Array<SignedEntryInput>> {
   const enrolled = isDeviceScreenLockEnrolled();
-  const useE2eKey = !enrolled && allowAutomatedE2eWithoutPin;
-  if (!enrolled && !useE2eKey) {
+  const useE2eKey = DEBUG && !enrolled && allowAutomatedE2eWithoutPin;
+  if (!enrolled && !useE2eKey && items.some((item: SigningPayloadItem) => item.deleteRootKey !== true)) {
     throw new Error('DEVICE_LOCK_REQUIRED');
   }
 
   const results: Array<SignedEntryInput> = [];
+  let batchAuthToken: Uint8Array | null = null;
 
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (item.deleteRootKey === true) {
-      await deleteSpecificRootHuksKey(item.rootKeyId);
-      results.push({
-        id: item.id,
-        signature: new Uint8Array(0),
-        publicKey: new Uint8Array(0),
-      });
-      continue;
+  try {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.deleteRootKey === true) {
+        await deleteSpecificRootHuksKey(item.rootKeyId);
+        results.push({
+          id: item.id,
+          signature: new Uint8Array(0),
+          publicKey: new Uint8Array(0),
+        });
+        continue;
+      }
+
+      if (item.createRootKey) {
+        // Creating the root key itself needs no UserIAM prompt (iOS RootKey.create);
+        // every later use of it is protected by the signing session auth.
+        const created = await createFreshRootEcdsaKey(useE2eKey);
+        results.push({
+          id: item.id,
+          signature: new Uint8Array(0),
+          publicKey: created.spkiDer,
+        });
+        continue;
+      }
+
+      const resolved = await resolveExistingRootEcdsaKey(useE2eKey, item.rootKeyId);
+      const alias = resolved.alias;
+      const spkiDer = resolved.spkiDer;
+
+      const signProps: Array<huks.HuksParam> = [
+        makeParam(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_ECC),
+        makeParam(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_ECC_KEY_SIZE_256),
+        makeParam(huks.HuksTag.HUKS_TAG_PURPOSE, huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_SIGN),
+        makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
+      ];
+      const initOpts: huks.HuksOptions = { properties: signProps };
+      const session = await huks.initSession(alias, initOpts);
+      let sessionFinished = false;
+      let legacyAuthToken: Uint8Array | null = null;
+      try {
+        const finishProps: Array<huks.HuksParam> = [
+          makeParam(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_ECC),
+          makeParam(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_ECC_KEY_SIZE_256),
+          makeParam(huks.HuksTag.HUKS_TAG_PURPOSE, huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_SIGN),
+          makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
+        ];
+        if (!useE2eKey) {
+          const challenge = session.challenge;
+          let token: Uint8Array;
+          if (challenge !== undefined && challenge.length > 0) {
+            // Legacy CHALLENGE_TYPE_NORMAL keys still need one prompt per session challenge.
+            legacyAuthToken = await promptUserIamToken(challenge, promptTitle);
+            token = legacyAuthToken;
+          } else {
+            // CHALLENGE_TYPE_NONE keys accept one timestamp token reused across the batch window.
+            if (batchAuthToken === null) {
+              batchAuthToken = await promptUserIamToken(new Uint8Array(0), promptTitle);
+            }
+            token = batchAuthToken;
+          }
+          finishProps.push(makeParam(huks.HuksTag.HUKS_TAG_AUTH_TOKEN, token));
+        }
+
+        const finishOpts: huks.HuksOptions = {
+          properties: finishProps,
+          inData: item.message,
+        };
+        const finished = await huks.finishSession(session.handle, finishOpts);
+        sessionFinished = true;
+        if (!finished.outData) {
+          throw new Error('HUKS ECDSA signature empty');
+        }
+        results.push({
+          id: item.id,
+          signature: new Uint8Array(finished.outData),
+          publicKey: spkiDer,
+        });
+      } finally {
+        if (legacyAuthToken !== null) {
+          wipeBytes(legacyAuthToken);
+        }
+        if (!sessionFinished) {
+          try {
+            await huks.abortSession(session.handle, { properties: [] });
+          } catch {
+            // Best-effort HUKS session cleanup on cancellation or error
+          }
+        }
+      }
     }
-
-    if (item.createRootKey) {
-      const created = await createFreshRootEcdsaKey(useE2eKey);
-      results.push({
-        id: item.id,
-        signature: new Uint8Array(0),
-        publicKey: created.spkiDer,
-      });
-      continue;
+  } finally {
+    if (batchAuthToken !== null) {
+      wipeBytes(batchAuthToken);
     }
-
-    const resolved = await resolveExistingRootEcdsaKey(useE2eKey, item.rootKeyId);
-    const alias = resolved.alias;
-    const spkiDer = resolved.spkiDer;
-
-    const signProps: Array<huks.HuksParam> = [
-      makeParam(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_ECC),
-      makeParam(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_ECC_KEY_SIZE_256),
-      makeParam(huks.HuksTag.HUKS_TAG_PURPOSE, huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_SIGN),
-      makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
-    ];
-    const initOpts: huks.HuksOptions = { properties: signProps };
-    const session = await huks.initSession(alias, initOpts);
-
-    const finishProps: Array<huks.HuksParam> = [
-      makeParam(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_ECC),
-      makeParam(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_ECC_KEY_SIZE_256),
-      makeParam(huks.HuksTag.HUKS_TAG_PURPOSE, huks.HuksKeyPurpose.HUKS_KEY_PURPOSE_SIGN),
-      makeParam(huks.HuksTag.HUKS_TAG_DIGEST, huks.HuksKeyDigest.HUKS_DIGEST_SHA256),
-    ];
-    if (!useE2eKey) {
-      const challenge = session.challenge ?? randomBytes(32);
-      const authToken = await promptUserIamToken(challenge, promptTitle);
-      finishProps.push(makeParam(huks.HuksTag.HUKS_TAG_AUTH_TOKEN, authToken));
-    }
-
-    const finishOpts: huks.HuksOptions = {
-      properties: finishProps,
-      inData: item.message,
-    };
-    const finished = await huks.finishSession(session.handle, finishOpts);
-    if (!finished.outData) {
-      throw new Error('HUKS ECDSA signature empty');
-    }
-    results.push({
-      id: item.id,
-      signature: new Uint8Array(finished.outData),
-      publicKey: spkiDer,
-    });
   }
   return results;
 }

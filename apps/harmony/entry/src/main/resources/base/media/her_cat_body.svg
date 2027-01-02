@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="104" viewBox="8 16 104 104">
+  <defs>
+    <radialGradient id="coat" gradientUnits="userSpaceOnUse" cx="44" cy="50" r="72">
+      <stop offset="0" stop-color="#F1F3FF"/>
+      <stop offset="0.55" stop-color="#D7DDFF"/>
+      <stop offset="1" stop-color="#B3BCF2"/>
+    </radialGradient>
+    <radialGradient id="sheen" gradientUnits="objectBoundingBox" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.54"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M60 30C84 30 100 48 103 72C106 96 92 110 60 110C28 110 14 96 17 72C20 48 36 30 60 30Z" fill="url(#coat)"/>
+  <ellipse cx="37" cy="47" rx="8" ry="4.3" transform="rotate(-30 37 47)" fill="url(#sheen)"/>
+  <path d="M46 47H74C86 47 92 55 92 65.5C92 80 82 88 60 88C38 88 28 80 28 65.5C28 55 34 47 46 47Z" fill="#FAFBFF"/>
+  <path d="M55.2 71.2Q57.6 74.5 60 71.2Q62.4 74.5 64.8 71.2" fill="none" stroke="#3C2F3A" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

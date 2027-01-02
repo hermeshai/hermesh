@@ -19,19 +19,20 @@ import {
   HerSmallCatView,
   LIGHT_PALETTE,
   MovingMarkView,
-  triggerLightHaptic,
   TrustedShieldGlyphView,
+  triggerHaptic,
 } from '../design/Theme';
 import {
   AgentProviderDto,
   ClientGrantDto,
   codingAgentTitle,
-  currentLanguage,
+  privacyPolicyUrl,
   formatDateOnly,
   isPlainHttpAddress,
   JoinPollResultDto,
   L,
   MachineDto,
+  ProjectDto,
   PairingDto,
   ParsedDeepLinkDto,
   parseRelayConnectAddress,
@@ -42,8 +43,9 @@ import {
   WaitJoinResultDto,
   WorldSnapshotDto,
 } from '../gen/hermesh_sdk';
-import { AppRouteEntry, AppStore, createRouteEntry, createSheetEntry } from '../model/AppModel';
+import { AppRouteEntry, AppStore, createRouteEntry, createSheetEntry, harmonyDeviceDisplayName } from '../model/AppModel';
 import { EnvironmentsGrantsRouteView } from './EnvironmentsGrantsAccountView';
+import { isDeviceScreenLockEnrolled } from '../security/HuksSigner';
 
 // Forced Dark Obsidian Ink Palette Constants (matching iOS Ink.swift)
 const INK_BG: string = '#09090B';
@@ -69,7 +71,7 @@ const DESKTOP_DOWNLOAD_URL: string = 'https://hermesh.io/download';
 const MAC_DOWNLOAD_URL: string = 'https://hermesh.io/download/mac';
 const LINUX_INSTALL_CMD: string =
   'curl -fsSL https://github.com/hermeshai/hermesh/releases/latest/download/install.sh | sh';
-const DEVICE_LABEL: string = 'HUAWEI HarmonyOS';
+const DEVICE_LABEL: string = harmonyDeviceDisplayName();
 
 const SUPPORTED_CODING_AGENT_IDS: Array<string> = [
   'claude',
@@ -285,25 +287,10 @@ function sleepMs(ms: number): Promise<void> {
 }
 
 async function shareTextOrUrl(text: string): Promise<void> {
+  if (text.length === 0) return;
+  const shared = await AppStore.instance.shareText(text);
+  if (shared) return;
   copyTextToClipboard(text);
-  const ctx: common.UIAbilityContext | null = AppStore.instance.getAbilityContext();
-  if (ctx !== null && text.length > 0) {
-    try {
-      const wantParams: Record<string, Object> = {};
-      wantParams['android.intent.extra.TEXT'] = text;
-      wantParams['ohos.extra.param.key.shareAbstract'] = text;
-      wantParams['ability.picker.text'] = text;
-      const want: Want = {
-        action: 'ohos.want.action.sendData',
-        type: 'text/plain',
-        parameters: wantParams,
-      };
-      await ctx.startAbility(want);
-      return;
-    } catch {
-      // Fallback to clipboard toast when system share target is unavailable
-    }
-  }
   AppStore.instance.showToast(L('Copied'));
 }
 
@@ -311,19 +298,7 @@ async function shareTextOrUrl(text: string): Promise<void> {
 
 @Component
 struct InkAuroraBackgroundView {
-  @Prop @Watch('redraw') spot: string = 'welcome';
-
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-  private canvasW: number = 390;
-  private canvasH: number = 844;
-
-  redraw(): void {
-    if (this.ready) {
-      this.drawAurora();
-    }
-  }
+  @Prop spot: string = 'welcome';
 
   private orbsForSpot(): Array<AuroraOrbSpec> {
     if (this.spot === 'top') {
@@ -363,53 +338,24 @@ struct InkAuroraBackgroundView {
     ];
   }
 
-  private drawAurora(): void {
-    const w: number = Math.max(100, this.ctx.width > 0 ? this.ctx.width : this.canvasW);
-    const h: number = Math.max(100, this.ctx.height > 0 ? this.ctx.height : this.canvasH);
-    this.ctx.clearRect(0, 0, w, h);
-    this.ctx.fillStyle = '#09090B';
-    this.ctx.fillRect(0, 0, w, h);
-
-    const cx: number = w * 0.5;
-    const cy: number = h * 0.5;
-    const orbs: Array<AuroraOrbSpec> = this.orbsForSpot();
-    for (let i: number = 0; i < orbs.length; i++) {
-      const orb: AuroraOrbSpec = orbs[i];
-      const ox: number = cx + orb.offsetX;
-      const oy: number = cy + orb.offsetY;
-      const rad: number = orb.radius;
-      const grad = this.ctx.createRadialGradient(ox, oy, 0, ox, oy, rad);
-      const midAlpha: string = (orb.peakAlpha * 0.45).toFixed(3);
-      grad.addColorStop(0.0, `rgba(${orb.r}, ${orb.g}, ${orb.b}, ${orb.peakAlpha.toFixed(3)})`);
-      grad.addColorStop(0.45, `rgba(${orb.r}, ${orb.g}, ${orb.b}, ${midAlpha})`);
-      grad.addColorStop(1.0, `rgba(${orb.r}, ${orb.g}, ${orb.b}, 0)`);
-      this.ctx.fillStyle = grad;
-      this.ctx.beginPath();
-      this.ctx.arc(ox, oy, rad, 0, Math.PI * 2);
-      this.ctx.fill();
-    }
+  private tint(orb: AuroraOrbSpec, strength: number): string {
+    return `rgba(${orb.r}, ${orb.g}, ${orb.b}, ${(orb.peakAlpha * strength).toFixed(3)})`;
   }
 
   build() {
-    Canvas(this.ctx)
-      .width('100%')
-      .height('100%')
-      .hitTestBehavior(HitTestMode.None)
-      .onReady(() => {
-        if (this.ctx.width > 0) this.canvasW = this.ctx.width;
-        if (this.ctx.height > 0) this.canvasH = this.ctx.height;
-        this.ready = true;
-        this.drawAurora();
+    Stack() {
+      ForEach(this.orbsForSpot(), (orb: AuroraOrbSpec) => {
+        Row()
+          .width(orb.radius * 2).height(orb.radius * 2)
+          .radialGradient({ center: ['50%', '50%'], radius: orb.radius,
+            colors: [[this.tint(orb, 1), 0], [this.tint(orb, 0.45), 0.45], [this.tint(orb, 0), 1]] })
+          .translate({ x: orb.offsetX, y: orb.offsetY })
       })
-      .onAreaChange((_oldVal: Area, newVal: Area) => {
-        const nw: number = Number(newVal.width);
-        const nh: number = Number(newVal.height);
-        if (nw > 0 && nh > 0) {
-          this.canvasW = nw;
-          this.canvasH = nh;
-          this.redraw();
-        }
-      })
+    }
+    .width('100%').height('100%')
+    .backgroundColor('#09090B')
+    .clip(true)
+    .hitTestBehavior(HitTestMode.None)
   }
 }
 
@@ -417,61 +363,21 @@ struct InkAuroraBackgroundView {
 
 @Component
 struct LockScreenAuroraWallpaperView {
-  private settings: RenderingContextSettings = new RenderingContextSettings(true);
-  private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
-  private ready: boolean = false;
-  private canvasW: number = 340;
-  private canvasH: number = 420;
-
-  private drawWallpaper(): void {
-    const w: number = Math.max(80, this.ctx.width > 0 ? this.ctx.width : this.canvasW);
-    const h: number = Math.max(80, this.ctx.height > 0 ? this.ctx.height : this.canvasH);
-    this.ctx.clearRect(0, 0, w, h);
-    this.ctx.fillStyle = '#0A0F21';
-    this.ctx.fillRect(0, 0, w, h);
-
-    // Top-left bright teal glow
-    const g1 = this.ctx.createRadialGradient(w * 0.15, h * 0.12, 0, w * 0.15, h * 0.12, 220);
-    g1.addColorStop(0.0, 'rgba(33, 224, 201, 0.48)');
-    g1.addColorStop(1.0, 'rgba(33, 224, 201, 0)');
-    this.ctx.fillStyle = g1;
-    this.ctx.fillRect(0, 0, w, h);
-
-    // Upper-right violet glow
-    const g2 = this.ctx.createRadialGradient(w * 0.92, h * 0.3, 0, w * 0.92, h * 0.3, 260);
-    g2.addColorStop(0.0, 'rgba(122, 97, 255, 0.62)');
-    g2.addColorStop(1.0, 'rgba(122, 97, 255, 0)');
-    this.ctx.fillStyle = g2;
-    this.ctx.fillRect(0, 0, w, h);
-
-    // Bottom-center royal blue glow
-    const g3 = this.ctx.createRadialGradient(w * 0.5, h, 0, w * 0.5, h, 320);
-    g3.addColorStop(0.0, 'rgba(61, 122, 255, 0.68)');
-    g3.addColorStop(1.0, 'rgba(61, 122, 255, 0)');
-    this.ctx.fillStyle = g3;
-    this.ctx.fillRect(0, 0, w, h);
-  }
-
   build() {
-    Canvas(this.ctx)
-      .width('100%')
-      .height('100%')
-      .hitTestBehavior(HitTestMode.None)
-      .onReady(() => {
-        if (this.ctx.width > 0) this.canvasW = this.ctx.width;
-        if (this.ctx.height > 0) this.canvasH = this.ctx.height;
-        this.ready = true;
-        this.drawWallpaper();
-      })
-      .onAreaChange((_oldVal: Area, newVal: Area) => {
-        const nw: number = Number(newVal.width);
-        const nh: number = Number(newVal.height);
-        if (nw > 0 && nh > 0) {
-          this.canvasW = nw;
-          this.canvasH = nh;
-          if (this.ready) this.drawWallpaper();
-        }
-      })
+    Stack() {
+      Row().width('100%').height('100%')
+        .radialGradient({ center: ['15%', '12%'], radius: 220,
+          colors: [['rgba(33, 224, 201, 0.48)', 0], ['rgba(33, 224, 201, 0)', 1]] })
+      Row().width('100%').height('100%')
+        .radialGradient({ center: ['92%', '30%'], radius: 260,
+          colors: [['rgba(122, 97, 255, 0.62)', 0], ['rgba(122, 97, 255, 0)', 1]] })
+      Row().width('100%').height('100%')
+        .radialGradient({ center: ['50%', '100%'], radius: 320,
+          colors: [['rgba(61, 122, 255, 0.68)', 0], ['rgba(61, 122, 255, 0)', 1]] })
+    }
+    .width('100%').height('100%')
+    .backgroundColor('#0A0F21')
+    .hitTestBehavior(HitTestMode.None)
   }
 }
 
@@ -674,6 +580,9 @@ struct InkJoinDiagramCardView {
 
 @Component
 export struct OnboardingView {
+  @Prop darkMode: boolean = false;
+  @Prop topInsetVp: number = 0;
+  @Prop bottomInsetVp: number = 0;
   @Prop palette: HermeshPalette = DARK_PALETTE;
 
   @State world: WorldSnapshotDto = AppStore.instance.world;
@@ -683,6 +592,8 @@ export struct OnboardingView {
   @State learnExpanded: boolean = false;
   @State erasedSeenId: string = '';
   @State storyBeat: number = 1;
+  @State storyAreaHeightVp: number = 0;
+  @State joinedAnimExpanded: boolean = false;
   @State notificationsGuided: boolean = false;
   @State copiedTag: string = '';
 
@@ -717,9 +628,27 @@ export struct OnboardingView {
   private joinPollToken: number = 0;
   private holdOnboardingExit: boolean = false;
 
+  private updateOnboardingPrivacy(step: string): void {
+    if (step === 'join' || step === 'digits') {
+      void AppStore.instance.retainPrivacyScreen('onboarding-join');
+    } else {
+      AppStore.instance.releasePrivacyScreen('onboarding-join');
+    }
+  }
+
+  private checkScreenLockReady(): boolean {
+    if (AppStore.instance.isDemo || AppStore.instance.e2eAllowNoPin) return true;
+    if (isDeviceScreenLockEnrolled()) return true;
+    this.errorMsg = L(
+      'Set a screen lock PIN or biometric in HarmonyOS Settings to protect your Hermesh owner key.'
+    );
+    return false;
+  }
+
   aboutToAppear(): void {
     this.erasedSeenId = AppStore.instance.getPref('erasedSeen', '');
     this.syncFromAppStore();
+    this.updateOnboardingPrivacy(this.step);
     this.unsubscribeStore = AppStore.instance.subscribe(() => {
       this.syncFromAppStore();
     });
@@ -728,6 +657,8 @@ export struct OnboardingView {
 
   aboutToDisappear(): void {
     this.joinPollToken += 1;
+    AppStore.instance.releasePrivacyScreen('onboarding-join');
+    AppStore.instance.onboardingHoldActive = false;
     if (this.unsubscribeStore !== null) {
       this.unsubscribeStore();
       this.unsubscribeStore = null;
@@ -761,6 +692,7 @@ export struct OnboardingView {
     this.world = store.world;
 
     if (this.holdOnboardingExit && store.phase === 'Ready') {
+      store.onboardingHoldActive = true;
       store.phase = 'Onboarding';
       store.notify();
       return;
@@ -782,6 +714,7 @@ export struct OnboardingView {
       this.learnExpanded = false;
       this.errorMsg = '';
       this.step = 'key';
+      this.updateOnboardingPrivacy('key');
     }
 
     if (store.onboardingJoinInvite !== null) {
@@ -801,6 +734,7 @@ export struct OnboardingView {
       this.learnExpanded = false;
       this.errorMsg = '';
       this.step = 'join';
+      this.updateOnboardingPrivacy('join');
     }
   }
 
@@ -854,6 +788,15 @@ export struct OnboardingView {
     return OFFICIAL_CENTER_URL;
   }
 
+  private herStoryCardCount(): number {
+    // Three cards where the height allows; a compact screen shows two (iOS ViewThatFits).
+    return this.storyAreaHeightVp > 0 && this.storyAreaHeightVp < 330 ? 2 : 3;
+  }
+
+  private visibleHerStoryCards(): Array<HerStoryCardSpec> {
+    return HER_STORY_CARDS.slice(0, this.herStoryCardCount());
+  }
+
   private storyCardPhase(index: number): string {
     if (this.storyBeat === 0 && index > 0) return 'hidden';
     const startBeat: number = 1 + index;
@@ -881,12 +824,6 @@ export struct OnboardingView {
         'All **18/18** tests passed and the preview is live. Changes are on branch `feat/voice-notes`, ready whenever you want to merge.'
       )
     );
-  }
-
-  private privacyPolicyUrl(): string {
-    return currentLanguage() === 'zh-Hans'
-      ? 'https://hermesh.io/zh/privacy'
-      : 'https://hermesh.io/en/privacy';
   }
 
   private lockScreenNotices(): Array<LockNoticeItemSpec> {
@@ -927,6 +864,7 @@ export struct OnboardingView {
     this.learnExpanded = false;
     this.noOtherDeviceOpen = false;
     this.step = next;
+    this.updateOnboardingPrivacy(next);
   }
 
   private isInkActionEnabled(actionId: string): boolean {
@@ -1050,15 +988,18 @@ export struct OnboardingView {
     const store: AppStore = AppStore.instance;
     const eng = store.getEngine();
     if (eng === null || this.busy) return;
+    if (!this.checkScreenLockReady()) return;
     this.busy = true;
     this.errorMsg = '';
     this.holdOnboardingExit = true;
+    store.onboardingHoldActive = true;
     try {
       if (this.world.status.initialized) {
         await eng.addProfile();
       }
       const verifier: string =
         this.pendingSetupVerifier.length > 0 ? this.pendingSetupVerifier : store.pendingOAuthVerifier;
+      eng.expectFirstSetup();
       await eng.setupWithPkce(this.pendingSetupRelay, this.pendingSetupClaim, verifier, DEVICE_LABEL);
       store.onboardingOAuthLinkCode = '';
       store.onboardingOAuthRelay = '';
@@ -1067,6 +1008,10 @@ export struct OnboardingView {
       this.goStep('notifications');
     } catch (err) {
       this.holdOnboardingExit = false;
+      store.onboardingHoldActive = false;
+      if (store.consumeSetupCancelled()) {
+        return;
+      }
       this.errorMsg = err instanceof Error ? err.message : String(err);
     } finally {
       this.busy = false;
@@ -1076,6 +1021,7 @@ export struct OnboardingView {
   private async handleStartJoin(): Promise<void> {
     const eng = AppStore.instance.getEngine();
     if (eng === null || this.busy) return;
+    if (!this.checkScreenLockReady()) return;
     this.busy = true;
     this.errorMsg = '';
     const myToken: number = this.joinPollToken + 1;
@@ -1085,6 +1031,7 @@ export struct OnboardingView {
       if (this.world.status.initialized) {
         await eng.addProfile();
       }
+      eng.expectFirstSetup();
       const ticket: JoinPollResultDto = await eng.startJoinWithInvite(
         this.joinRelay,
         this.joinOwner,
@@ -1101,6 +1048,7 @@ export struct OnboardingView {
         if (this.joinPollToken !== myToken) return;
         if (waitRes.done && !waitRes.matchRequired) {
           this.holdOnboardingExit = true;
+          AppStore.instance.onboardingHoldActive = true;
           await eng.confirmJoinCode(ticket.code, true, '');
           this.transitionToJoined();
           return;
@@ -1121,9 +1069,13 @@ export struct OnboardingView {
       }
     } catch (err) {
       this.holdOnboardingExit = false;
+      AppStore.instance.onboardingHoldActive = false;
       if (this.joinPollToken === myToken) {
         this.activeJoinCode = '';
         this.activeJoinVerification = '';
+        if (AppStore.instance.consumeSetupCancelled()) {
+          return;
+        }
         this.errorMsg = err instanceof Error ? err.message : String(err);
       }
     } finally {
@@ -1163,11 +1115,13 @@ export struct OnboardingView {
     this.busy = true;
     this.errorMsg = '';
     this.holdOnboardingExit = true;
+    AppStore.instance.onboardingHoldActive = true;
     try {
       await eng.confirmJoinCode(this.activeJoinCode, true, twoDigits);
       this.transitionToJoined();
     } catch (err) {
       this.holdOnboardingExit = false;
+      AppStore.instance.onboardingHoldActive = false;
       const raw: string = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().indexOf('invalid') >= 0 || raw.toLowerCase().indexOf('match') >= 0) {
         this.errorMsg = L('Those aren’t the digits. Check the other device and try again.');
@@ -1181,9 +1135,13 @@ export struct OnboardingView {
   }
 
   private transitionToJoined(): void {
-    triggerLightHaptic();
     this.notificationsGuided = false;
+    this.joinedAnimExpanded = false;
     this.goStep('joined');
+    triggerHaptic('success');
+    setTimeout(() => {
+      if (this.step === 'joined') this.joinedAnimExpanded = true;
+    }, 20);
     if (this.joinedAdvanceTimerId >= 0) clearTimeout(this.joinedAdvanceTimerId);
     this.joinedAdvanceTimerId = setTimeout(() => {
       this.joinedAdvanceTimerId = -1;
@@ -1198,6 +1156,7 @@ export struct OnboardingView {
       const ctx = AppStore.instance.getAbilityContext();
       if (ctx !== null) {
         await notificationManager.requestEnableNotification(ctx);
+        AppStore.instance.refreshPushRegistration();
       }
     } catch {
       // Non-fatal on emulator or when already answered
@@ -1210,6 +1169,7 @@ export struct OnboardingView {
   private finishOnboarding(): void {
     const store: AppStore = AppStore.instance;
     this.holdOnboardingExit = false;
+    store.onboardingHoldActive = false;
     if (this.notificationsGuided) {
       store.setGuideState('on', '');
     }
@@ -1236,23 +1196,28 @@ export struct OnboardingView {
     Stack({ alignContent: Alignment.Top }) {
       InkAuroraBackgroundView({ spot: this.auroraSpot() })
 
-      if (this.step === 'welcome') {
-        this.renderWelcomeStep()
-      } else if (this.step === 'install') {
-        this.renderInstallStep()
-      } else if (this.step === 'own_server') {
-        this.renderOwnServerStep()
-      } else if (this.step === 'key') {
-        this.renderKeyStep()
-      } else if (this.step === 'join') {
-        this.renderJoinStep()
-      } else if (this.step === 'digits') {
-        this.renderDigitsStep()
-      } else if (this.step === 'notifications') {
-        this.renderNotificationsStep()
-      } else {
-        this.renderJoinedStep()
+      Stack({ alignContent: Alignment.Top }) {
+        if (this.step === 'welcome') {
+          this.renderWelcomeStep()
+        } else if (this.step === 'install') {
+          this.renderInstallStep()
+        } else if (this.step === 'own_server') {
+          this.renderOwnServerStep()
+        } else if (this.step === 'key') {
+          this.renderKeyStep()
+        } else if (this.step === 'join') {
+          this.renderJoinStep()
+        } else if (this.step === 'digits') {
+          this.renderDigitsStep()
+        } else if (this.step === 'notifications') {
+          this.renderNotificationsStep()
+        } else {
+          this.renderJoinedStep()
+        }
       }
+      .width('100%')
+      .height('100%')
+      .safeAreaPadding({ top: this.topInsetVp, bottom: this.bottomInsetVp })
 
       if (this.otherWaysOpen) {
         this.renderOtherWaysSheet()
@@ -1314,7 +1279,7 @@ export struct OnboardingView {
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
 
-              Row() {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
                 HermeshSymbol({
                   name: 'xmark',
                   sizeVp: 13,
@@ -1322,9 +1287,13 @@ export struct OnboardingView {
                   strokeWidth: 2.0,
                 })
               }
+              .borderRadius(0)
+              .buttonStyle(ButtonStyleMode.TEXTUAL)
+              .backgroundColor(Color.Transparent)
+              .padding(0)
               .width(24)
               .height(24)
-              .justifyContent(FlexAlign.Center)
+              .accessibilityText(L('Close'))
               .onClick(() => {
                 this.dismissErasedNote();
               })
@@ -1346,26 +1315,28 @@ export struct OnboardingView {
                 .fontColor(INK_TEXT)
             }
             Blank()
-            Row({ space: 5 }) {
-              HermeshSymbol({
-                name: 'play.circle',
-                sizeVp: 15,
-                color: '#BFFFFFFF',
-              })
-              Text(L('Try It'))
-                .fontSize(13.5)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#EBFFFFFF')
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 5 }) {
+                HermeshSymbol({
+                  name: 'play.circle',
+                  sizeVp: 15,
+                  color: '#BFFFFFFF',
+                })
+                Text(L('Try It'))
+                  .fontSize(13.5)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor('#EBFFFFFF')
+              }
             }
             .height(32)
             .padding({ left: 13, right: 13 })
+            .buttonStyle(ButtonStyleMode.NORMAL)
             .backgroundColor('#14FFFFFF')
             .borderRadius(16)
             .border({ width: 0.5, color: '#22FFFFFF' })
             .opacity(this.busy ? 0.5 : 1.0)
             .onClick(() => {
               if (this.busy) return;
-              triggerLightHaptic();
               AppStore.instance.enterDemoMode();
             })
           }
@@ -1397,6 +1368,12 @@ export struct OnboardingView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
         .clip(true)
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          const h = Number(newArea.height);
+          if (h > 0 && Math.abs(h - this.storyAreaHeightVp) > 1) {
+            this.storyAreaHeightVp = h;
+          }
+        })
 
         if (this.errorMsg.length > 0) {
           Text(this.errorMsg)
@@ -1445,7 +1422,6 @@ export struct OnboardingView {
           .justifyContent(FlexAlign.Center)
           .onClick(() => {
             if (this.busy) return;
-            triggerLightHaptic();
             this.otherWaysOpen = true;
           })
 
@@ -1466,7 +1442,7 @@ export struct OnboardingView {
               .fontColor('#7AFFFFFF')
               .decoration({ type: TextDecorationType.Underline, color: '#7AFFFFFF' })
               .onClick(() => {
-                AppStore.instance.openExternalUrl(this.privacyPolicyUrl());
+                AppStore.instance.openExternalUrl(privacyPolicyUrl());
               })
           }
           .width('100%')
@@ -1507,11 +1483,11 @@ export struct OnboardingView {
 
       Column({ space: 6 }) {
         ForEach(
-          HER_STORY_CARDS,
+          this.visibleHerStoryCards(),
           (card: HerStoryCardSpec, idx: number) => {
             this.renderHerStoryCard(card, idx)
           },
-          (card: HerStoryCardSpec, idx: number) => `story-${card.agentId}-${idx}`
+          (card: HerStoryCardSpec, idx: number) => `story-${card.agentId}-${idx}-${this.herStoryCardCount()}`
         )
       }
       .width('100%')
@@ -1664,10 +1640,10 @@ export struct OnboardingView {
           .height(32)
           .padding(0)
           .borderRadius(16)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(INK_SURFACE_ELEVATED)
           .border({ width: 0.5, color: INK_HAIRLINE })
           .onClick(() => {
-            triggerLightHaptic();
             this.otherWaysOpen = false;
           })
         }
@@ -1685,7 +1661,6 @@ export struct OnboardingView {
             }
             .width('100%')
             .onClick(() => {
-              triggerLightHaptic();
               this.otherWaysOpen = false;
               this.handleFreshHostedSignIn();
             })
@@ -1700,7 +1675,6 @@ export struct OnboardingView {
             }
             .width('100%')
             .onClick(() => {
-              triggerLightHaptic();
               this.otherWaysOpen = false;
               this.goStep('install');
             })
@@ -1718,7 +1692,6 @@ export struct OnboardingView {
           }
           .width('100%')
           .onClick(() => {
-            triggerLightHaptic();
             this.otherWaysOpen = false;
             this.goStep('own_server');
           })
@@ -1730,7 +1703,7 @@ export struct OnboardingView {
       }
       .width('100%')
       .constraintSize({ maxWidth: 560 })
-      .padding({ left: 16, right: 16, top: 18, bottom: 28 })
+      .padding({ left: 16, right: 16, top: 18, bottom: Math.max(28, this.bottomInsetVp + 12) })
       .backgroundColor(INK_SHEET_BG)
       .borderRadius({ topLeft: 28, topRight: 28 })
       .border({ width: 0.5, color: INK_HAIRLINE })
@@ -1851,7 +1824,6 @@ export struct OnboardingView {
             .opacity(this.busy ? 0.5 : 1.0)
             .onClick(() => {
               if (this.busy) return;
-              triggerLightHaptic();
               this.handleFreshHostedSignIn();
             })
         }
@@ -1887,11 +1859,11 @@ export struct OnboardingView {
       }
       .layoutWeight(1)
       .height(36)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor('#14FFFFFF')
       .borderRadius(18)
       .border({ width: 0.5, color: '#22FFFFFF' })
       .onClick(() => {
-        triggerLightHaptic();
         this.markCopied(tag, DESKTOP_DOWNLOAD_URL);
       })
 
@@ -1912,11 +1884,11 @@ export struct OnboardingView {
       }
       .layoutWeight(1)
       .height(36)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor('#14FFFFFF')
       .borderRadius(18)
       .border({ width: 0.5, color: '#22FFFFFF' })
       .onClick(() => {
-        triggerLightHaptic();
         shareTextOrUrl(DESKTOP_DOWNLOAD_URL);
       })
     }
@@ -2001,7 +1973,6 @@ export struct OnboardingView {
               .width('100%')
               .padding({ top: 2, bottom: 2 })
               .onClick(() => {
-                triggerLightHaptic();
                 this.claimingOwnServer = !this.claimingOwnServer;
                 this.errorMsg = '';
               })
@@ -2161,7 +2132,6 @@ export struct OnboardingView {
             .width('100%')
             .padding({ top: 8, bottom: 6 })
             .onClick(() => {
-              triggerLightHaptic();
               this.learnExpanded = !this.learnExpanded;
             })
         }
@@ -2334,7 +2304,6 @@ export struct OnboardingView {
               .width('100%')
               .padding({ top: 6, bottom: 2 })
               .onClick(() => {
-                triggerLightHaptic();
                 this.learnExpanded = !this.learnExpanded;
               })
           }
@@ -2347,7 +2316,6 @@ export struct OnboardingView {
               .width('100%')
               .padding({ top: 4, bottom: 6 })
               .onClick(() => {
-                triggerLightHaptic();
                 this.noOtherDeviceOpen = true;
               })
           }
@@ -2476,18 +2444,30 @@ export struct OnboardingView {
           .height(124)
           .borderRadius(62)
           .border({ width: 1.2, color: '#2E34D399' })
+          .scale({
+            x: this.joinedAnimExpanded ? 1.24 : 0.58,
+            y: this.joinedAnimExpanded ? 1.24 : 0.58,
+          })
+          .opacity(this.joinedAnimExpanded ? 0 : 0.9)
+          .animation({ duration: 900, curve: Curve.EaseOut })
 
         Row()
           .width(92)
           .height(92)
           .borderRadius(46)
           .border({ width: 1.5, color: '#5934D399' })
+          .scale({
+            x: this.joinedAnimExpanded ? 1.5 : 0.58,
+            y: this.joinedAnimExpanded ? 1.5 : 0.58,
+          })
+          .opacity(this.joinedAnimExpanded ? 0 : 1)
+          .animation({ duration: 760, curve: Curve.EaseOut })
 
         Row() {
           HermeshSymbol({
             name: 'checkmark',
             sizeVp: 30,
-            color: '#FFFFFF',
+            color: this.palette.fixedLight,
             strokeWidth: 2.6,
           })
         }
@@ -2496,6 +2476,12 @@ export struct OnboardingView {
         .borderRadius(32)
         .backgroundColor(INK_GREEN)
         .justifyContent(FlexAlign.Center)
+        .scale({
+          x: this.joinedAnimExpanded ? 1 : 0.3,
+          y: this.joinedAnimExpanded ? 1 : 0.3,
+        })
+        .opacity(this.joinedAnimExpanded ? 1 : 0)
+        .animation({ duration: 420, curve: Curve.FastOutSlowIn })
       }
       .width(128)
       .height(128)
@@ -2563,7 +2549,6 @@ export struct OnboardingView {
             .padding({ top: 8, bottom: 6 })
             .onClick(() => {
               if (this.busy) return;
-              triggerLightHaptic();
               this.finishOnboarding();
             })
         }
@@ -2594,7 +2579,7 @@ export struct OnboardingView {
           .fontSize(54)
           .fontWeight(FontWeight.Bold)
           .fontFeature('"tnum" 1')
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .padding({ bottom: 6 })
 
         ForEach(
@@ -2607,7 +2592,7 @@ export struct OnboardingView {
               .width(34)
               .height(34)
               .borderRadius(9)
-              .backgroundColor('#FFFFFF')
+              .backgroundColor($r('app.color.fixed_light_bg'))
               .justifyContent(FlexAlign.Center)
 
               Column({ space: 2 }) {
@@ -2625,7 +2610,7 @@ export struct OnboardingView {
                 Text(item.title)
                   .fontSize(13.5)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
+                  .fontColor($r('app.color.fixed_light_content'))
                 Text(item.body)
                   .fontSize(13)
                   .lineHeight(17.5)
@@ -2636,7 +2621,7 @@ export struct OnboardingView {
                     Text(L('Delete'))
                       .fontSize(12)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .padding({ left: 14, right: 14, top: 5, bottom: 5 })
                       .backgroundColor('#33FFFFFF')
                       .borderRadius(14)
@@ -2644,7 +2629,7 @@ export struct OnboardingView {
                     Text(L('Keep'))
                       .fontSize(12)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor('#FFFFFF')
+                      .fontColor($r('app.color.fixed_light_content'))
                       .padding({ left: 14, right: 14, top: 5, bottom: 5 })
                       .backgroundColor('#33FFFFFF')
                       .borderRadius(14)
@@ -2693,11 +2678,11 @@ export struct OnboardingView {
           .height(44)
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(INK_SURFACE_ELEVATED)
           .fontColor(INK_TEXT)
           .borderRadius(22)
           .onClick(() => {
-            triggerLightHaptic();
             this.noOtherDeviceOpen = false;
           })
       }
@@ -2736,16 +2721,16 @@ export struct OnboardingView {
     .width('100%')
     .height(50)
     .enabled(this.isInkActionEnabled(actionId))
-    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : 0.55)
+    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : this.palette.disabledOpacity)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor(INK_CTA_BG)
     .borderRadius(25)
     .shadow(
-      this.isInkActionEnabled(actionId)
+      !this.darkMode && this.isInkActionEnabled(actionId)
         ? { radius: 26, color: '#382F6BF0', offsetX: 0, offsetY: 8 }
         : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
     )
     .onClick(() => {
-      triggerLightHaptic();
       this.triggerInkAction(actionId);
     })
   }
@@ -2772,12 +2757,12 @@ export struct OnboardingView {
     .width('100%')
     .height(50)
     .enabled(this.isInkActionEnabled(actionId))
-    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : 0.45)
+    .opacity(this.isInkActionEnabled(actionId) ? 1.0 : this.palette.disabledOpacity)
+    .buttonStyle(ButtonStyleMode.NORMAL)
     .backgroundColor('#14FFFFFF')
     .borderRadius(25)
     .border({ width: 0.5, color: '#22FFFFFF' })
     .onClick(() => {
-      triggerLightHaptic();
       this.triggerInkAction(actionId);
     })
   }
@@ -2798,10 +2783,10 @@ export struct OnboardingView {
         .height(30)
         .padding(0)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor('#14FFFFFF')
         .border({ width: 0.5, color: '#22FFFFFF' })
         .onClick(() => {
-          triggerLightHaptic();
           onBack();
         })
       } else {
@@ -2809,22 +2794,17 @@ export struct OnboardingView {
       }
 
       if (this.shouldShowInkProgress(progressMode)) {
-        Stack({ alignContent: Alignment.Start }) {
-          Row().width('100%').height(5).borderRadius(2.5).backgroundColor('#1FFFFFFF')
-          Row()
-            .width('25%')
-            .height(5)
-            .borderRadius(2.5)
-            .linearGradient({
-              direction: GradientDirection.Right,
-              colors: [
-                ['#0891B2', 0.0],
-                ['#2F6BF0', 0.5],
-                ['#6D3CF0', 1.0],
-              ],
-            })
-        }
-        .layoutWeight(1)
+        Progress({ value: 25, total: 100, type: ProgressType.Linear })
+          .color(
+            new LinearGradient([
+              { color: '#0891B2', offset: 0.0 },
+              { color: '#2F6BF0', offset: 0.5 },
+              { color: '#6D3CF0', offset: 1.0 },
+            ])
+          )
+          .backgroundColor('#1FFFFFFF')
+          .style({ strokeWidth: 5, strokeRadius: 2.5 })
+          .layoutWeight(1)
 
         Row().width(30).height(30)
       } else {
@@ -2861,7 +2841,7 @@ export struct PostSetupGuideView {
   @State currentStep: string = ''; // 'computer' | 'mac' | 'linux' | 'agents:<machineId>' | 'connect' | 'try:<clientId>'
   @State selectedPersonalAgent: string = 'Claude Code';
   @State rescanning: boolean = false;
-  @State approvingCode: string = '';
+  private presentedCode: string = '';
   @State firstSessionAnswerText: string = '';
   @State routeStack: Array<AppRouteEntry> = AppStore.instance.routeStack;
   @State copiedTag: string = '';
@@ -2942,9 +2922,16 @@ export struct PostSetupGuideView {
     return (step.startsWith('agents:') && step.length > 7) || (step.startsWith('try:') && step.length > 4);
   }
 
+  private firstListedProject(): ProjectDto | null {
+    for (let i: number = 0; i < this.world.projects.length; i++) {
+      if (!this.world.projects[i].unlisted) return this.world.projects[i];
+    }
+    return null;
+  }
+
   private computeInitialGuideStep(): string {
     if (this.world.machines.length === 0) return 'computer';
-    if (this.world.projects.length === 0) return `agents:${this.world.machines[0].machineId}`;
+    if (this.firstListedProject() === null) return `agents:${this.world.machines[0].machineId}`;
     for (let i: number = 0; i < this.world.clients.length; i++) {
       if (!this.world.clients[i].revoked) return `try:${this.world.clients[i].clientId}`;
     }
@@ -2985,13 +2972,11 @@ export struct PostSetupGuideView {
   }
 
   private deferGuideLater(): void {
-    triggerLightHaptic();
     this.closeFirstSessionStream();
     AppStore.instance.setGuideState('later', '');
   }
 
   private finishGuideDone(): void {
-    triggerLightHaptic();
     this.closeFirstSessionStream();
     AppStore.instance.setGuideState('done', '');
   }
@@ -3037,11 +3022,11 @@ export struct PostSetupGuideView {
     return 3;
   }
 
-  private guideProgressPercent(): string {
+  private guideProgressValue(): number {
     const idx: number = this.guidePartIndex();
-    if (idx === 1) return '50%';
-    if (idx === 2) return '75%';
-    return '100%';
+    if (idx === 1) return 50;
+    if (idx === 2) return 75;
+    return 100;
   }
 
   private resolvedMachineId(): string {
@@ -3064,6 +3049,13 @@ export struct PostSetupGuideView {
   }
 
   private evaluateLiveWatchers(): void {
+    const pending = this.matchingPairingsForCurrentStep();
+    if (pending.length && pending[0].code !== this.presentedCode && AppStore.instance.activeSheet === null) {
+      this.presentedCode = pending[0].code;
+      AppStore.instance.openSheet(createSheetEntry('Pairing', this.presentedCode));
+      return;
+    }
+    if (AppStore.instance.activeSheet?.kind === 'Pairing') return;
     const kind: string = this.stepKind();
     if (kind === 'mac' || kind === 'linux') {
       for (let i: number = 0; i < this.world.machines.length; i++) {
@@ -3125,20 +3117,6 @@ export struct PostSetupGuideView {
     return out;
   }
 
-  private async handleInlineApprovePairing(p: PairingDto): Promise<void> {
-    const eng = AppStore.instance.getEngine();
-    if (eng === null || this.approvingCode.length > 0) return;
-    this.approvingCode = p.code;
-    try {
-      const fallbackLabel: string = p.label.length > 0 ? p.label : this.selectedPersonalAgent;
-      await eng.approvePairing(p.code, p.kind, fallbackLabel);
-    } catch (err) {
-      AppStore.instance.showProblem(err instanceof Error ? err.message : String(err));
-    } finally {
-      this.approvingCode = '';
-    }
-  }
-
   private maybeAutoScanAgents(machineId: string): void {
     if (machineId.length === 0 || this.autoScannedMachines.indexOf(machineId) >= 0) return;
     const m: MachineDto | null = this.findMachine(machineId);
@@ -3151,12 +3129,10 @@ export struct PostSetupGuideView {
   private handleRescanTap(): void {
     const mId: string = this.resolvedMachineId();
     if (!this.isMachineOnline(mId) || this.rescanning) return;
-    triggerLightHaptic();
     this.triggerRescanAgents(mId);
   }
 
   private openMachineAgentRoute(agentName: string): void {
-    triggerLightHaptic();
     const r: AppRouteEntry = createRouteEntry('MachineAgent', agentName, this.resolvedMachineId());
     r.providerId = agentName;
     AppStore.instance.pushRoute(r);
@@ -3282,8 +3258,9 @@ export struct PostSetupGuideView {
       }
       if (readyAgent !== L('a coding agent')) break;
     }
-    if (this.world.projects.length > 0) {
-      return L('Use Hermesh to have %@ say hello to me in the %@ project.', readyAgent, this.world.projects[0].projectId);
+    const firstProj = this.firstListedProject();
+    if (firstProj !== null) {
+      return L('Use Hermesh to have %@ say hello to me in the %@ project.', readyAgent, firstProj.projectId);
     }
     return L('Use Hermesh to have %@ say hello to me.', readyAgent);
   }
@@ -3307,7 +3284,7 @@ export struct PostSetupGuideView {
   }
 
   private isSessionActive(s: SessionCardDto): boolean {
-    return s.status === 'running';
+    return s.status === 'running' || s.status === 'waiting';
   }
 
   private primaryMachineId(): string {
@@ -3423,25 +3400,21 @@ export struct PostSetupGuideView {
         .height(30)
         .padding(0)
         .borderRadius(15)
+        .buttonStyle(ButtonStyleMode.NORMAL)
         .backgroundColor(this.palette.surfaceElevated)
         .border({ width: 0.5, color: this.palette.borderSubtle })
         .onClick(() => {
-          triggerLightHaptic();
           onBack();
         })
       } else {
         Row().width(44).height(30)
       }
 
-      Stack({ alignContent: Alignment.Start }) {
-        Row().width('100%').height(5).borderRadius(2.5).backgroundColor(this.palette.fill2)
-        Row()
-          .width(this.guideProgressPercent())
-          .height(5)
-          .borderRadius(2.5)
-          .backgroundColor(this.palette.brandAccent)
-      }
-      .layoutWeight(1)
+      Progress({ value: this.guideProgressValue(), total: 100, type: ProgressType.Linear })
+        .color(this.palette.brandAccent)
+        .backgroundColor(this.palette.fill2)
+        .style({ strokeWidth: 5, strokeRadius: 2.5 })
+        .layoutWeight(1)
 
       if (showLater) {
         Text(L('Later'))
@@ -3493,22 +3466,22 @@ export struct PostSetupGuideView {
               HermeshSymbol({
                 name: 'qrcode.viewfinder',
                 sizeVp: 18,
-                color: '#FFFFFF',
+                color: this.palette.fixedLight,
                 strokeWidth: 1.9,
               })
               Text(L('Scan the QR Code'))
                 .fontSize(16)
                 .fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF')
+                .fontColor($r('app.color.fixed_light_content'))
             }
             .justifyContent(FlexAlign.Center)
           }
           .width('100%')
           .height(50)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
           .borderRadius(25)
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.scanAndRouteQr();
           })
         } else {
@@ -3531,7 +3504,6 @@ export struct PostSetupGuideView {
           .width('100%')
           .padding({ top: 6, bottom: 4 })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openSheet(createSheetEntry('EnterCode'));
           })
       } else if (this.stepKind() === 'agents') {
@@ -3540,11 +3512,11 @@ export struct PostSetupGuideView {
           .height(50)
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.EMPHASIZED)
           .backgroundColor(this.palette.brandAccent)
-          .fontColor('#FFFFFF')
+          .fontColor($r('app.color.fixed_light_content'))
           .borderRadius(25)
           .onClick(() => {
-            triggerLightHaptic();
             this.navigateToStep('connect', true);
           })
 
@@ -3606,8 +3578,9 @@ export struct PostSetupGuideView {
             .height(50)
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(25)
             .onClick(() => {
               this.finishGuideDone();
@@ -3654,11 +3627,11 @@ export struct PostSetupGuideView {
       }
       .layoutWeight(1)
       .height(compact ? 36 : 44)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(compact ? this.palette.surfaceElevated : this.palette.surface)
       .borderRadius(compact ? 18 : 22)
       .border({ width: 0.5, color: this.palette.border })
       .onClick(() => {
-        triggerLightHaptic();
         this.handleGuideCopy(tag);
       })
 
@@ -3679,11 +3652,11 @@ export struct PostSetupGuideView {
       }
       .layoutWeight(1)
       .height(compact ? 36 : 44)
+      .buttonStyle(ButtonStyleMode.NORMAL)
       .backgroundColor(compact ? this.palette.surfaceElevated : this.palette.surface)
       .borderRadius(compact ? 18 : 22)
       .border({ width: 0.5, color: this.palette.border })
       .onClick(() => {
-        triggerLightHaptic();
         this.handleGuideShare(tag);
       })
     }
@@ -3745,12 +3718,12 @@ export struct PostSetupGuideView {
           .height(38)
           .fontSize(13.5)
           .fontWeight(FontWeight.Medium)
+          .buttonStyle(ButtonStyleMode.NORMAL)
           .backgroundColor(this.palette.surface)
           .fontColor(this.palette.ink)
           .borderRadius(19)
           .border({ width: 0.5, color: this.palette.border })
           .onClick(() => {
-            triggerLightHaptic();
             AppStore.instance.openSheet(createSheetEntry('Pairing', p.code));
           })
 
@@ -3759,24 +3732,23 @@ export struct PostSetupGuideView {
             HermeshSymbol({
               name: 'faceid',
               sizeVp: 15,
-              color: '#FFFFFF',
+              color: this.palette.fixedLight,
               strokeWidth: 1.9,
             })
             Text(L('Approve'))
               .fontSize(13.5)
               .fontWeight(FontWeight.Medium)
-              .fontColor('#FFFFFF')
+              .fontColor($r('app.color.fixed_light_content'))
           }
           .justifyContent(FlexAlign.Center)
         }
         .layoutWeight(1)
         .height(38)
-        .enabled(this.approvingCode !== p.code)
+        .buttonStyle(ButtonStyleMode.EMPHASIZED)
         .backgroundColor(this.palette.brandAccent)
         .borderRadius(19)
         .onClick(() => {
-          triggerLightHaptic();
-          this.handleInlineApprovePairing(p);
+          AppStore.instance.openSheet(createSheetEntry('Pairing', p.code));
         })
       }
       .width('100%')
@@ -3830,7 +3802,6 @@ export struct PostSetupGuideView {
         .constraintSize({ minHeight: 60 })
         .padding({ left: 12, right: 16, top: 14, bottom: 14 })
         .onClick(() => {
-          triggerLightHaptic();
           this.navigateToStep('mac', true);
         })
 
@@ -3873,7 +3844,6 @@ export struct PostSetupGuideView {
         .constraintSize({ minHeight: 60 })
         .padding({ left: 12, right: 16, top: 13, bottom: 13 })
         .onClick(() => {
-          triggerLightHaptic();
           this.navigateToStep('linux', true);
         })
       }
@@ -4203,7 +4173,6 @@ export struct PostSetupGuideView {
                 color: this.palette.brandAccent,
               })
               .onClick(() => {
-                triggerLightHaptic();
                 this.selectedPersonalAgent = chip.cliName;
               })
             },
@@ -4266,7 +4235,7 @@ export struct PostSetupGuideView {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
 
-      if (this.world.projects.length === 0 && this.primaryMachineId().length > 0) {
+      if (this.firstListedProject() === null && this.primaryMachineId().length > 0) {
         Row({ space: 12 }) {
           Row() {
             HermeshSymbol({
@@ -4291,11 +4260,11 @@ export struct PostSetupGuideView {
             .height(34)
             .fontSize(13.5)
             .fontWeight(FontWeight.Medium)
+            .buttonStyle(ButtonStyleMode.EMPHASIZED)
             .backgroundColor(this.palette.brandAccent)
-            .fontColor('#FFFFFF')
+            .fontColor($r('app.color.fixed_light_content'))
             .borderRadius(17)
             .onClick(() => {
-              triggerLightHaptic();
               AppStore.instance.openSheet(createSheetEntry('AddProject', '', this.primaryMachineId()));
             })
         }

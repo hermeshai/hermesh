@@ -102,7 +102,7 @@ type AgentDiscoverer interface {
 // rate limits are queried separately from routine agent discovery, only when
 // the owner views Limits.
 type LimitsReader interface {
-	ReadLimits(ctx context.Context) *rt.Limits
+	ReadLimits(ctx context.Context) (*rt.Limits, error)
 }
 
 // DefaultDiscoverers builds probes for callers outside a managed machine.

@@ -842,6 +842,36 @@ func TestAgyUsage(t *testing.T) {
 	}
 }
 
+func TestAgyUsageFromACPText(t *testing.T) {
+	at := func(s string) time.Time {
+		v, _ := time.ParseInLocation("2006-01-02 15:04", s, time.Local)
+		return v
+	}
+	text := "### Session\n" +
+		"- Context: 0 / 1048576 tokens (0%)\n\n" +
+		"### Quota\n" +
+		"- **Gemini Models**\n" +
+		"  - Weekly Limit Remaining: 65% (resets 2027-01-04 10:55 CST)\n" +
+		"  - Five Hour Limit Remaining: 59% (resets 2026-12-28 23:54 CST)\n" +
+		"- **Claude and GPT models**\n" +
+		"  - Weekly Limit Remaining: 100%\n" +
+		"  - Five Hour Limit Remaining: 100%\n"
+	want := []runtime.LimitWindow{
+		{Minutes: 300, UsedPercent: 41, ResetsAt: at("2026-12-28 23:54"), Group: "Gemini Models"},
+		{Minutes: 10080, UsedPercent: 35, ResetsAt: at("2027-01-04 10:55"), Group: "Gemini Models"},
+		{Minutes: 300, UsedPercent: 0, Group: "Claude and GPT models"},
+		{Minutes: 10080, UsedPercent: 0, Group: "Claude and GPT models"},
+	}
+	if got := usageFromACPText(text); got == nil || !slices.Equal(got.Windows, want) {
+		t.Fatalf("ACP usage limits: %+v", got)
+	}
+	for _, bad := range []string{"", "### Session\n- Total tokens: 0", "- **Gemini Models**\n  - Weekly Limit Remaining: nope%"} {
+		if got := usageFromACPText(bad); got != nil {
+			t.Fatalf("bad ACP usage %q: %+v", bad, got)
+		}
+	}
+}
+
 func TestInProgressAsyncLaunchPollsTaskLogImmediately(t *testing.T) {
 	tmp := t.TempDir()
 	tasksDir := filepath.Join(tmp, ".system_generated", "tasks")
@@ -945,9 +975,9 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 	}
 
 	// Explicit ReadLimits runs `agy usage --json` once and parses all 4 windows.
-	lim := p.ReadLimits(context.Background())
-	if lim == nil || len(lim.Windows) != 4 {
-		t.Fatalf("first ReadLimits: %+v", lim)
+	lim, err := p.ReadLimits(context.Background())
+	if err != nil || lim == nil || len(lim.Windows) != 4 {
+		t.Fatalf("first ReadLimits: %+v, %v", lim, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 1 || legacy != 0 {
 		t.Fatalf("after first ReadLimits, usage calls = %d/%d, want 1/0", subcmd, legacy)
@@ -955,8 +985,8 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 
 	// Within the 60s cooldown, ReadLimits does not re-run `agy`.
 	now = now.Add(30 * time.Second)
-	if again := p.ReadLimits(context.Background()); again != nil {
-		t.Fatalf("within cooldown, expected nil, got %+v", again)
+	if again, err := p.ReadLimits(context.Background()); again != nil || err != nil {
+		t.Fatalf("within cooldown, expected nil, got %+v, %v", again, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 1 || legacy != 0 {
 		t.Fatalf("within cooldown, usage calls = %d/%d, want 1/0", subcmd, legacy)
@@ -964,8 +994,8 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 
 	// Past the 60s cooldown, ReadLimits runs `agy usage --json` again.
 	now = now.Add(31 * time.Second)
-	if fresh := p.ReadLimits(context.Background()); fresh == nil || len(fresh.Windows) != 4 {
-		t.Fatalf("after cooldown, ReadLimits = %+v", fresh)
+	if fresh, err := p.ReadLimits(context.Background()); err != nil || fresh == nil || len(fresh.Windows) != 4 {
+		t.Fatalf("after cooldown, ReadLimits = %+v, %v", fresh, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 2 || legacy != 0 {
 		t.Fatalf("after cooldown, usage calls = %d/%d, want 2/0", subcmd, legacy)
@@ -974,8 +1004,8 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 	// Older agy without the `usage` subcommand falls back to `-p /usage --output-format json`.
 	t.Setenv("FAKE_ACP_USAGE_LEGACY", "1")
 	now = now.Add(61 * time.Second)
-	if fallback := p.ReadLimits(context.Background()); fallback == nil || len(fallback.Windows) != 4 {
-		t.Fatalf("legacy fallback ReadLimits = %+v", fallback)
+	if fallback, err := p.ReadLimits(context.Background()); err != nil || fallback == nil || len(fallback.Windows) != 4 {
+		t.Fatalf("legacy fallback ReadLimits = %+v, %v", fallback, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 3 || legacy != 1 {
 		t.Fatalf("after legacy fallback, usage calls = %d/%d, want 3/1", subcmd, legacy)
@@ -985,22 +1015,42 @@ func TestAntigravityReadLimitsOnDemandAndCooldown(t *testing.T) {
 	t.Setenv("FAKE_ACP_USAGE_LEGACY", "")
 	setFakeFile(t, binDir, "fakeacp.usage", "")
 	now = now.Add(61 * time.Second)
-	if none := p.ReadLimits(context.Background()); none != nil {
-		t.Fatalf("api-key failure ReadLimits = %+v, want nil", none)
+	if none, err := p.ReadLimits(context.Background()); none != nil || err == nil {
+		t.Fatalf("api-key failure ReadLimits = %+v, %v, want nil and an error", none, err)
 	}
 	if subcmd, legacy := countUsageCalls(); subcmd != 4 || legacy != 1 {
 		t.Fatalf("after api-key failure, usage calls = %d/%d, want 4/1", subcmd, legacy)
 	}
 
+	// When the CLI refuses (e.g. agy 1.6.4's location eligibility check),
+	// `/usage` over ACP still answers with the current quota.
+	setFakeFile(t, binDir, "fakeacp.usage_text", "- **Gemini Models**\n"+
+		"  - Weekly Limit Remaining: 65% (resets 2027-01-04 10:55 CST)\n"+
+		"  - Five Hour Limit Remaining: 59% (resets 2026-12-28 23:54 CST)\n"+
+		"- **Claude and GPT models**\n"+
+		"  - Weekly Limit Remaining: 100%\n"+
+		"  - Five Hour Limit Remaining: 100%\n")
+	now = now.Add(61 * time.Second)
+	if fallback, err := p.ReadLimits(context.Background()); err != nil || fallback == nil || len(fallback.Windows) != 4 ||
+		fallback.Windows[0].Group != "Gemini Models" || fallback.Windows[0].Minutes != 300 || fallback.Windows[0].UsedPercent != 41 ||
+		fallback.Windows[1].Minutes != 10080 || fallback.Windows[1].UsedPercent != 35 ||
+		fallback.Windows[2].Group != "Claude and GPT models" || fallback.Windows[2].UsedPercent != 0 {
+		t.Fatalf("ACP /usage fallback ReadLimits = %+v, %v", fallback, err)
+	}
+	if subcmd, legacy := countUsageCalls(); subcmd != 5 || legacy != 1 {
+		t.Fatalf("after ACP fallback, usage calls = %d/%d, want 5/1", subcmd, legacy)
+	}
+	setFakeFile(t, binDir, "fakeacp.usage_text", "")
+
 	// Non-antigravity and standalone ACP servers never invoke usage queries.
 	other := &Provider{Agent: Agent{Name: "gemini", Command: "gemini", Args: []string{"--acp"}}, PathEnv: binDir}
-	if l := other.ReadLimits(context.Background()); l != nil {
-		t.Fatalf("non-antigravity ReadLimits: %+v", l)
+	if l, err := other.ReadLimits(context.Background()); l != nil || err != nil {
+		t.Fatalf("non-antigravity ReadLimits: %+v, %v", l, err)
 	}
 	standalone := installFakeBinary(t, t.TempDir(), standaloneExeName(), "", "1.4.5")
 	pStandalone := &Provider{Agent: antigravityAgent(goruntime.GOOS), Binary: standalone}
-	if l := pStandalone.ReadLimits(context.Background()); l != nil {
-		t.Fatalf("standalone ReadLimits: %+v", l)
+	if l, err := pStandalone.ReadLimits(context.Background()); l != nil || err != nil {
+		t.Fatalf("standalone ReadLimits: %+v, %v", l, err)
 	}
 }
 

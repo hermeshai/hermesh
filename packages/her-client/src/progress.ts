@@ -19,7 +19,7 @@ export type AgentState = "starting" | "running" | "waiting" | "done" | "failed" 
 export type ProgressTask = { kind: "agent"; key: string; launch: AgentLaunch };
 
 /** What set a group's work off. earlier: the calls that started these agents are on a page of the history not read yet. */
-export type ProgressParent = { kind: "user"; text: string; ts: number } | { kind: "routine"; name: string; ts: number } | { kind: "earlier" };
+export type ProgressParent = { kind: "user"; text: string; ts: number } | { kind: "routine"; name: string; ts: number; routineId: string; runId: string } | { kind: "earlier" };
 
 export interface ProgressGroup {
   key: string;
@@ -57,7 +57,7 @@ export function progressGroups(v: SessionView): ProgressGroup[] {
         break;
       case "report":
         // A routine's run is the bot's to act on, as the owner's message is.
-        if (s.routine) begin({ key: s.key, parent: { kind: "routine", name: s.name, ts: s.ts }, tasks: [] });
+        if (s.routine) begin({ key: s.key, parent: { kind: "routine", name: s.name, ts: s.ts, routineId: s.routine.id, runId: s.routine.run }, tasks: [] });
         break;
       case "agents":
         for (const l of s.launches) {

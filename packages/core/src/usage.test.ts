@@ -145,7 +145,7 @@ describe("usage", () => {
     expect(p.parts.length).toBe(2);
     // Total is not in parts; nothing asked yet, no parts.
     expect(usageParts(res, "week", "total", noUsageFilter, order)).toBeNull();
-    expect(usageParts(null, "week", "agent", noUsageFilter, order)).toEqual({ by: "agent", machineId: "", parts: [] });
+    expect(usageParts(null, "week", "agent", noUsageFilter, order)).toEqual({ by: "agent", machineId: "", parts: [], allParts: [], foldedCount: 0 });
     // Today by hour.
     expect(usageParts(grouped([{ agent: "claude", bucket: 15, sessions: 1, tokens: 9 }]), "today", "agent", noUsageFilter, order)!.parts[0].buckets[15].sessions).toBe(1);
   });

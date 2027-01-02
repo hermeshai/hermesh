@@ -214,5 +214,5 @@ test("a routine's run heads what the bot starts when its report wakes it", () =>
   ]);
   const groups = progressGroups(v);
   assert.equal(groups.length, 1);
-  assert.deepEqual(groups[0].parent, { kind: "routine", name: "晨报", ts: 9000 });
+  assert.deepEqual(groups[0].parent, { kind: "routine", name: "晨报", ts: 9000, routineId: "rt1", runId: "run1" });
 });

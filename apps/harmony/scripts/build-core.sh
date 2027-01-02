@@ -74,7 +74,9 @@ if [ ! -f "$FT_OUT/.done" ] || [ ! -f "$FONT_OUT/latinmodern-math.otf" ]; then
 fi
 
 # 3. Build Rust her-office-mobile for aarch64-unknown-linux-ohos
-if [ ! -f "$CORE_OUT/libher_office_mobile.a" ] || [ -n "${FORCE:-}" ]; then
+office_lib="$CORE_OUT/libher_office_mobile.a"
+if [ ! -f "$office_lib" ] || [ -n "${FORCE:-}" ] ||
+   [ -n "$(find "$REPO_ROOT/her/Cargo.toml" "$REPO_ROOT/her/Cargo.lock" "$REPO_ROOT/her/crates/her-office-mobile" -type f -newer "$office_lib" -print -quit)" ]; then
   echo "› building her-office-mobile for aarch64-unknown-linux-ohos"
   (
     cd "$REPO_ROOT/her"

@@ -662,6 +662,14 @@ func prompt(sid, text string, images []string) {
 		finishActivePrompt(nil, -32002, "unknown session")
 		return
 	}
+	if strings.TrimSpace(text) == "/usage" {
+		if usageText := fakeSetting("FAKE_ACP_USAGE_TEXT", "fakeacp.usage_text"); usageText != "" {
+			spokeInTurn = true
+			update(sid, map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": usageText}})
+			finishActivePrompt(map[string]any{"stopReason": "end_turn"}, 0, "")
+			return
+		}
+	}
 	if procAccount != "" && fakeSetting("FAKE_ACP_EXHAUSTED_ACCOUNT", "fakeacp.exhausted_account") == procAccount {
 		quotaMsg := cmp.Or(
 			fakeSetting("FAKE_ACP_QUOTA_MESSAGE", "fakeacp.quota_message"),

@@ -10,8 +10,9 @@ export interface MathRenderResult {
 
 export function coreSetFileKey(key: Uint8Array): number;
 export function coreStart(bundleLibDir: string, dataDir: string): string;
+export function coreStartAsync(bundleLibDir: string, dataDir: string): Promise<string>;
 export function corePause(): void;
-export function coreResume(): void;
+export function coreResume(): Promise<void>;
 export function coreNetworkChanged(): void;
 export function corePathChanged(): void;
 export function coreSetCellular(cellular: boolean): void;
@@ -43,8 +44,9 @@ export function screenOpen(
   machineId: string,
   deviceName: string,
   pointer: boolean,
+  flow: boolean,
   onStatus: (json: string) => void,
-  onStateEvent: (proto: ArrayBuffer) => void
+  onStateEvent: (proto: ArrayBuffer, preview: boolean) => void
 ): number;
 export function screenSendInput(sessionId: number, kind: number, protoBytes: Uint8Array): void;
 export function screenRequestKeyframe(sessionId: number): void;

@@ -266,18 +266,28 @@ func (h *HuaweiPush) Push(ctx context.Context, p Push) error {
 	} else {
 		// push-type=2 wakes RemoteNotificationExtensionAbility on HarmonyOS NEXT
 		// with extraData containing {"hermesh":{"n":"<base64(sealed)>",...}}.
+		// foregroundShow=false suppresses the OS banner when the app is active so
+		// EntryAbility receives the payload via pushService.receiveMessage and can
+		// suppress notices for the conversation currently on screen.
 		pushType = "2"
+		clickAction := map[string]any{
+			"actionType": 0,
+		}
+		if p.Thread != "" {
+			clickAction["data"] = map[string]any{
+				"hermesh_thread": p.Thread,
+			}
+		}
 		reqDoc = map[string]any{
 			"payload": map[string]any{
 				"extraData": string(p.Payload),
 				"notification": map[string]any{
-					"category": "IM",
-					"title":    "Hermesh",
-					"body":     "New notification",
-					"notifyId": notifyIDForThread(p.Thread),
-					"clickAction": map[string]any{
-						"actionType": 0,
-					},
+					"category":       "IM",
+					"title":          "Hermesh",
+					"body":           "New notification",
+					"foregroundShow": false,
+					"notifyId":       notifyIDForThread(p.Thread),
+					"clickAction":    clickAction,
 				},
 			},
 			"target": map[string]any{

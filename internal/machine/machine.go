@@ -879,7 +879,10 @@ func (n *Machine) CheckLimits() <-chan struct{} {
 						return
 					}
 				}
-				if lim := lr.ReadLimits(context.Background()); lim != nil {
+				lim, err := lr.ReadLimits(context.Background())
+				if err != nil {
+					n.log.Warn("reading an agent's limits", "agent", name, "err", err)
+				} else if lim != nil {
 					n.noteLimits(name, *lim)
 				}
 			}()

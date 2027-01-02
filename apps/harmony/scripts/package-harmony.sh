@@ -14,7 +14,7 @@
 #     both `Hermesh-harmony-arm64.hap` (for hdc / internal testing) and
 #     `Hermesh-harmony-arm64.app` (for Huawei AppGallery Connect) are signed and
 #     cryptographically verified with `hap-sign-tool.jar verify-app`.
-#   - When none of the signing variables are set, `Hermesh-harmony-arm64-unsigned.hap`
+#   - Only for REQUIRE_SIGNED=0 without credentials, `Hermesh-harmony-arm64-unsigned.hap`
 #     is produced (ready for HarmonyOS emulator installation or developer re-signing).
 #   - When only a subset of the signing variables is set, exits non-zero to catch
 #     misconfigured CI secrets early.
@@ -36,7 +36,32 @@ APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
-# 1. Discover HarmonyOS Command Line Tools (Linux/macOS CI) or DevEco Studio (macOS local).
+# 1. Validate signing inputs up front before spending minutes compiling if misconfigured.
+SIGN_COUNT=0
+for var in \
+  HERMESH_HARMONY_KEYSTORE \
+  HERMESH_HARMONY_KEYSTORE_PASSWORD \
+  HERMESH_HARMONY_KEY_ALIAS \
+  HERMESH_HARMONY_KEY_PASSWORD \
+  HERMESH_HARMONY_CERT \
+  HERMESH_HARMONY_PROFILE; do
+  eval "val=\${$var:-}"
+  if [ -n "$val" ]; then
+    SIGN_COUNT=$((SIGN_COUNT + 1))
+  fi
+done
+
+if [ "$SIGN_COUNT" -gt 0 ] && [ "$SIGN_COUNT" -lt 6 ]; then
+  echo "error: incomplete HarmonyOS signing credentials ($SIGN_COUNT/6 variables set); provide all 6 HERMESH_HARMONY_* variables or none" >&2
+  exit 1
+fi
+
+if [ "${REQUIRE_SIGNED:-1}" != "0" ] && [ "$SIGN_COUNT" -ne 6 ]; then
+  echo "error: REQUIRE_SIGNED=1 but HarmonyOS signing credentials are not configured" >&2
+  exit 1
+fi
+
+# 2. Discover HarmonyOS Command Line Tools (Linux/macOS CI) or DevEco Studio (macOS local).
 if [ -z "${DEVECO_SDK_HOME:-}" ]; then
   if [ -n "${HOS_SDK_HOME:-}" ] && [ -d "$HOS_SDK_HOME" ]; then
     DEVECO_SDK_HOME="$HOS_SDK_HOME"
@@ -87,31 +112,6 @@ fi
 OHPM_BIN="$(find_tool ohpm)"
 HVIGOR_BIN="$(find_tool hvigorw)"
 
-# 2. Validate signing inputs up front before spending minutes compiling if misconfigured.
-SIGN_COUNT=0
-for var in \
-  HERMESH_HARMONY_KEYSTORE \
-  HERMESH_HARMONY_KEYSTORE_PASSWORD \
-  HERMESH_HARMONY_KEY_ALIAS \
-  HERMESH_HARMONY_KEY_PASSWORD \
-  HERMESH_HARMONY_CERT \
-  HERMESH_HARMONY_PROFILE; do
-  eval "val=\${$var:-}"
-  if [ -n "$val" ]; then
-    SIGN_COUNT=$((SIGN_COUNT + 1))
-  fi
-done
-
-if [ "$SIGN_COUNT" -gt 0 ] && [ "$SIGN_COUNT" -lt 6 ]; then
-  echo "error: incomplete HarmonyOS signing credentials ($SIGN_COUNT/6 variables set); provide all 6 HERMESH_HARMONY_* variables or none" >&2
-  exit 1
-fi
-
-if [ "${REQUIRE_SIGNED:-}" = "1" ] && [ "$SIGN_COUNT" -ne 6 ]; then
-  echo "error: REQUIRE_SIGNED=1 but HarmonyOS signing credentials are not configured" >&2
-  exit 1
-fi
-
 # 3. Build native core (Go libhermeshcore.so + Rust libher_office_mobile.a + cmark + FreeType) & sync assets.
 VERSION="$VERSION" "$APP_DIR/scripts/build-core.sh"
 node "$APP_DIR/scripts/sync-assets.mjs"
@@ -132,6 +132,15 @@ if [ ! -s "$UNSIGNED_HAP" ]; then
   echo "error: expected unsigned HAP at $UNSIGNED_HAP" >&2
   exit 1
 fi
+
+# Fail closed if a compiler/configuration change leaves automation in release bytecode.
+node - "$UNSIGNED_HAP" <<'NODE'
+const { execFileSync } = require('node:child_process');
+const abc = execFileSync('unzip', ['-p', process.argv[2], 'ets/modules.abc'], { maxBuffer: 128 << 20 });
+if (!abc.length || /e2e_(setup_relay|setup_claim|join_relay|join_owner|approve_machine|allow_no_pin)|e2e-join-ticket\.json/.test(abc.toString('latin1'))) {
+  throw new Error('Missing release bytecode or debug automation present in HAP');
+}
+NODE
 
 rm -f \
   "$OUT_DIR/Hermesh-harmony-arm64.hap" \

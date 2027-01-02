@@ -47,6 +47,10 @@ static napi_value OfficePreview(napi_env env, napi_callback_info info) {
     napi_value argv[2];
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
 
+    if (argc < 2) {
+        napi_throw_type_error(env, nullptr, "OfficePreview requires document and request bytes");
+        return nullptr;
+    }
     auto *w = new OfficeWork();
     w->doc = NapiGetBytes(env, argv[0]);
     w->req = NapiGetBytes(env, argv[1]);

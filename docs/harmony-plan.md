@@ -320,7 +320,7 @@ netConn.on('netLost', () => {
 
 ## 6. 安全架构
 
-### 6.1 根密钥：HUKS 硬件 P-256 + UserIAM 5 秒 `AuthToken` 显式授权（优于 Android）
+### 6.1 根密钥：HUKS 硬件 P-256 + UserIAM 5 秒 `AuthToken` 显式授权
 
 根密钥（Owner Root Key，P-256 ECDSA）决定设备授信、配对批准与敏感权限授予，采用 `@kit.UniversalKeystoreKit`（HUKS）与 `@kit.UserAuthenticationKit`（UserIAM）协同实现：
 
@@ -332,10 +332,8 @@ netConn.on('netLost', () => {
    - 访问控制：
      - `HUKS_TAG_USER_AUTH_TYPE`: `PIN | FINGERPRINT | FACE`（生物识别失败或不可用时原生支持回退锁屏密码）；
      - `HUKS_TAG_KEY_AUTH_ACCESS_TYPE`: `HUKS_AUTH_ACCESS_INVALID_CLEAR_PASSWORD`（一旦用户清除系统锁屏密码，该根密钥自动永久失效）；
-     - `HUKS_TAG_CHALLENGE_TYPE`: `HUKS_CHALLENGE_TYPE_NONE` + `HUKS_TAG_AUTH_TIMEOUT`: `5`（一次生物识别 / 锁屏密码验证签发的 `AuthToken` 在 **5 秒内**有效，用于一次性签完同批次的配对证书与授权链，无需让用户连按多次指纹）。
-3. **为什么比 Android Keystore 方案 B 更安全？**
-   - 在 Android Keystore 的 `setUserAuthenticationParameters(5, ...)` 模式下，只要用户刚刚解锁屏幕进入手机，接下来 5–8 秒内密钥对本进程**无需弹出确认框即可静默签名**。
-   - 而在鸿蒙 HUKS 中，即便在时间窗模式下，调用 `huks.initSession` / `huks.finishSession` 时**必须显式传入 `HUKS_TAG_AUTH_TOKEN` 参数（由应用主动调 `userAuth.getUserAuthInstance` 弹出系统认证框后获得的硬件签名令牌）**！未传 `AuthToken` 时 HUKS 直接拒绝签名。因此任何签名批次都必须经过用户在我们的 `SigningPreview` 详情页看清内容、主动完成一次 UserIAM 验证拿到 `AuthToken` 后才能在 5 秒内完成该批签名，**彻底消除了“刚解锁手机被静默顺手牵羊签名”的风险**。
+     - `HUKS_TAG_CHALLENGE_TYPE` 为 `HUKS_CHALLENGE_TYPE_NORMAL`，`HUKS_TAG_AUTH_TIMEOUT` 配置为 5 秒。
+3. **用户认证**：建钥前单独发起 UserIAM 验证，失败或取消时不生成密钥。签名时逐项调用 `huks.initSession`，用会话挑战发起认证，把 `HUKS_TAG_AUTH_TOKEN` 传给 `huks.finishSession`。当前实现不在多笔签名间复用令牌，批次可能多次弹窗。
 4. **公钥与签名格式兼容性（已实测）**：
    - `huks.exportKeyItem` 导出标准 **91 字节 RFC 5480 SPKI DER** 公钥（`30 59 30 13 ...`），Go 内核 `identity.ParsePublicKey` 原样解析通过；
    - 签名输出标准 **70–72 字节 ASN.1 DER ECDSA** 签名（`0x30 ...`），Go 内核 `ecdsa.VerifyASN1` 100% 验签通过；
